@@ -13,6 +13,28 @@ function errText(err: unknown): string | null {
   return err instanceof Error ? err.message : String(err);
 }
 
+const VIEWS: View[] = ["overview", "war", "activity", "servers"];
+
+function viewFromPath(pathname: string): View | null {
+  const segment = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase();
+  return VIEWS.find((view) => view === segment) ?? null;
+}
+
+function readStoredView(): View | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = localStorage.getItem("hng-stats-view");
+    return VIEWS.find((view) => view === value) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function initialView(): View {
+  if (typeof window === "undefined") return "overview";
+  return viewFromPath(window.location.pathname) ?? readStoredView() ?? "overview";
+}
+
 function readStoredTheme(): Theme | null {
   if (typeof window === "undefined") return null;
   try {
@@ -32,8 +54,47 @@ export default function App() {
   const [themeOverride, setThemeOverride] = useState<Theme | null>(readStoredTheme);
   const [systemTheme, setSystemTheme] = useState<Theme>(readSystemTheme);
   const theme = themeOverride ?? systemTheme;
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(initialView);
   const [hours, setHours] = useState<number>(24);
+
+  useEffect(() => {
+    const canonical = `/${view}`;
+    if (window.location.pathname !== canonical) {
+      window.history.replaceState(null, "", canonical + window.location.search + window.location.hash);
+    }
+    try {
+      localStorage.setItem("hng-stats-view", view);
+    } catch {
+      // ignore
+    }
+    const onPopState = () => {
+      const next = viewFromPath(window.location.pathname) ?? "overview";
+      setView(next);
+      try {
+        localStorage.setItem("hng-stats-view", next);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+    // Initial URL/localStorage resolution only; later tab changes are handled by changeView.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const changeView = (next: View) => {
+    if (next === view) return;
+    setView(next);
+    try {
+      localStorage.setItem("hng-stats-view", next);
+    } catch {
+      // ignore
+    }
+    const target = `/${next}`;
+    if (window.location.pathname !== target) {
+      window.history.pushState(null, "", target + window.location.search + window.location.hash);
+    }
+  };
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
@@ -73,7 +134,7 @@ export default function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <Header
         view={view}
-        onViewChange={setView}
+        onViewChange={changeView}
         theme={theme}
         onToggleTheme={toggleTheme}
         lastUpdated={lastUpdated}
