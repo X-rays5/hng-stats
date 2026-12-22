@@ -33,6 +33,14 @@ function SquareActiveDot(props: { cx?: number; cy?: number; color?: string }) {
   return <rect x={cx - 3} y={cy - 3} width={6} height={6} fill={color ?? "#000"} />;
 }
 
+// Keep one series solid and give every other series a distinct dash pattern so overlapping lines remain readable.
+const DASH_PATTERNS = ["7 4", "2 3", "10 4 2 4", "4 3", "12 5 2 5", "1 4", "8 4 1 4"] as const;
+
+function dashForSeries(index: number, dashed?: boolean): string | undefined {
+  if (index === 0) return dashed ? "5 4" : undefined;
+  return DASH_PATTERNS[(index - 1) % DASH_PATTERNS.length];
+}
+
 interface TooltipEntry {
   dataKey?: string | number;
   value?: number | string | null;
@@ -143,7 +151,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeHours, height = 26
               cursor={{ stroke: palette.borderStrong, strokeWidth: 1 }}
               isAnimationActive={false}
             />
-            {series.map((s) => (
+            {series.map((s, index) => (
               <Line
                 key={s.key}
                 type="linear"
@@ -151,7 +159,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeHours, height = 26
                 name={s.label}
                 stroke={s.color}
                 strokeWidth={2}
-                strokeDasharray={s.dashed ? "5 4" : undefined}
+                strokeDasharray={dashForSeries(index, s.dashed)}
                 dot={false}
                 activeDot={<SquareActiveDot color={s.color} />}
                 isAnimationActive={false}
