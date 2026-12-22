@@ -2,6 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChartCard } from "@/components/ChartCard";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
+import { StatGrid } from "@/components/StatGrid";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot } from "@/lib/api";
@@ -46,6 +47,7 @@ export function Dashboard({
 
   const activeSeries = [
     series("totalOnline", "Total online", palette.accent),
+
     series("ircUsers", "Chat users", palette.neutral),
     series("playersInWar", "Players in war", palette.neutralSoft, true),
   ];
@@ -91,22 +93,22 @@ export function Dashboard({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-muted)]">
-          OVERVIEW // 5 MIN POLL
-        </div>
+        <span className="brut-tag">// OVERVIEW // 5 MIN POLL</span>
         <RangeToggle hours={hours} onChange={onHoursChange} />
       </div>
 
       <StatusBanner latest={latest} latestError={latestError} />
 
       {latestLoading && !latest ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-[104px]" />
+            <div key={i} className="bg-[var(--surface)] p-5">
+              <Skeleton className="h-[76px] border-0 bg-[var(--surface-muted)]" />
+            </div>
           ))}
-        </div>
+        </StatGrid>
       ) : latest ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           <StatCard
             label="Total online"
             value={formatNumber(latest.totalOnline)}
@@ -143,9 +145,9 @@ export function Dashboard({
             sublabel={`${formatNumber(war?.battlefieldCount)} battlefields`}
             markColor={palette.text}
           />
-        </div>
+        </StatGrid>
       ) : (
-        <div className="border border-[var(--border)] bg-[var(--surface)] px-4 py-6 text-center font-mono text-xs text-[var(--text-muted)]">
+        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
           WAITING FOR FIRST POLL
         </div>
       )}
@@ -158,28 +160,28 @@ export function Dashboard({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ChartCard title="Active Players" meta={pointMeta} className="xl:col-span-2">
+          <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
             <TimeSeriesChart rows={rows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
           </ChartCard>
-          <ChartCard title="Faction Online" meta={pointMeta}>
+          <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Faction War Participants" meta={pointMeta}>
+          <ChartCard title="Faction War Participants" tag="// 03" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={factionWarSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="War Unit Breakdown" meta={pointMeta}>
+          <ChartCard title="War Unit Breakdown" tag="// 04" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={unitSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Battlefields Controlled" meta={pointMeta}>
+          <ChartCard title="Battlefields Controlled" tag="// 05" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={battlefieldSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Victory Points" meta={pointMeta}>
+          <ChartCard title="Victory Points" tag="// 06" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={victorySeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Battles Won" meta={pointMeta}>
+          <ChartCard title="Battles Won" tag="// 07" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={wonSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Battles Lost" meta={pointMeta}>
+          <ChartCard title="Battles Lost" tag="// 08" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={lostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
         </div>

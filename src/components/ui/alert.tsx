@@ -3,11 +3,11 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
-  "flex items-start gap-3 border px-4 py-3 font-mono text-xs leading-relaxed rounded-none shadow-none",
+  "flex items-start gap-3 border-2 border-[var(--border-hard)] px-4 py-3 font-mono text-[11px] font-bold uppercase tracking-[0.04em] leading-relaxed rounded-none shadow-[3px_3px_0_var(--shadow-hard)]",
   {
     variants: {
       variant: {
-        default: "border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text)]",
+        default: "bg-[var(--surface)] text-[var(--text)]",
         success: "alert-success",
         warning: "alert-warning",
         error: "alert-error",

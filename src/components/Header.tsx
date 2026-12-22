@@ -28,18 +28,18 @@ export function Header({
   warName,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]">
+    <header className="sticky top-0 z-40 border-b-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center border border-[var(--text)] bg-[var(--text)] text-[var(--bg)]">
-            <Activity className="h-4 w-4" strokeWidth={2.25} />
+          <div className="flex h-9 w-9 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--border-hard)] text-[var(--accent)] shadow-[2px_2px_0_var(--shadow-hard)]">
+            <Activity className="h-4 w-4" strokeWidth={2.5} />
           </div>
           <div className="min-w-0">
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-sans text-[15px] font-semibold tracking-[-0.02em]">HNG</span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-muted)]">// STATS</span>
+            <div className="flex items-center gap-2">
+              <span className="font-sans text-[15px] font-black uppercase tracking-[-0.02em]">HNG</span>
+              <span className="brut-tag">// STATS</span>
             </div>
-            <div className="truncate font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="mt-1 truncate font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">
               {warName ? `WAR: ${warName}` : "HEROES & GENERALS TELEMETRY"}
             </div>
           </div>
@@ -60,7 +60,7 @@ export function Header({
         </div>
 
         <div className="order-2 flex items-center gap-2 sm:order-3">
-          <div className="hidden border-r border-[var(--border)] pr-3 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] lg:block">
+          <div className="hidden border-r-2 border-[var(--border)] pr-3 font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)] lg:block">
             {lastUpdated ? `SYNC ${formatRelative(lastUpdated)}` : "NO DATA"}
           </div>
           <Button size="icon" variant="outline" onClick={onRefresh} aria-label="Refresh data" title="Refresh data">

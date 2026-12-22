@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { StatCard } from "@/components/StatCard";
+import { StatGrid } from "@/components/StatGrid";
 import type { ServerSampleRow, StatusLatest } from "@/lib/api";
 import { formatClock, formatLatency, formatNumber, formatRelative } from "@/lib/format";
 
@@ -174,13 +175,14 @@ export function StatusView({ status, isLoading, error }: StatusViewProps) {
 
   return (
     <div className="space-y-4">
-      <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-muted)]">
-        NETWORK STATUS // DISCOVERED ENDPOINTS
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="brut-tag">// NETWORK STATUS // DISCOVERED ENDPOINTS</span>
+        <span className="brut-tag-muted">{servers.length} MONITORED</span>
       </div>
 
       <OverallBanner status={status.overallStatus} />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
         <StatCard
           label="Game gateways"
           value={`${categoryCounts.game.up} / ${categoryCounts.game.total}`}
@@ -217,30 +219,32 @@ export function StatusView({ status, isLoading, error }: StatusViewProps) {
           sublabel={formatClock(capturedAt)}
           markColor="var(--text)"
         />
-      </div>
+      </StatGrid>
 
       <Card>
         <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle>Monitored Servers</CardTitle>
-          <ToggleGroup
-            type="single"
-            value={filter}
-            onValueChange={(value) => {
-              if (value) setFilter(value as Category);
-            }}
-            aria-label="Filter servers by category"
-          >
-            {CATEGORIES.map((c) => (
-              <ToggleGroupItem key={c.value} value={c.value}>
-                {c.label} <span className="ml-1 opacity-60">{categoryCounts[c.value].total}</span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <div className="max-w-full overflow-x-auto pb-1 sm:pb-0">
+            <ToggleGroup
+              type="single"
+              value={filter}
+              onValueChange={(value) => {
+                if (value) setFilter(value as Category);
+              }}
+              aria-label="Filter servers by category"
+            >
+              {CATEGORIES.map((c) => (
+                <ToggleGroupItem key={c.value} value={c.value}>
+                  {c.label} <span className="ml-1 opacity-70">{categoryCounts[c.value].total}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-[12px]">
-              <thead className="bg-[var(--surface-muted)] font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Type</th>
                   <th className="px-4 py-2.5 font-medium">Server</th>
@@ -259,7 +263,7 @@ export function StatusView({ status, isLoading, error }: StatusViewProps) {
                   return (
                     <tr
                       key={`${s.serverType}-${s.address}-${s.label ?? ""}`}
-                      className="border-t border-[var(--border)] align-top transition-colors hover:bg-[var(--surface-muted)]"
+                      className="border-t border-[var(--border)] align-top hover:bg-[var(--surface-muted)]"
                     >
                       <td className="px-4 py-3">
                         <Badge variant={typeVariant(cat)}>{TYPE_LABEL[cat]}</Badge>

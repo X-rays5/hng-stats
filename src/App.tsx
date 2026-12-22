@@ -71,8 +71,11 @@ export default function App() {
           />
         )}
       </main>
-      <footer className="mx-auto max-w-[1440px] px-4 pb-8 pt-3 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] sm:px-6">
-        POLL 5 MIN // GAME + CHAT TELEMETRY // NO PLAYER DATA STORED
+      <footer className="border-t-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)] sm:px-6">
+          <span>POLL 5 MIN // GAME + CHAT TELEMETRY</span>
+          <span className="text-[var(--text-muted)]">NO PLAYER DATA STORED</span>
+        </div>
       </footer>
     </div>
   );

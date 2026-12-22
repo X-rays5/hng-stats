@@ -2,22 +2,25 @@
 
 :root {
   color-scheme: light;
-  --bg: #ffffff;
+  --bg: #f0eee8;
   --surface: #ffffff;
-  --surface-muted: #fafafa;
-  --border: #eaeaea;
-  --border-strong: #d4d4d4;
-  --text: #0a0a0a;
-  --text-secondary: #666666;
-  --text-muted: #999999;
-  --accent: #0070f3;
-  --success: #00a86b;
-  --warning: #d97706;
-  --error: #dc2626;
+  --surface-muted: #e4e0d6;
+  --border: #c9c4b8;
+  --border-strong: #111111;
+  --border-hard: #111111;
+  --shadow-hard: #111111;
+  --text: #111111;
+  --text-secondary: #4a4843;
+  --text-muted: #77736a;
+  --accent: #ff5c00;
+  --accent-fg: #111111;
+  --success: #008f5a;
+  --warning: #c26a00;
+  --error: #d32020;
   --us: #0070f3;
   --de: #d97706;
   --su: #dc2626;
-  --grid-line: rgba(0, 0, 0, 0.035);
+  --grid-line: rgba(17, 17, 17, 0.055);
   --radius: 0rem;
 }
 
@@ -25,20 +28,23 @@
   color-scheme: dark;
   --bg: #0a0a0a;
   --surface: #111111;
-  --surface-muted: #171717;
-  --border: #2a2a2a;
-  --border-strong: #404040;
-  --text: #fafafa;
-  --text-secondary: #a3a3a3;
-  --text-muted: #737373;
-  --accent: #3291ff;
+  --surface-muted: #1b1b1b;
+  --border: #2e2e2e;
+  --border-strong: #f5f5f3;
+  --border-hard: #f5f5f3;
+  --shadow-hard: #ff5c00;
+  --text: #f5f5f3;
+  --text-secondary: #b8b6af;
+  --text-muted: #85827a;
+  --accent: #ff5c00;
+  --accent-fg: #111111;
   --success: #2bd576;
   --warning: #f5a623;
   --error: #ff4d4d;
   --us: #3291ff;
   --de: #f5a623;
   --su: #ff4d4d;
-  --grid-line: rgba(255, 255, 255, 0.04);
+  --grid-line: rgba(255, 255, 255, 0.045);
 }
 
 @theme inline {
@@ -87,48 +93,74 @@ select {
 }
 
 ::selection {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.brut-tag {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.35;
+  padding: 3px 7px;
+  text-transform: uppercase;
+}
+
+.brut-tag-muted {
+  display: inline-block;
+  border: 1px solid var(--border-hard);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.35;
+  padding: 2px 6px;
+  text-transform: uppercase;
 }
 
 .badge-accent {
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
 
 .badge-success {
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 38%, transparent);
-  background: color-mix(in srgb, var(--success) 8%, transparent);
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
 }
 
 .badge-warning {
   color: var(--warning);
-  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
-  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
 }
 
 .badge-error {
   color: var(--error);
-  border-color: color-mix(in srgb, var(--error) 38%, transparent);
-  background: color-mix(in srgb, var(--error) 8%, transparent);
+  border-color: color-mix(in srgb, var(--error) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--error) 12%, var(--surface));
 }
 
 .alert-success {
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 38%, transparent);
-  background: color-mix(in srgb, var(--success) 7%, transparent);
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
 }
 
 .alert-warning {
   color: var(--warning);
-  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
-  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
 }
 
 .alert-error {
   color: var(--error);
-  border-color: color-mix(in srgb, var(--error) 38%, transparent);
-  background: color-mix(in srgb, var(--error) 7%, transparent);
+  border-color: color-mix(in srgb, var(--error) 55%, var(--border-hard));
+  background: color-mix(in srgb, var(--error) 10%, var(--surface));
 }

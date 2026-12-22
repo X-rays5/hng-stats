@@ -4,20 +4,20 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap border text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--text)] disabled:pointer-events-none disabled:opacity-50 rounded-none shadow-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap border-2 border-[var(--border-hard)] font-mono text-[11px] font-bold uppercase tracking-[0.08em] rounded-none shadow-[2px_2px_0_var(--shadow-hard)] transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:pointer-events-none disabled:opacity-50 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none",
   {
     variants: {
       variant: {
         default:
-          "border-[var(--text)] bg-[var(--text)] text-[var(--bg)] hover:bg-transparent hover:text-[var(--text)]",
+          "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--border-hard)] hover:text-[var(--bg)]",
         outline:
-          "border-[var(--border-strong)] bg-transparent text-[var(--text)] hover:border-[var(--text)] hover:bg-[var(--surface-muted)]",
+          "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--border-hard)] hover:text-[var(--bg)]",
         ghost:
-          "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]",
+          "border-transparent bg-transparent text-[var(--text-secondary)] shadow-none hover:bg-[var(--surface-muted)] hover:text-[var(--text)]",
       },
       size: {
         default: "h-9 px-3",
-        sm: "h-8 px-2.5 text-xs",
+        sm: "h-8 px-2.5 text-[10px]",
         icon: "h-9 w-9",
       },
     },

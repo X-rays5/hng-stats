@@ -283,13 +283,16 @@ Production account: use the `waaapbaap` burner (war=0 allows joining all three f
 
 ## Design
 
-Blocky old-Vercel style:
+Vercel-style dashboard structure combined with elevated brutalism:
 
-- `border-radius: 0` everywhere, `1px` hairline borders, no shadows/gradients
-- Light theme default, dark theme toggle
+- Concrete grid canvas (`#f0eee8`), white cards, `border-radius: 0` everywhere
+- Thick 2px black borders + hard offset shadows (no blur), instant-invert buttons/toggles
+- One loud accent: high-voltage orange `#ff5c00`
+- Exposed stat grid with visible cell rules; mono `// tag` labels; heavy uppercase headings
 - Inter Variable UI + JetBrains Mono labels/numbers
-- Palette: neutral black/white/gray + Vercel blue `#0070F3`; factions US blue, Germany amber, Soviet Union red
-- Recharts line charts with square active dots, hairline gridlines, bordered flat tooltips
+- Faction chart colors: US blue, Germany amber, Soviet Union red
+- Recharts line charts with square active dots, gridlines, hard-bordered flat tooltips
+- Dark theme: black canvas, off-white hard borders, orange hard shadows
 - shadcn/ui-style components on Radix primitives
 
 ## Storage / quotas

@@ -6,7 +6,7 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
     <div
       ref={ref}
       className={cn(
-        "border border-[var(--border)] bg-[var(--bg)] rounded-none shadow-none transition-colors hover:border-[var(--border-strong)]",
+        "border-2 border-[var(--border-hard)] bg-[var(--surface)] rounded-none shadow-[4px_4px_0_var(--shadow-hard)]",
         className,
       )}
       {...props}
@@ -19,7 +19,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn("flex flex-col gap-1 border-b border-[var(--border)] px-5 py-3.5", className)}
+      className={cn("flex flex-col gap-1 border-b-2 border-[var(--border-hard)] px-5 py-3.5", className)}
       {...props}
     />
   ),
@@ -30,7 +30,7 @@ const CardTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTML
   ({ className, ...props }, ref) => (
     <h3
       ref={ref}
-      className={cn("text-[13px] font-semibold tracking-[-0.01em] text-[var(--text)]", className)}
+      className={cn("font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]", className)}
       {...props}
     />
   ),

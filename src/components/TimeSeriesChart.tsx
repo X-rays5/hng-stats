@@ -54,7 +54,7 @@ function ChartTooltip(props: {
   }
   return (
     <div
-      className="border px-3 py-2 font-mono text-[11px] shadow-none"
+      className="border-2 px-3 py-2 font-mono text-[11px]"
       style={{ backgroundColor: palette.tooltipBg, borderColor: palette.tooltipBorder }}
     >
       <div className="mb-1.5 text-[10px] uppercase tracking-wider" style={{ color: palette.textMuted }}>
@@ -98,8 +98,8 @@ export function TimeSeriesChart({ rows, series, palette, rangeHours, height = 26
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         {series.map((s) => (
-          <div key={s.key} className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-            <span className="inline-block h-2 w-2" style={{ backgroundColor: s.color }} />
+          <div key={s.key} className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+            <span className="inline-block h-2 w-2 border border-[var(--border-hard)]" style={{ backgroundColor: s.color }} />
             {s.label}
           </div>
         ))}
@@ -148,7 +148,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeHours, height = 26
                 dataKey={s.key}
                 name={s.label}
                 stroke={s.color}
-                strokeWidth={1.75}
+                strokeWidth={2}
                 strokeDasharray={s.dashed ? "5 4" : undefined}
                 dot={false}
                 activeDot={<SquareActiveDot color={s.color} />}
