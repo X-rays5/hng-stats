@@ -227,6 +227,8 @@ npm run deploy
 
 `npm run deploy` runs type-checking and `cf deploy`, which builds the Vite project and deploys the Worker with static assets. The cron trigger `*/5 * * * *` is part of `cloudflare.config.ts` and runs automatically.
 
+For Workers Builds CI, use Deploy command `npm run deploy:ci` (or `npx cf d1 migrations apply d6284fb2-7138-4280-96a9-c763dfbddaaa --dir worker/migrations && npx cf deploy --prebuilt`) to apply new D1 migrations automatically before deploying production. Keep the Preview command as `npx cf previews deploy` so preview builds do not mutate the production database. D1 migrations are additive/idempotent: already-applied files are tracked in `d1_migrations`.
+
 Production account: use the `waaapbaap` burner (war=0 allows joining all three faction channels without mutating game state).
 
 ### Worker settings configured in `cloudflare.config.ts`
