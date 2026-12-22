@@ -244,8 +244,12 @@ export interface MonitorHostingCenter {
 }
 
 export interface MonitorWaitingTime {
+  characterTemplateId: string;
   factionTemplateId: number;
+  commandTemplateId: string;
   missionTypeMask: number;
+  missionPresetId: string;
+  playerTier: number;
   averageWaitingTime: number;
   peakWaitingTime: number;
   count: number;
@@ -355,8 +359,12 @@ export function parseMonitorWar(bytes: Uint8Array): MonitorWarSummary {
 export function parseMonitorWaitingTime(bytes: Uint8Array): MonitorWaitingTime {
   const m = firstFieldMap(bytes);
   return {
+    characterTemplateId: asIdString(m.get(1)),
     factionTemplateId: asNumber(m.get(2)),
+    commandTemplateId: asIdString(m.get(3)),
     missionTypeMask: asNumber(m.get(4)),
+    missionPresetId: asIdString(m.get(5)),
+    playerTier: asNumber(m.get(6)),
     averageWaitingTime: parseFloat32Bits(m.get(7)),
     peakWaitingTime: parseFloat32Bits(m.get(8)),
     count: asNumber(m.get(11)),

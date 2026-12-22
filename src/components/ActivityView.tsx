@@ -65,8 +65,7 @@ export function ActivityView({
     series("lobbySessions", "Lobby sessions", palette.neutral),
   ];
   const queueSeries = [
-    series("monitorQueueSize", "Players in queue", palette.accent),
-    series("waitingCount", "Waiting players", palette.warning),
+    series("waitingCount", "Waiting players", palette.accent),
   ];
   const waitSeries = [
     series("avgWaitingTime", "Average wait", palette.accent, false, "s"),
@@ -125,9 +124,9 @@ export function ActivityView({
       ) : latest ? (
         <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           <StatCard
-            label="In queue"
-            value={formatNumber(monitor?.playersInQueue)}
-            sublabel={`${formatNumber(monitor?.waiting.count)} waiting players`}
+            label="Waiting players"
+            value={formatNumber(monitor?.waiting.count)}
+            sublabel="deduplicated across centers"
             markColor={palette.warning}
           />
           <StatCard

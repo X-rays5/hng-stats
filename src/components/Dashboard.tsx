@@ -113,7 +113,7 @@ export function Dashboard({
           />
           <StatCard
             label="Matchmaking queue"
-            value={formatNumber(monitor?.playersInQueue)}
+            value={formatNumber(monitor?.waiting.count)}
             sublabel={waitingText}
             markColor={palette.warning}
           />

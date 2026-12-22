@@ -1,5 +1,12 @@
 import { enrichServerSamples } from "./geo";
-import { HngClient, loginHng, type HngSession, type HostingCenterInfo, type MonitorLoad } from "./hng";
+import {
+  HngClient,
+  loginHng,
+  type HngSession,
+  type HostingCenterInfo,
+  type MonitorLoad,
+  type MonitorWaitingTime,
+} from "./hng";
 import { deriveIrcPassword, ircChannelsForWar, probeIrcServer } from "./irc";
 import type { SettingsDiscovery } from "./settings";
 import { addressToString } from "./settings";
@@ -161,6 +168,31 @@ async function probeTcpReachable(addr: ServerAddress, connector: Connector): Pro
   }
 }
 
+/**
+ * MonitorLoadResponse exposes waiting times once per hosting center, so the same queued
+ * player/group is repeated across every center it could be matched to. Collapse identical
+ * rows (all queue dimensions except hosting center) and take the max count per group.
+ */
+export function dedupeWaitingTimes(waitingTimes: MonitorWaitingTime[]): MonitorWaitingTime[] {
+  const groups = new Map<string, MonitorWaitingTime>();
+  for (const waiting of waitingTimes) {
+    const key = [
+      waiting.characterTemplateId,
+      waiting.factionTemplateId,
+      waiting.commandTemplateId,
+      waiting.missionTypeMask,
+      waiting.missionPresetId,
+      waiting.playerTier,
+      waiting.onlyWarMissions ? 1 : 0,
+      waiting.averageWaitingTime,
+      waiting.peakWaitingTime,
+    ].join("|");
+    const existing = groups.get(key);
+    if (!existing || waiting.count > existing.count) groups.set(key, waiting);
+  }
+  return [...groups.values()];
+}
+
 function buildMonitorSnapshot(monitor: MonitorLoad | null): MonitorSnapshot | null {
   if (!monitor) return null;
   const hosting = monitor.hostingCenters.reduce(
@@ -174,11 +206,12 @@ function buildMonitorSnapshot(monitor: MonitorLoad | null): MonitorSnapshot | nu
     },
     { centers: monitor.hostingCenters.length, free: 0, busy: 0, reserved: 0, runningServers: 0, players: 0 },
   );
-  const waitingCount = monitor.waitingTimes.reduce((sum, w) => sum + w.count, 0);
-  const weightedWait = monitor.waitingTimes.reduce((sum, w) => sum + w.averageWaitingTime * Math.max(1, w.count), 0);
-  const weightTotal = monitor.waitingTimes.reduce((sum, w) => sum + Math.max(1, w.count), 0);
-  const avgWait = monitor.waitingTimes.length > 0 && weightTotal > 0 ? weightedWait / weightTotal : null;
-  const peakValues = monitor.waitingTimes.map((w) => w.peakWaitingTime).filter((v) => v > 0);
+  const waitingGroups = dedupeWaitingTimes(monitor.waitingTimes);
+  const waitingCount = waitingGroups.reduce((sum, w) => sum + Math.max(0, w.count), 0);
+  const weightedWait = waitingGroups.reduce((sum, w) => sum + w.averageWaitingTime * Math.max(1, w.count), 0);
+  const weightTotal = waitingGroups.reduce((sum, w) => sum + Math.max(1, w.count), 0);
+  const avgWait = waitingGroups.length > 0 && weightTotal > 0 ? weightedWait / weightTotal : null;
+  const peakValues = waitingGroups.map((w) => w.peakWaitingTime).filter((v) => v > 0);
   const peakWait = peakValues.length > 0 ? Math.max(...peakValues) : null;
   return {
     playersInQueue: monitor.playersInQueue,
@@ -188,7 +221,7 @@ function buildMonitorSnapshot(monitor: MonitorLoad | null): MonitorSnapshot | nu
     wars: monitor.wars,
     hosting,
     waiting: {
-      entries: monitor.waitingTimes.length,
+      entries: waitingGroups.length,
       count: waitingCount,
       avgWait,
       peakWait,

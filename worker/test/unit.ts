@@ -13,6 +13,7 @@ import {
   parseWarCatalogueResponse,
 } from "../hng";
 import { parseIrcLine } from "../irc";
+import { dedupeWaitingTimes } from "../collect";
 import { concatBytes, encodeVarint, fieldBytes, fieldVarint, parseProto, parseVarintAt, utf8Encode } from "../proto";
 import { parseServerList } from "../settings";
 import { kvGetJson, kvPutJson } from "../cache";
@@ -161,7 +162,10 @@ async function run(): Promise<void> {
   const waitingBytes = concatBytes(
     fieldVarint(1, 100n),
     fieldVarint(2, 2n),
+    fieldVarint(3, 200n),
     fieldVarint(4, 16),
+    fieldVarint(5, 300n),
+    fieldVarint(6, 2),
     floatBytes(7, 12.5),
     floatBytes(8, 45.25),
     fieldVarint(10, 1),
@@ -169,12 +173,27 @@ async function run(): Promise<void> {
     fieldBytes(12, "ASPOL3600X02"),
   );
   const waiting = parseMonitorWaitingTime(waitingBytes);
+  assert.equal(waiting.characterTemplateId, "100");
   assert.equal(waiting.factionTemplateId, 2);
+  assert.equal(waiting.commandTemplateId, "200");
+  assert.equal(waiting.missionPresetId, "300");
+  assert.equal(waiting.playerTier, 2);
   assert.equal(waiting.averageWaitingTime, 12.5);
   assert.equal(waiting.peakWaitingTime, 45.25);
   assert.equal(waiting.count, 8);
   assert.equal(waiting.onlyWarMissions, true);
   assert.equal(waiting.hostingCenterName, "ASPOL3600X02");
+
+  const duplicateCenter = { ...waiting, hostingCenterName: "ASFR3600X02", count: 5 };
+  const duplicateOtherCenter = { ...waiting, hostingCenterName: "ASDE3600X01", count: 8 };
+  const otherFaction = { ...waiting, factionTemplateId: 3, hostingCenterName: "ASFR3600X02" };
+  const deduped = dedupeWaitingTimes([waiting, duplicateCenter, duplicateOtherCenter, otherFaction]);
+  assert.equal(deduped.length, 2);
+  assert.equal(
+    deduped.reduce((sum, item) => sum + item.count, 0),
+    16,
+    "deduped waiting count should sum max counts per queue group",
+  );
 
   const currency = parseMonitorCurrency(
     concatBytes(

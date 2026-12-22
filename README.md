@@ -28,6 +28,7 @@ Every 5 minutes:
   - **Web services**: `settings.js`, `tileserver`, `account_url`, plus any extra `hng-group.com` hostnames found in `settings.js`
   - **Action servers**: retrieved dynamically from the game protocol via `SubscribeHostingCenterInfoView` (IP + hosting center name) and `MonitorLoadRequest` (free/busy/reserved slots, running missions, players per hosting center)
 - Monitor load extras from `MonitorLoadRequest`: concurrent sessions vs action/lobby sessions, matchmaking queue size, waiting-time aggregates, active/total skirmish and assault missions, per-faction monitor online counts, army resources per faction, auto-generated mission counts, and currency averages/medians. Stored in the `monitor_samples` table (one row per poll) and merged into `/api/history`.
+- Waiting-time entries are repeated per hosting center in `MonitorLoadResponse`, so waiting players are deduplicated across centers (max count per queue group) instead of summing every center row.
 - Server locations: hostnames resolved via DNS-over-HTTPS, IP geolocation + ISP via `ip-api.com/batch` (cached in KV for 30 days; DNS cached 24h)
 - Per-server probes include status (`up` / `degraded` / `down`), latency, version, usage, country, IP, HTTP status, and error.
 - Status history is aggregated by `/api/status/trends` into uptime and average-latency buckets by category, plus per-server uptime/latency summaries and HTTP status counts.
@@ -90,6 +91,7 @@ hng-stats/
    ├─ migrations/0002_server_monitor_categories.sql
    ├─ migrations/0003_monitor_stats.sql
    ├─ migrations/0004_server_isp.sql
+   ├─ migrations/0005_reset_waiting_stats.sql
    └─ test/
       ├─ unit.ts
       ├─ integration.ts       # live poll over Node TCP adapter
