@@ -1,0 +1,73 @@
+import { Activity, Moon, RefreshCw, Sun } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { Theme } from "@/lib/colors";
+import { formatRelative } from "@/lib/format";
+
+export type View = "dashboard" | "status";
+
+interface HeaderProps {
+  view: View;
+  onViewChange: (view: View) => void;
+  theme: Theme;
+  onToggleTheme: () => void;
+  lastUpdated: number | null;
+  isFetching: boolean;
+  onRefresh: () => void;
+  warName?: string | null;
+}
+
+export function Header({
+  view,
+  onViewChange,
+  theme,
+  onToggleTheme,
+  lastUpdated,
+  isFetching,
+  onRefresh,
+  warName,
+}: HeaderProps) {
+  return (
+    <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center border border-[var(--text)] bg-[var(--text)] text-[var(--bg)]">
+            <Activity className="h-4 w-4" strokeWidth={2.25} />
+          </div>
+          <div className="min-w-0">
+            <div className="font-mono text-sm font-semibold tracking-[0.14em]">HNG // STATS</div>
+            <div className="truncate font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              {warName ? `WAR: ${warName}` : "HEROES & GENERALS TELEMETRY"}
+            </div>
+          </div>
+        </div>
+
+        <div className="order-3 w-full sm:order-2 sm:ml-auto sm:w-auto">
+          <ToggleGroup
+            type="single"
+            value={view}
+            onValueChange={(value) => {
+              if (value === "dashboard" || value === "status") onViewChange(value);
+            }}
+            aria-label="View"
+          >
+            <ToggleGroupItem value="dashboard">Dashboard</ToggleGroupItem>
+            <ToggleGroupItem value="status">Server Status</ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+
+        <div className="order-2 flex items-center gap-2 sm:order-3">
+          <div className="hidden font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] lg:block">
+            {lastUpdated ? `SYNC ${formatRelative(lastUpdated)}` : "NO DATA"}
+          </div>
+          <Button size="icon" variant="outline" onClick={onRefresh} aria-label="Refresh data" title="Refresh data">
+            <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+          </Button>
+          <Button size="icon" variant="outline" onClick={onToggleTheme} aria-label="Toggle theme" title="Toggle theme">
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+        </div>
+      </div>
+    </header>
+  );
+}
