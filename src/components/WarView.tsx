@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChartCard } from "@/components/ChartCard";
@@ -11,11 +11,12 @@ import type { FactionStats, HistoryResponse, Snapshot } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
 import {
-  ARMY_RESOURCE_LABELS,
+  armyResourceMeta,
   deriveHistoryRow,
   FACTIONS,
   factionColor,
   factionField,
+  isDeployableArmyResource,
   sharePct,
   sumNullable,
 } from "@/lib/stats";
@@ -34,6 +35,10 @@ interface WarViewProps {
 interface ResourceRow {
   id: string;
   label: string;
+  groupKey: string;
+  groupLabel: string;
+  groupOrder: number;
+  order: number;
   totals: Record<string, { count: number; hq: number }>;
 }
 
@@ -139,9 +144,19 @@ export function WarView({
     for (const mWar of monitor.wars) {
       for (const resource of mWar.resources) {
         const id = resource.armyResourceCategoryId;
+        if (!isDeployableArmyResource(id)) continue;
         let row = map.get(id);
         if (!row) {
-          row = { id, label: ARMY_RESOURCE_LABELS[id] ?? `Resource ${id}`, totals: {} };
+          const meta = armyResourceMeta(id);
+          row = {
+            id,
+            label: meta.label,
+            groupKey: meta.groupKey,
+            groupLabel: meta.groupLabel,
+            groupOrder: meta.groupOrder,
+            order: meta.order,
+            totals: {},
+          };
           map.set(id, row);
         }
         const key = String(resource.factionTemplateId);
@@ -151,7 +166,9 @@ export function WarView({
         row.totals[key] = current;
       }
     }
-    return [...map.values()].sort((a, b) => Number(a.id) - Number(b.id));
+    return [...map.values()].sort(
+      (a, b) => a.groupOrder - b.groupOrder || a.order - b.order || Number(a.id) - Number(b.id),
+    );
   }, [monitor]);
 
   return (
@@ -393,21 +410,33 @@ export function WarView({
                   </tr>
                 </thead>
                 <tbody>
-                  {resourceRows.map((row) => (
-                    <tr key={row.id} className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
-                      <td className="px-4 py-2.5 font-medium text-[var(--text)]">{row.label}</td>
-                      {FACTIONS.map((f) => {
-                        const totals = row.totals[String(f.templateId)];
-                        return (
-                          <td key={f.key} className="px-4 py-2.5 font-mono text-[11px] tabular-nums">
-                            {formatNumber(totals?.count ?? 0)}
-                            {totals && totals.hq > 0 ? (
-                              <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatNumber(totals.hq)} HQ)</span>
-                            ) : null}
+                  {resourceRows.map((row, index) => (
+                    <Fragment key={row.id}>
+                      {index === 0 || resourceRows[index - 1].groupKey !== row.groupKey ? (
+                        <tr className="border-t border-[var(--border)] bg-[var(--surface-muted)]">
+                          <td
+                            colSpan={1 + FACTIONS.length}
+                            className="px-4 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
+                          >
+                            {row.groupLabel}
                           </td>
-                        );
-                      })}
-                    </tr>
+                        </tr>
+                      ) : null}
+                      <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
+                        <td className="px-4 py-2.5 pl-6 font-medium text-[var(--text)]">{row.label}</td>
+                        {FACTIONS.map((f) => {
+                          const totals = row.totals[String(f.templateId)];
+                          return (
+                            <td key={f.key} className="px-4 py-2.5 font-mono text-[11px] tabular-nums">
+                              {formatNumber(totals?.count ?? 0)}
+                              {totals && totals.hq > 0 ? (
+                                <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatNumber(totals.hq)} HQ)</span>
+                              ) : null}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

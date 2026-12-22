@@ -9,27 +9,95 @@ export const FACTIONS: { key: FactionKey; templateId: number; label: string; sho
   { key: "su", templateId: 3, label: "Soviet Union", short: "SU" },
 ];
 
-export const ARMY_RESOURCE_LABELS: Record<string, string> = {
-  "1": "Infantry",
-  "2": "Fighter pilot",
-  "3": "Heavy fighter",
-  "4": "Paratrooper",
-  "5": "Tank crew",
-  "6": "Recon",
-  "7": "Medium armor",
-  "8": "Tank destroyer",
-  "9": "APC",
-  "10": "Transport plane",
-  "11": "Motorcycle",
-  "12": "Light armor",
-  "13": "General",
-  "15": "Terrain vehicle",
-  "16": "Armored car",
-  "17": "Heavy armor",
-  "18": "Heavy tank destroyer",
-  "20": "Fighter plane",
-  "21": "Recon plane",
-};
+export interface ArmyResourceMeta {
+  id: string;
+  label: string;
+  groupKey: string;
+  groupLabel: string;
+  groupOrder: number;
+  order: number;
+}
+
+const ARMY_RESOURCE_GROUPS: Array<{
+  key: string;
+  label: string;
+  order: number;
+  resources: Array<{ id: string; label: string }>;
+}> = [
+  {
+    key: "infantry",
+    label: "Infantry & Recon",
+    order: 1,
+    resources: [
+      { id: "1", label: "Infantry" },
+      { id: "4", label: "Paratrooper" },
+      { id: "6", label: "Recon" },
+      { id: "16", label: "Armored car" },
+      { id: "11", label: "Motorcycle" },
+      { id: "15", label: "Terrain vehicle" },
+      { id: "9", label: "APC" },
+    ],
+  },
+  {
+    key: "armor",
+    label: "Armor",
+    order: 2,
+    resources: [
+      { id: "5", label: "Tank crew" },
+      { id: "12", label: "Light armor" },
+      { id: "7", label: "Medium armor" },
+      { id: "17", label: "Heavy armor" },
+      { id: "8", label: "Tank destroyer" },
+      { id: "18", label: "Heavy tank destroyer" },
+    ],
+  },
+  {
+    key: "air",
+    label: "Air Force",
+    order: 3,
+    resources: [
+      { id: "2", label: "Fighter pilot" },
+      { id: "20", label: "Fighter plane" },
+      { id: "3", label: "Heavy fighter" },
+      { id: "21", label: "Recon plane" },
+      { id: "10", label: "Transport plane" },
+    ],
+  },
+];
+
+// Resource category 13 is "General" — a rank/pool, not a deployable army resource.
+const NON_DEPLOYABLE_ARMY_RESOURCE_IDS = new Set(["13"]);
+
+export function isDeployableArmyResource(id: string): boolean {
+  return !NON_DEPLOYABLE_ARMY_RESOURCE_IDS.has(id);
+}
+
+const ARMY_RESOURCE_META = new Map<string, ArmyResourceMeta>();
+for (const group of ARMY_RESOURCE_GROUPS) {
+  group.resources.forEach((resource, index) => {
+    ARMY_RESOURCE_META.set(resource.id, {
+      id: resource.id,
+      label: resource.label,
+      groupKey: group.key,
+      groupLabel: group.label,
+      groupOrder: group.order,
+      order: index,
+    });
+  });
+}
+
+export function armyResourceMeta(id: string): ArmyResourceMeta {
+  return (
+    ARMY_RESOURCE_META.get(id) ?? {
+      id,
+      label: `Resource ${id}`,
+      groupKey: "other",
+      groupLabel: "Other",
+      groupOrder: 99,
+      order: 999,
+    }
+  );
+}
 
 export function factionColor(palette: Palette, key: FactionKey): string {
   if (key === "us") return palette.us;
