@@ -36,6 +36,14 @@ export function Dashboard({
   const de = faction(2);
   const su = faction(3);
   const rows = history?.rows ?? [];
+  const chartRows = rows.map((row) => {
+    const total = row.totalOnline;
+    const factionTotal = (row.usOnline ?? 0) + (row.deOnline ?? 0) + (row.suOnline ?? 0);
+    return {
+      ...row,
+      noFactionOnline: total === null || total === undefined ? null : Math.max(0, total - factionTotal),
+    };
+  });
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
 
   const series = (key: string, label: string, color: string, dashed = false): SeriesDef => ({
@@ -55,6 +63,7 @@ export function Dashboard({
     series("usOnline", "United States", palette.us),
     series("deOnline", "Germany", palette.de),
     series("suOnline", "Soviet Union", palette.su),
+    series("noFactionOnline", "No faction", palette.text),
   ];
   const factionWarSeries = [
     series("usWarPlayers", "United States", palette.us),
@@ -161,28 +170,28 @@ export function Dashboard({
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={rows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
+            <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
           </ChartCard>
           <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Faction War Participants" tag="// 03" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={factionWarSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="War Unit Breakdown" tag="// 04" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={unitSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={unitSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Battlefields Controlled" tag="// 05" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={battlefieldSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Victory Points" tag="// 06" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={victorySeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Battles Won" tag="// 07" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={wonSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Battles Lost" tag="// 08" meta={pointMeta}>
-            <TimeSeriesChart rows={rows} series={lostSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
         </div>
       )}
