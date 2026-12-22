@@ -227,7 +227,16 @@ npm run deploy
 
 `npm run deploy` runs type-checking and `cf deploy`, which builds the Vite project and deploys the Worker with static assets. The cron trigger `*/5 * * * *` is part of `cloudflare.config.ts` and runs automatically.
 
-For Workers Builds CI, use Deploy command `npm run deploy:ci` (or `npx cf d1 migrations apply d6284fb2-7138-4280-96a9-c763dfbddaaa --dir worker/migrations && npx cf deploy --prebuilt`) to apply new D1 migrations automatically before deploying production. Keep the Preview command as `npx cf previews deploy` so preview builds do not mutate the production database. D1 migrations are additive/idempotent: already-applied files are tracked in `d1_migrations`.
+For Workers Builds CI, use Deploy command `npm run deploy:ci` to apply new production D1 migrations automatically before deploying production. Use Preview command `npm run preview:ci` to apply migrations to the separate preview D1 database and deploy the Preview. D1 migrations are additive/idempotent: already-applied files are tracked in `d1_migrations`.
+
+Previews are isolated from production via `defineConfig(({ isPreview }) => ...)` in `cloudflare.config.ts`:
+
+| Resource | Production | Preview |
+|---|---|---|
+| D1 | `hng-stats` (`d6284fb2-7138-4280-96a9-c763dfbddaaa`) | `hng-stats-preview` (`eb0e5b83-8e56-4b1b-b31a-feb5acd9b405`) |
+| KV | `hng-stats-cache` (`7f553452b2104b32a3def91990695d15`) | `hng-stats-cache-preview` (`58e1909555e245758f18d2fd2bb4f9ea`) |
+
+Previews do not define the cron trigger. Preview runtime secrets must be configured separately in the dashboard under Previews Base Settings → Variables and Secrets.
 
 Production account: use the `waaapbaap` burner (war=0 allows joining all three faction channels without mutating game state).
 

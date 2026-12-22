@@ -1,6 +1,11 @@
 import { bindings, defineConfig, triggers } from "cf/config";
 
-export default defineConfig({
+const PROD_D1_ID = "d6284fb2-7138-4280-96a9-c763dfbddaaa";
+const PROD_KV_ID = "7f553452b2104b32a3def91990695d15";
+const PREVIEW_D1_ID = "eb0e5b83-8e56-4b1b-b31a-feb5acd9b405";
+const PREVIEW_KV_ID = "58e1909555e245758f18d2fd2bb4f9ea";
+
+export default defineConfig(({ isPreview }) => ({
   worker: {
     name: "hng-stats",
     compatibilityDate: "2026-12-22",
@@ -9,7 +14,7 @@ export default defineConfig({
       notFoundHandling: "single-page-application",
       runWorkerFirst: ["/api/*"],
     },
-    triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
+    ...(isPreview ? {} : { triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })] }),
     placement: {
       mode: "smart",
     },
@@ -37,11 +42,11 @@ export default defineConfig({
     },
     env: {
       DB: bindings.d1({
-        name: "hng-stats",
-        id: "d6284fb2-7138-4280-96a9-c763dfbddaaa",
+        name: isPreview ? "hng-stats-preview" : "hng-stats",
+        id: isPreview ? PREVIEW_D1_ID : PROD_D1_ID,
       }),
       CACHE: bindings.kv({
-        id: "7f553452b2104b32a3def91990695d15",
+        id: isPreview ? PREVIEW_KV_ID : PROD_KV_ID,
       }),
       HNG_USER: bindings.secret(),
       HNG_PASS: bindings.secret(),
@@ -50,4 +55,4 @@ export default defineConfig({
       SETTINGS_URL: bindings.text("http://game.hng-group.com/settings.js"),
     },
   },
-});
+}));
