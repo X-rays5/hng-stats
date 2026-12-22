@@ -406,6 +406,14 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
                       <td className="px-4 py-3">
                         <div className="text-[var(--text)]">{s.country ?? "-"}</div>
                         {s.ip ? <div className="font-mono text-[10px] text-[var(--text-muted)]">{s.ip}</div> : null}
+                        {s.isp ? (
+                          <div
+                            className="max-w-[220px] truncate font-mono text-[10px] text-[var(--text-secondary)]"
+                            title={s.isp}
+                          >
+                            {s.isp}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={statusVariant(s.status)}>{s.status}</Badge>

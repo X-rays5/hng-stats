@@ -62,9 +62,9 @@ const EXTRA_INSERT_SQL = `INSERT OR REPLACE INTO monitor_samples (${EXTRA_COLUMN
 
 const SERVER_INSERT_SQL = `INSERT INTO server_samples (
   captured_at, server_type, host, port, address, label, status, latency_ms,
-  ip, country, country_code, version, server_time, online_players, players_in_war,
+  ip, country, country_code, isp, version, server_time, online_players, players_in_war,
   irc_users, irc_channels, http_status, details_json, error
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 const PREFIXES = [
   ["us", 1],
@@ -216,6 +216,7 @@ export async function insertSnapshot(db: D1Database, snapshot: Snapshot): Promis
         s.ip ?? null,
         s.country ?? null,
         s.countryCode ?? null,
+        s.isp ?? null,
         s.version ?? null,
         s.serverTime ?? null,
         s.onlinePlayers ?? null,
@@ -420,6 +421,7 @@ function mapServerRow(row: Record<string, unknown>): ServerSampleRow {
     ip: row.ip === null || row.ip === undefined ? null : String(row.ip),
     country: row.country === null || row.country === undefined ? null : String(row.country),
     countryCode: row.country_code === null || row.country_code === undefined ? null : String(row.country_code),
+    isp: row.isp === null || row.isp === undefined ? null : String(row.isp),
     version: row.version === null || row.version === undefined ? null : String(row.version),
     serverTime: row.server_time === null || row.server_time === undefined ? null : String(row.server_time),
     onlinePlayers: row.online_players === null || row.online_players === undefined ? null : Number(row.online_players),
@@ -472,7 +474,7 @@ export interface StatusLatest {
 }
 
 const SERVER_SELECT_COLUMNS = `id, captured_at, server_type, host, port, address, label, status, latency_ms,
-  ip, country, country_code, version, server_time, online_players, players_in_war, irc_users, irc_channels,
+  ip, country, country_code, isp, version, server_time, online_players, players_in_war, irc_users, irc_channels,
   http_status, details_json, error`;
 
 export async function getStatusLatest(db: D1Database): Promise<StatusLatest> {

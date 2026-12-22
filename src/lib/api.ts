@@ -72,6 +72,7 @@ export interface ServerStatusSample {
   ip?: string | null;
   country?: string | null;
   countryCode?: string | null;
+  isp?: string | null;
   version?: string | null;
   serverTime?: string | null;
   onlinePlayers?: number | null;
@@ -199,6 +200,7 @@ export interface ServerSampleRow {
   ip: string | null;
   country: string | null;
   countryCode: string | null;
+  isp: string | null;
   version: string | null;
   serverTime: string | null;
   onlinePlayers: number | null;

@@ -157,6 +157,7 @@ export async function enrichServerSamples(
       const info = sample.ip ? geo.get(sample.ip) : undefined;
       sample.country = info?.country ?? null;
       sample.countryCode = info?.countryCode ?? null;
+      sample.isp = info?.isp ?? null;
     }
   } catch {
     // Enrichment must never break collection.
