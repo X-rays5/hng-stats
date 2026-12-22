@@ -69,6 +69,7 @@ hng-stats/
    ├─ reader.ts               # buffered byte/line reader
    ├─ transport.ts            # cloudflare:sockets TCP adapter
    ├─ db.ts                   # D1 insert/query/downsample, status queries
+   ├─ cache.ts                # KV latest/status cache helpers
    ├─ types.ts
    ├─ util.ts
    ├─ migrations/0001_init.sql
@@ -81,6 +82,7 @@ hng-stats/
 `cloudflare.config.ts` uses `cf/config` bindings:
 
 - `DB`: D1 binding (`hng-stats`)
+- `CACHE`: KV namespace binding (`hng-stats-cache`) — caches `/api/latest` and `/api/status/latest`
 - `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN`: secrets (`bindings.secret()`)
 - `ALLOWED_ORIGIN`, `SETTINGS_URL`: text vars
 - Trigger: `triggers.scheduled({ schedule: "*/5 * * * *" })`
@@ -186,7 +188,23 @@ npx cf d1 migrations apply <YOUR_DATABASE_ID> --dir worker/migrations
 
 `cf d1 migrations apply` targets the remote database by default; pass `--local` for local only.
 
-### 3. Deploy Worker + frontend together
+### 3. Create KV namespace for cache
+
+```powershell
+npx cf kv namespaces create --title hng-stats-cache
+```
+
+Copy the returned namespace ID into `cloudflare.config.ts` and replace:
+
+```ts
+CACHE: bindings.kv({
+  id: "<YOUR_KV_NAMESPACE_ID>",
+}),
+```
+
+Local development works with the placeholder ID already in `cloudflare.config.ts`.
+
+### 4. Deploy Worker + frontend together
 
 First deploy with secrets (dotenv format, same keys as `.dev.vars`):
 
@@ -209,9 +227,9 @@ Production account: use the `waaapbaap` burner (war=0 allows joining all three f
 | Endpoint | Method | Description |
 |---|---|---|
 | `/api/health` | GET | Health check |
-| `/api/latest` | GET | Latest full snapshot JSON or `null` |
+| `/api/latest` | GET | Latest full snapshot JSON or `null` (KV cached, falls back to D1) |
 | `/api/history?hours=24` | GET | Downsampled numeric time series; supports `from`/`to` epoch ms; max 720 hours |
-| `/api/status/latest` | GET | Latest per-server status, overall status and summary counts |
+| `/api/status/latest` | GET | Latest per-server status, overall status and summary counts (KV cached, falls back to D1) |
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
 | `/api/refresh` | POST | Protected by `Authorization: Bearer <REFRESH_TOKEN>` or `?token=`; runs a poll immediately |
 
@@ -233,7 +251,10 @@ At 5-minute polling:
 - 288 sample rows/day, ~8,640 / 30 days
 - ~4 server status rows/poll → ~1,152 rows/day
 - D1 free tier: 100k writes/day, 5M reads/day — far more than needed
-- KV is not required; if ever desired, it can cache `/api/latest` or replace history storage with per-day blobs
+- KV cache: `/api/latest` and `/api/status/latest` are cached under `hng-stats:latest:v1` / `hng-stats:status:latest:v1` with a 600s TTL.
+  - Warmed after every poll (including error snapshots), ~576 writes/day — under the KV free 1,000 writes/day limit.
+  - Reads return `X-Cache: HIT` when served from KV, otherwise `MISS` (or `BYPASS` when no KV binding is present) and fall back to D1 then populate KV.
+  - History endpoints continue to query D1 directly (SQL time ranges/downsampling).
 
 ## Failure behavior
 

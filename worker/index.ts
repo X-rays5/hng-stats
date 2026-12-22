@@ -1,3 +1,4 @@
+import { LATEST_CACHE_KEY, STATUS_CACHE_KEY, kvGetJson, kvPutJson } from "./cache";
 import { collectSnapshot, createErrorSnapshot } from "./collect";
 import {
   corsHeaders,
@@ -58,6 +59,13 @@ async function runPoll(env: Env): Promise<Snapshot> {
     await insertSnapshot(env.DB, snapshot);
   } catch (err) {
     console.error("Failed to store snapshot:", errorMessage(err));
+  }
+  await kvPutJson(env.CACHE, LATEST_CACHE_KEY, snapshot);
+  try {
+    const status = await getStatusLatest(env.DB);
+    if (status.capturedAt !== null) await kvPutJson(env.CACHE, STATUS_CACHE_KEY, status);
+  } catch (err) {
+    console.warn("Failed to warm status cache:", errorMessage(err));
   }
   return snapshot;
 }
@@ -136,8 +144,19 @@ export default {
       }
 
       if (path === "/api/latest" && request.method === "GET") {
+        const cached = await kvGetJson<Snapshot>(env.CACHE, LATEST_CACHE_KEY);
+        if (cached) {
+          return jsonResponse(cached, 200, env, {
+            "Cache-Control": "public, max-age=60",
+            "X-Cache": "HIT",
+          });
+        }
         const snapshot = await getLatestSnapshot(env.DB);
-        return jsonResponse(snapshot, 200, env, { "Cache-Control": "public, max-age=60" });
+        if (snapshot) await kvPutJson(env.CACHE, LATEST_CACHE_KEY, snapshot);
+        return jsonResponse(snapshot, 200, env, {
+          "Cache-Control": "public, max-age=60",
+          "X-Cache": env.CACHE ? "MISS" : "BYPASS",
+        });
       }
 
       if (path === "/api/history" && request.method === "GET") {
@@ -154,8 +173,19 @@ export default {
       }
 
       if (path === "/api/status/latest" && request.method === "GET") {
+        const cached = await kvGetJson<Awaited<ReturnType<typeof getStatusLatest>>>(env.CACHE, STATUS_CACHE_KEY);
+        if (cached) {
+          return jsonResponse(cached, 200, env, {
+            "Cache-Control": "public, max-age=60",
+            "X-Cache": "HIT",
+          });
+        }
         const status = await getStatusLatest(env.DB);
-        return jsonResponse(status, 200, env, { "Cache-Control": "public, max-age=60" });
+        if (status.capturedAt !== null) await kvPutJson(env.CACHE, STATUS_CACHE_KEY, status);
+        return jsonResponse(status, 200, env, {
+          "Cache-Control": "public, max-age=60",
+          "X-Cache": env.CACHE ? "MISS" : "BYPASS",
+        });
       }
 
       if (path === "/api/status/history" && request.method === "GET") {

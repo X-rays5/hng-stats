@@ -5,6 +5,7 @@ import { parseWar, parseWarCatalogueResponse } from "../hng";
 import { parseIrcLine } from "../irc";
 import { concatBytes, encodeVarint, fieldBytes, fieldVarint, parseProto, parseVarintAt, utf8Encode } from "../proto";
 import { parseServerList } from "../settings";
+import { kvGetJson, kvPutJson } from "../cache";
 
 function hex(bytes: Uint8Array): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -101,6 +102,30 @@ async function run(): Promise<void> {
   const ping = parseIrcLine("PING :abc");
   assert.equal(ping.command, "PING");
   assert.equal(ping.params[0], "abc");
+
+  // KV cache helpers: round trip and failure tolerance.
+  const store = new Map<string, string>();
+  const fakeKv = {
+    async get(key: string) {
+      return store.get(key) ?? null;
+    },
+    async put(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+  await kvPutJson(fakeKv as unknown as KVNamespace, "test:key", { a: 1 });
+  assert.deepEqual(await kvGetJson(fakeKv as unknown as KVNamespace, "test:key"), { a: 1 });
+  const brokenKv = {
+    async get() {
+      throw new Error("boom");
+    },
+    async put() {
+      throw new Error("boom");
+    },
+  };
+  assert.equal(await kvGetJson(brokenKv as unknown as KVNamespace, "test:key"), null);
+  await kvPutJson(brokenKv as unknown as KVNamespace, "test:key", { a: 1 });
+  assert.equal(await kvGetJson(undefined, "test:key"), null);
 
   console.log("unit tests passed");
 }

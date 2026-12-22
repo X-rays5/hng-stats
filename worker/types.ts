@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  CACHE?: KVNamespace;
   HNG_USER: string;
   HNG_PASS: string;
   REFRESH_TOKEN?: string;
