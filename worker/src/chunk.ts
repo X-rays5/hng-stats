@@ -1,5 +1,5 @@
 import { concatBytes, fieldBytes, firstFieldMap, utf8Encode } from "./proto";
-import type { BufferedReader } from "./transport";
+import type { BufferedReader } from "./reader";
 
 export interface Chunk {
   data: Uint8Array;
@@ -72,7 +72,7 @@ function decodeText(data: Uint8Array): string {
 
 async function gunzip(data: Uint8Array): Promise<Uint8Array> {
   const ds = new DecompressionStream("gzip");
-  const stream = new Blob([data as unknown as BlobPart]).stream().pipeThrough(ds);
+  const stream = new Blob([data as unknown as ArrayBuffer]).stream().pipeThrough(ds);
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
