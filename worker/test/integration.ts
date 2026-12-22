@@ -83,6 +83,10 @@ async function main(): Promise<void> {
   assert.ok((snapshot.irc.totalUsers ?? 0) > 0, "expected positive IRC users");
   assert.ok(snapshot.wars.length >= 1, "expected at least one war");
   assert.ok(snapshot.wars[0].factions.length >= 3, "expected three factions");
+  assert.ok(
+    (snapshot.playersInWar ?? 0) > 0,
+    "expected players in war to be derived from faction war-channel counts",
+  );
   for (const faction of snapshot.wars[0].factions) {
     assert.notEqual(faction.ircOnline, null, `missing IRC count for ${faction.factionTag}`);
     assert.ok((faction.ircOnline ?? -1) >= 0, `negative IRC count for ${faction.factionTag}`);

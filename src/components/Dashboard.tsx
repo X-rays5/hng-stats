@@ -106,7 +106,7 @@ export function Dashboard({
             markColor={palette.neutral}
           />
           <StatCard
-            label="War players"
+            label="War participants"
             value={formatNumber(war?.playerCount)}
             sublabel={`${formatNumber(war?.battlefieldCount)} battlefields`}
             markColor={palette.text}

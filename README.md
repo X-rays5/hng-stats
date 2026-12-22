@@ -15,7 +15,7 @@ There is no separate Pages project: `/api/*` runs the Worker, and everything els
 
 Every 5 minutes:
 
-- Game server `QueryServerInfo`: total online players, `playersInWar`, version, server time.
+- Game server `QueryServerInfo`: total online players, version, server time. The server's `playersInWar` field is always 0, so players in war are derived from the summed faction war-channel chat counts instead.
 - War catalogue: active war(s), all faction stats (war participants, victory points, battlefields, battles won/lost, losses, deployed command points, owned major cities, faction bonus, etc.).
 - Chat service: total chat users, channel count, and per-faction online counts from the faction channels:
   - `#unitedstates<warId>`
@@ -92,6 +92,7 @@ hng-stats/
    ├─ migrations/0003_monitor_stats.sql
    ├─ migrations/0004_server_isp.sql
    ├─ migrations/0005_reset_waiting_stats.sql
+   ├─ migrations/0006_backfill_players_in_war.sql
    └─ test/
       ├─ unit.ts
       ├─ integration.ts       # live poll over Node TCP adapter

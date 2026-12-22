@@ -468,6 +468,15 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
       }
     }
 
+    // QueryServerInfo's playersInWar field is no longer populated (always 0), so derive the
+    // number of players currently in war from the active war's faction chat channel counts.
+    const factionWarCounts = snapshot.wars.flatMap((war) =>
+      war.factions.map((faction) => faction.ircOnline).filter((value): value is number => value !== null),
+    );
+    if (factionWarCounts.length > 0) {
+      snapshot.playersInWar = factionWarCounts.reduce((sum, value) => sum + value, 0);
+    }
+
     if (channels.length > 0 && !gotCounts) {
       snapshot.irc.error = ircFirstError ?? "No chat server reachable";
     } else if (channels.length === 0) {
