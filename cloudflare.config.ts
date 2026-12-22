@@ -38,12 +38,10 @@ export default defineConfig({
     env: {
       DB: bindings.d1({
         name: "hng-stats",
-        // Replace after creating the database: npx cf d1 create hng-stats
-        id: "11111111-1111-4111-8111-111111111111",
+        id: "d6284fb2-7138-4280-96a9-c763dfbddaaa",
       }),
       CACHE: bindings.kv({
-        // Replace after creating the namespace: npx cf kv namespaces create --title hng-stats-cache
-        id: "11111111111111111111111111111111",
+        id: "7f553452b2104b32a3def91990695d15",
       }),
       HNG_USER: bindings.secret(),
       HNG_PASS: bindings.secret(),
