@@ -10,6 +10,31 @@ export default defineConfig({
       runWorkerFirst: ["/api/*"],
     },
     triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
+    placement: {
+      mode: "smart",
+    },
+    cache: {
+      enabled: true,
+      crossVersionCache: true,
+    },
+    observability: {
+      enabled: true,
+      redactQueryString: true,
+      logs: {
+        enabled: true,
+        headSamplingRate: 1,
+        invocationLogs: true,
+        persist: true,
+      },
+      traces: {
+        enabled: true,
+        headSamplingRate: 1,
+        persist: true,
+      },
+      issues: {
+        enabled: true,
+      },
+    },
     env: {
       DB: bindings.d1({
         name: "hng-stats",
@@ -26,6 +51,5 @@ export default defineConfig({
       ALLOWED_ORIGIN: bindings.text("*"),
       SETTINGS_URL: bindings.text("http://game.hng-group.com/settings.js"),
     },
-    observability: { enabled: true },
   },
 });

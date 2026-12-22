@@ -87,6 +87,13 @@ hng-stats/
 - `ALLOWED_ORIGIN`, `SETTINGS_URL`: text vars
 - Trigger: `triggers.scheduled({ schedule: "*/5 * * * *" })`
 - Assets: SPA fallback + `runWorkerFirst: ["/api/*"]`
+- Smart Placement: `placement: { mode: "smart" }`
+- Workers Cache: `cache: { enabled: true, crossVersionCache: true }`
+- Observability:
+  - Workers Logs enabled, `headSamplingRate: 1`, `invocationLogs: true`, `persist: true` (dashboard logs)
+  - Workers Traces enabled, `headSamplingRate: 1`, `persist: true`
+  - Workers Issues enabled
+  - Query strings redacted from logs/traces (`redactQueryString: true`)
 
 ## Local development
 
@@ -221,6 +228,25 @@ npm run deploy
 `npm run deploy` runs type-checking and `cf deploy`, which builds the Vite project and deploys the Worker with static assets. The cron trigger `*/5 * * * *` is part of `cloudflare.config.ts` and runs automatically.
 
 Production account: use the `waaapbaap` burner (war=0 allows joining all three faction channels without mutating game state).
+
+### Worker settings configured in `cloudflare.config.ts`
+
+- Observability / Workers Logs: enabled, 100% sampling, invocation logs enabled, persisted to Cloudflare dashboard
+- Workers Traces: enabled, 100% sampling, persisted
+- Workers Issues: enabled
+- Smart Placement: `mode: "smart"` (runs the Worker closer to the game/IRC backends where beneficial)
+- Workers Cache: enabled with `crossVersionCache: true`; API responses already set `Cache-Control`
+- Query strings redacted in logs/traces
+
+**Build cache** is a separate Workers Builds setting (for Git-connected builds): after connecting the repo under Workers & Pages → Settings → Build, enable **Settings → Build → Build cache** in the dashboard. It is not part of `cloudflare.config.ts` when deploying via CLI.
+
+### Optional dashboard verification after deploy
+
+- Workers & Pages → `hng-stats` → Observability: logs/traces should appear for fetch + cron invocations.
+- Settings → General: Smart Placement enabled.
+- Workers Logs: invocation logs present; query strings redacted.
+- Issues: available for failed invocations/5xx/uncaught exceptions.
+- If using Workers Builds (Git integration): Settings → Build → Build cache enabled.
 
 ## API
 
