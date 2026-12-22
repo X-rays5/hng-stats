@@ -1,0 +1,420 @@
+import { useMemo } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ChartCard } from "@/components/ChartCard";
+import { RangeToggle } from "@/components/RangeToggle";
+import { StatCard } from "@/components/StatCard";
+import { StatGrid } from "@/components/StatGrid";
+import { StatusBanner } from "@/components/StatusBanner";
+import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import type { FactionStats, HistoryResponse, Snapshot } from "@/lib/api";
+import type { Palette } from "@/lib/colors";
+import { formatNumber } from "@/lib/format";
+import {
+  ARMY_RESOURCE_LABELS,
+  deriveHistoryRow,
+  FACTIONS,
+  factionColor,
+  factionField,
+  sharePct,
+  sumNullable,
+} from "@/lib/stats";
+
+interface WarViewProps {
+  latest: Snapshot | null | undefined;
+  latestError: string | null | undefined;
+  latestLoading: boolean;
+  history: HistoryResponse | undefined;
+  historyLoading: boolean;
+  hours: number;
+  onHoursChange: (hours: number) => void;
+  palette: Palette;
+}
+
+interface ResourceRow {
+  id: string;
+  label: string;
+  totals: Record<string, { count: number; hq: number }>;
+}
+
+export function WarView({
+  latest,
+  latestError,
+  latestLoading,
+  history,
+  historyLoading,
+  hours,
+  onHoursChange,
+  palette,
+}: WarViewProps) {
+  const war = latest?.wars?.[0] ?? null;
+  const monitor = latest?.monitor ?? null;
+  const rows = history?.rows ?? [];
+  const chartRows = useMemo(() => rows.map(deriveHistoryRow), [rows]);
+  const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
+
+  const faction = (templateId: number) => war?.factions.find((f) => f.factionTemplateId === templateId);
+  const liveFactions = FACTIONS.map((f) => ({ meta: f, stats: faction(f.templateId), templateId: f.templateId }));
+
+  const leader = war?.factions.reduce<FactionStats | undefined>(
+    (best, current) => (!best || current.victoryPoints > best.victoryPoints ? current : best),
+    undefined,
+  );
+
+  const monitorOnline = (templateId: number): number | null => {
+    if (!monitor) return null;
+    return monitor.wars.reduce(
+      (sum, w) => sum + (w.factions.find((f) => f.factionTemplateId === templateId)?.playersOnline ?? 0),
+      0,
+    );
+  };
+
+  const warFactions = war?.factions ?? [];
+  const totalCities = sumNullable(warFactions.map((f) => f.ownedMajorCities.length));
+  const totalCasualties = sumNullable(
+    warFactions.map((f) =>
+      sumNullable([f.infantryLost, f.vehiclesLost, f.tanksLost, f.planesLost]),
+    ),
+  );
+  const totalCommandPoints = sumNullable(
+    warFactions.map((f) =>
+      sumNullable([f.commandPointsInfantry, f.commandPointsArmor, f.commandPointsAir]),
+    ),
+  );
+
+  const series = (key: string, label: string, color: string, dashed = false, suffix?: string): SeriesDef => ({
+    key,
+    label,
+    color,
+    dashed,
+    suffix,
+  });
+
+  const factionSeries = (suffix: string, unit?: string): SeriesDef[] =>
+    FACTIONS.map((f) =>
+      series(factionField(f.key, suffix), f.label, factionColor(palette, f.key), false, unit),
+    );
+
+  const battlefieldsSeries = factionSeries("Battlefields");
+  const victorySeries = factionSeries("VictoryPoints");
+  const warPlayersSeries = factionSeries("WarPlayers");
+  const bonusSeries = factionSeries("Bonus");
+  const monitorOnlineSeries = FACTIONS.map((f) => {
+    const cap = `${f.key.charAt(0).toUpperCase()}${f.key.slice(1)}`;
+    return series(`monitor${cap}Online`, f.label, factionColor(palette, f.key));
+  });
+  const wonSeries = factionSeries("BattlesWon");
+  const lostSeries = factionSeries("BattlesLost");
+  const citySeries = factionSeries("MajorCities");
+  const shareSeries = factionSeries("WarShare", "%");
+  const vpShareSeries = factionSeries("VpShare", "%");
+  const bfShareSeries = factionSeries("BfShare", "%");
+  const totalCasualtiesSeries = factionSeries("Casualties");
+  const infantryLostSeries = factionSeries("InfantryLost");
+  const vehiclesLostSeries = factionSeries("VehiclesLost");
+  const tanksLostSeries = factionSeries("TanksLost");
+  const planesLostSeries = factionSeries("PlanesLost");
+  const cpTotalSeries = factionSeries("CpTotal");
+  const cpInfantrySeries = factionSeries("CpInfantry");
+  const cpArmorSeries = factionSeries("CpArmor");
+  const cpAirSeries = factionSeries("CpAir");
+
+  const mapActivitySeries = [
+    series("warBattlefieldCount", "Battlefields", palette.accent),
+    series("warAssaultTeamCount", "Assault teams", palette.warning),
+    series("warPlayerCount", "War players", palette.neutral),
+  ];
+  const unitSeries = [
+    series("warPlayerCount", "Players", palette.accent),
+    series("warGeneralCount", "Generals", palette.text),
+    series("warInfantryCount", "Infantry", palette.neutral),
+    series("warTankCount", "Tanks", palette.neutralSoft),
+    series("warPlaneCount", "Planes", palette.de),
+    series("warVehicleCount", "Vehicles", palette.su),
+  ];
+
+  const resourceRows = useMemo<ResourceRow[]>(() => {
+    if (!monitor) return [];
+    const map = new Map<string, ResourceRow>();
+    for (const mWar of monitor.wars) {
+      for (const resource of mWar.resources) {
+        const id = resource.armyResourceCategoryId;
+        let row = map.get(id);
+        if (!row) {
+          row = { id, label: ARMY_RESOURCE_LABELS[id] ?? `Resource ${id}`, totals: {} };
+          map.set(id, row);
+        }
+        const key = String(resource.factionTemplateId);
+        const current = row.totals[key] ?? { count: 0, hq: 0 };
+        current.count += resource.count;
+        if (resource.hq) current.hq += resource.count;
+        row.totals[key] = current;
+      }
+    }
+    return [...map.values()].sort((a, b) => Number(a.id) - Number(b.id));
+  }, [monitor]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="brut-tag">// WAR & FACTIONS // TERRITORY, LOSSES, LOGISTICS</span>
+        <RangeToggle hours={hours} onChange={onHoursChange} />
+      </div>
+
+      <StatusBanner latest={latest} latestError={latestError} />
+
+      {latestLoading && !latest ? (
+        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="bg-[var(--surface)] p-5">
+              <Skeleton className="h-[76px] border-0 bg-[var(--surface-muted)]" />
+            </div>
+          ))}
+        </StatGrid>
+      ) : latest ? (
+        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          <StatCard
+            label="War leader"
+            value={leader?.factionTag ?? "-"}
+            sublabel={
+              war
+                ? `${formatNumber(war.pointsNeededForVictory)} VP to win`
+                : "no active war"
+            }
+            markColor={palette.accent}
+          />
+          {liveFactions.map(({ meta, stats }) => (
+            <StatCard
+              key={meta.key}
+              label={`${meta.short} victory points`}
+              value={formatNumber(stats?.victoryPoints)}
+              sublabel={`${formatNumber(stats?.ownedMajorCities.length)} capitals / bonus ${formatNumber(stats?.bonus)}`}
+              markColor={factionColor(palette, meta.key)}
+            />
+          ))}
+          <StatCard
+            label="Capitals held"
+            value={formatNumber(totalCities)}
+            sublabel="major cities across factions"
+            markColor={palette.text}
+          />
+          <StatCard
+            label="War casualties"
+            value={formatNumber(totalCasualties)}
+            sublabel={`${formatNumber(totalCommandPoints)} command points deployed`}
+            markColor={palette.error}
+          />
+        </StatGrid>
+      ) : (
+        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
+          WAITING FOR FIRST POLL
+        </div>
+      )}
+
+      {latest && war ? (
+        <Card>
+          <CardHeader className="flex-row items-center justify-between gap-2">
+            <CardTitle>Faction Snapshot</CardTitle>
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+              {war.name} // {war.wartime}
+            </span>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[12px]">
+                <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Faction</th>
+                    <th className="px-4 py-2.5 font-medium">Chat online</th>
+                    <th className="px-4 py-2.5 font-medium">Monitor online</th>
+                    <th className="px-4 py-2.5 font-medium">War players</th>
+                    <th className="px-4 py-2.5 font-medium">Share</th>
+                    <th className="px-4 py-2.5 font-medium">Bonus</th>
+                    <th className="px-4 py-2.5 font-medium">Victory pts</th>
+                    <th className="px-4 py-2.5 font-medium">Battlefields</th>
+                    <th className="px-4 py-2.5 font-medium">Won / lost</th>
+                    <th className="px-4 py-2.5 font-medium">Capitals</th>
+                    <th className="px-4 py-2.5 font-medium">Command points (inf / arm / air)</th>
+                    <th className="px-4 py-2.5 font-medium">Losses (inf / veh / tanks / planes)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {liveFactions.map(({ meta, stats, templateId }) => {
+                    const statsValue = stats;
+                    const share = sharePct(statsValue?.playerCount, war.playerCount);
+                    return (
+                      <tr
+                        key={meta.key}
+                        className="border-t border-[var(--border)] align-top hover:bg-[var(--surface-muted)]"
+                      >
+                        <td className="px-4 py-3 font-bold text-[var(--text)]">
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="inline-block h-2.5 w-2.5 border border-[var(--border-hard)]"
+                              style={{ backgroundColor: factionColor(palette, meta.key) }}
+                            />
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.ircOnline)}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(monitorOnline(templateId))}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.playerCount)}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{share !== null ? `${share}%` : "-"}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.bonus)}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.victoryPoints)}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.battlefieldsControlled)}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
+                          {formatNumber(statsValue?.battlesWon)} / {formatNumber(statsValue?.battlesLost)}
+                        </td>
+                        <td className="max-w-[170px] px-4 py-3 font-mono text-[10px] text-[var(--text-secondary)]">
+                          <div className="text-[11px] text-[var(--text)]">{formatNumber(statsValue?.ownedMajorCities.length)}</div>
+                          {statsValue && statsValue.ownedMajorCities.length > 0 ? (
+                            <div className="truncate" title={statsValue.ownedMajorCities.join(", ")}>
+                              {statsValue.ownedMajorCities.join(", ")}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
+                          {formatNumber(statsValue?.commandPointsInfantry)} / {formatNumber(statsValue?.commandPointsArmor)} / {formatNumber(statsValue?.commandPointsAir)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
+                          {formatNumber(statsValue?.infantryLost)} / {formatNumber(statsValue?.vehiclesLost)} / {formatNumber(statsValue?.tanksLost)} / {formatNumber(statsValue?.planesLost)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {historyLoading && !history ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="h-[360px]" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <ChartCard title="Faction War Share" tag="// 01" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={shareSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Faction Bonus & Balance" tag="// 02" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={bonusSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Faction Online (Game Monitor)" tag="// 03" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={monitorOnlineSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Faction War Participants" tag="// 04" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={warPlayersSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Faction Victory Points" tag="// 05" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Victory Point Share" tag="// 06" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={vpShareSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Battlefields Controlled" tag="// 07" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={battlefieldsSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Battlefield Share" tag="// 08" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={bfShareSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="War Map Activity" tag="// 09" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={mapActivitySeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="War Unit Breakdown" tag="// 10" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={unitSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Battles Won" tag="// 11" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Battles Lost" tag="// 12" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Faction Total Casualties" tag="// 13" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={totalCasualtiesSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Infantry Lost" tag="// 14" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={infantryLostSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Vehicles Lost" tag="// 15" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={vehiclesLostSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Tanks Lost" tag="// 16" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={tanksLostSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Planes Lost" tag="// 17" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={planesLostSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Command Points Deployed" tag="// 18" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={cpTotalSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Command Points: Infantry" tag="// 19" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={cpInfantrySeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Command Points: Armor" tag="// 20" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={cpArmorSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Command Points: Air" tag="// 21" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={cpAirSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Capitals Controlled" tag="// 22" meta={pointMeta} className="xl:col-span-2">
+            <TimeSeriesChart rows={chartRows} series={citySeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+        </div>
+      )}
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between gap-2">
+          <CardTitle>Army Resources</CardTitle>
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+            CURRENT SNAPSHOT
+          </span>
+        </CardHeader>
+        <CardContent className="p-0">
+          {resourceRows.length === 0 ? (
+            <div className="px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              NO MONITOR RESOURCE DATA YET
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[12px]">
+                <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Resource category</th>
+                    {FACTIONS.map((f) => (
+                      <th key={f.key} className="px-4 py-2.5 font-medium">
+                        {f.short}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {resourceRows.map((row) => (
+                    <tr key={row.id} className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
+                      <td className="px-4 py-2.5 font-medium text-[var(--text)]">{row.label}</td>
+                      {FACTIONS.map((f) => {
+                        const totals = row.totals[String(f.templateId)];
+                        return (
+                          <td key={f.key} className="px-4 py-2.5 font-mono text-[11px] tabular-nums">
+                            {formatNumber(totals?.count ?? 0)}
+                            {totals && totals.hq > 0 ? (
+                              <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatNumber(totals.hq)} HQ)</span>
+                            ) : null}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

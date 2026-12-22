@@ -16,6 +16,7 @@ export interface SeriesDef {
   label: string;
   color: string;
   dashed?: boolean;
+  suffix?: string;
 }
 
 interface TimeSeriesChartProps {
@@ -69,6 +70,7 @@ function ChartTooltip(props: {
             </span>
             <span className="tabular-nums" style={{ color: palette.text }}>
               {formatAverage(byKey.get(s.key) ?? null)}
+              {s.suffix ?? ""}
             </span>
           </div>
         ))}

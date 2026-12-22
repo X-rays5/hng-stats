@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { ActivityView } from "@/components/ActivityView";
 import { Dashboard } from "@/components/Dashboard";
 import { Header, type View } from "@/components/Header";
 import { StatusView } from "@/components/StatusView";
+import { WarView } from "@/components/WarView";
 import { useHistory, useLatest, useStatusLatest } from "@/hooks/useStats";
 import { PALETTES, type Theme } from "@/lib/colors";
 
@@ -15,7 +17,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() =>
     typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light",
   );
-  const [view, setView] = useState<View>("dashboard");
+  const [view, setView] = useState<View>("overview");
   const [hours, setHours] = useState<number>(24);
 
   useEffect(() => {
@@ -52,8 +54,30 @@ export default function App() {
         warName={warName}
       />
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
-        {view === "dashboard" ? (
+        {view === "overview" ? (
           <Dashboard
+            latest={latestQuery.data}
+            latestError={errText(latestQuery.error)}
+            latestLoading={latestQuery.isLoading}
+            history={historyQuery.data}
+            historyLoading={historyQuery.isLoading}
+            hours={hours}
+            onHoursChange={setHours}
+            palette={palette}
+          />
+        ) : view === "war" ? (
+          <WarView
+            latest={latestQuery.data}
+            latestError={errText(latestQuery.error)}
+            latestLoading={latestQuery.isLoading}
+            history={historyQuery.data}
+            historyLoading={historyQuery.isLoading}
+            hours={hours}
+            onHoursChange={setHours}
+            palette={palette}
+          />
+        ) : view === "activity" ? (
+          <ActivityView
             latest={latestQuery.data}
             latestError={errText(latestQuery.error)}
             latestLoading={latestQuery.isLoading}
@@ -68,6 +92,9 @@ export default function App() {
             status={statusQuery.data}
             isLoading={statusQuery.isLoading}
             error={errText(statusQuery.error)}
+            hours={hours}
+            onHoursChange={setHours}
+            palette={palette}
           />
         )}
       </main>

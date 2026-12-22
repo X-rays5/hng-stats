@@ -7,7 +7,8 @@ import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
-import { formatNumber } from "@/lib/format";
+import { formatAverage, formatNumber } from "@/lib/format";
+import { deriveHistoryRow, factionColor, factionField, FACTIONS } from "@/lib/stats";
 
 interface DashboardProps {
   latest: Snapshot | null | undefined;
@@ -31,73 +32,47 @@ export function Dashboard({
   palette,
 }: DashboardProps) {
   const war = latest?.wars?.[0] ?? null;
-  const faction = (templateId: number) => war?.factions.find((f) => f.factionTemplateId === templateId);
-  const us = faction(1);
-  const de = faction(2);
-  const su = faction(3);
+  const monitor = latest?.monitor ?? null;
   const rows = history?.rows ?? [];
   const chartRows = rows.map((row) => {
+    const derived = deriveHistoryRow(row);
     const total = row.totalOnline;
     const factionTotal = (row.usOnline ?? 0) + (row.deOnline ?? 0) + (row.suOnline ?? 0);
     return {
-      ...row,
+      ...derived,
       noFactionOnline: total === null || total === undefined ? null : Math.max(0, total - factionTotal),
     };
   });
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
 
-  const series = (key: string, label: string, color: string, dashed = false): SeriesDef => ({
+  const series = (key: string, label: string, color: string, dashed = false, suffix?: string): SeriesDef => ({
     key,
     label,
     color,
     dashed,
+    suffix,
   });
 
   const activeSeries = [
     series("totalOnline", "Total online", palette.accent),
-
     series("ircUsers", "Chat users", palette.neutral),
     series("playersInWar", "Players in war", palette.neutralSoft, true),
   ];
   const factionOnlineSeries = [
-    series("usOnline", "United States", palette.us),
-    series("deOnline", "Germany", palette.de),
-    series("suOnline", "Soviet Union", palette.su),
+    ...FACTIONS.map((f) => series(factionField(f.key, "Online"), f.label, factionColor(palette, f.key))),
     series("noFactionOnline", "No faction", palette.text),
   ];
-  const factionWarSeries = [
-    series("usWarPlayers", "United States", palette.us),
-    series("deWarPlayers", "Germany", palette.de),
-    series("suWarPlayers", "Soviet Union", palette.su),
-  ];
-  const unitSeries = [
-    series("warPlayerCount", "Players", palette.accent),
-    series("warGeneralCount", "Generals", palette.text),
-    series("warInfantryCount", "Infantry", palette.neutral),
-    series("warTankCount", "Tanks", palette.neutralSoft),
-    series("warPlaneCount", "Planes", palette.de),
-    series("warVehicleCount", "Vehicles", palette.su),
-  ];
-  const battlefieldSeries = [
-    series("usBattlefields", "United States", palette.us),
-    series("deBattlefields", "Germany", palette.de),
-    series("suBattlefields", "Soviet Union", palette.su),
-  ];
-  const victorySeries = [
-    series("usVictoryPoints", "United States", palette.us),
-    series("deVictoryPoints", "Germany", palette.de),
-    series("suVictoryPoints", "Soviet Union", palette.su),
-  ];
-  const wonSeries = [
-    series("usBattlesWon", "United States", palette.us),
-    series("deBattlesWon", "Germany", palette.de),
-    series("suBattlesWon", "Soviet Union", palette.su),
-  ];
-  const lostSeries = [
-    series("usBattlesLost", "United States", palette.us),
-    series("deBattlesLost", "Germany", palette.de),
-    series("suBattlesLost", "Soviet Union", palette.su),
-  ];
+  const factionWarSeries = FACTIONS.map((f) =>
+    series(factionField(f.key, "WarPlayers"), f.label, factionColor(palette, f.key)),
+  );
+  const battlefieldSeries = FACTIONS.map((f) =>
+    series(factionField(f.key, "Battlefields"), f.label, factionColor(palette, f.key)),
+  );
+
+  const waitingText =
+    monitor?.waiting.avgWait !== null && monitor?.waiting.avgWait !== undefined
+      ? `${formatAverage(monitor.waiting.avgWait)}s avg wait`
+      : "matchmaking wait unavailable";
 
   return (
     <div className="space-y-4">
@@ -121,38 +96,38 @@ export function Dashboard({
           <StatCard
             label="Total online"
             value={formatNumber(latest.totalOnline)}
-            sublabel={`server ${latest.server?.version ?? "—"}`}
+            sublabel={`server ${latest.server?.version ?? "-"}`}
             markColor={palette.accent}
           />
           <StatCard
             label="Chat users"
             value={formatNumber(latest.irc.totalUsers)}
-            sublabel={`${latest.irc.channelsFormed ?? "—"} channels`}
+            sublabel={`${formatNumber(latest.irc.channelsFormed)} channels`}
             markColor={palette.neutral}
-          />
-          <StatCard
-            label="US online"
-            value={formatNumber(us?.ircOnline)}
-            sublabel={`${formatNumber(us?.playerCount)} in war`}
-            markColor={palette.us}
-          />
-          <StatCard
-            label="DE online"
-            value={formatNumber(de?.ircOnline)}
-            sublabel={`${formatNumber(de?.playerCount)} in war`}
-            markColor={palette.de}
-          />
-          <StatCard
-            label="SU online"
-            value={formatNumber(su?.ircOnline)}
-            sublabel={`${formatNumber(su?.playerCount)} in war`}
-            markColor={palette.su}
           />
           <StatCard
             label="War players"
             value={formatNumber(war?.playerCount)}
             sublabel={`${formatNumber(war?.battlefieldCount)} battlefields`}
             markColor={palette.text}
+          />
+          <StatCard
+            label="Matchmaking queue"
+            value={formatNumber(monitor?.playersInQueue)}
+            sublabel={waitingText}
+            markColor={palette.warning}
+          />
+          <StatCard
+            label="Action sessions"
+            value={formatNumber(monitor?.actionSessions)}
+            sublabel={`${formatNumber(monitor?.lobbySessions)} lobby sessions`}
+            markColor={palette.success}
+          />
+          <StatCard
+            label="Action capacity"
+            value={formatNumber(monitor?.hosting.runningServers)}
+            sublabel={`${formatNumber(monitor?.hosting.free)} free / ${formatNumber(monitor?.hosting.busy)} busy`}
+            markColor={palette.neutralSoft}
           />
         </StatGrid>
       ) : (
@@ -163,7 +138,7 @@ export function Dashboard({
 
       {historyLoading && !history ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {Array.from({ length: 6 }).map((_, i) => (
+          {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className={i === 0 ? "h-[360px] xl:col-span-2" : "h-[360px]"} />
           ))}
         </div>
@@ -178,24 +153,11 @@ export function Dashboard({
           <ChartCard title="Faction War Participants" tag="// 03" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="War Unit Breakdown" tag="// 04" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={unitSeries} palette={palette} rangeHours={hours} />
-          </ChartCard>
-          <ChartCard title="Battlefields Controlled" tag="// 05" meta={pointMeta}>
+          <ChartCard title="Battlefields Controlled" tag="// 04" meta={pointMeta} className="xl:col-span-2">
             <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeHours={hours} />
-          </ChartCard>
-          <ChartCard title="Victory Points" tag="// 06" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeHours={hours} />
-          </ChartCard>
-          <ChartCard title="Battles Won" tag="// 07" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeHours={hours} />
-          </ChartCard>
-          <ChartCard title="Battles Lost" tag="// 08" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
         </div>
       )}
     </div>
   );
 }
-

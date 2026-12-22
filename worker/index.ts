@@ -9,6 +9,7 @@ import {
   getLatestSnapshot,
   getStatusHistory,
   getStatusLatest,
+  getStatusTrends,
   insertSnapshot,
 } from "./db";
 import { discoverSettings } from "./settings";
@@ -136,6 +137,7 @@ export default {
               "/api/history",
               "/api/status/latest",
               "/api/status/history",
+              "/api/status/trends",
               "/api/refresh",
             ],
           },
@@ -200,6 +202,13 @@ export default {
           env,
           { "Cache-Control": "public, max-age=60" },
         );
+      }
+
+      if (path === "/api/status/trends" && request.method === "GET") {
+        const range = parseTimeRange(url);
+        if (!range) return jsonResponse({ error: "Invalid time range" }, 400, env);
+        const trends = await getStatusTrends(env.DB, range.from, range.to);
+        return jsonResponse(trends, 200, env, { "Cache-Control": "public, max-age=60" });
       }
 
       if (path === "/api/refresh" && request.method === "POST") {

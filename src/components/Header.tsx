@@ -1,10 +1,10 @@
-import { Activity, Moon, RefreshCw, Sun } from "lucide-react";
+import { Moon, RefreshCw, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
 
-export type View = "dashboard" | "status";
+export type View = "overview" | "war" | "activity" | "servers";
 
 interface HeaderProps {
   view: View;
@@ -31,8 +31,8 @@ export function Header({
     <header className="sticky top-0 z-40 border-b-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--border-hard)] text-[var(--accent)] shadow-[2px_2px_0_var(--shadow-hard)]">
-            <Activity className="h-4 w-4" strokeWidth={2.5} />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] p-1 shadow-[2px_2px_0_var(--shadow-hard)]">
+            <img src="/favicon.ico" alt="HNG logo" className="h-full w-full object-contain" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -45,17 +45,26 @@ export function Header({
           </div>
         </div>
 
-        <div className="order-3 w-full sm:order-2 sm:ml-auto sm:w-auto">
+        <div className="order-3 w-full overflow-x-auto pb-1 sm:order-2 sm:ml-auto sm:w-auto sm:pb-0">
           <ToggleGroup
             type="single"
             value={view}
             onValueChange={(value) => {
-              if (value === "dashboard" || value === "status") onViewChange(value);
+              if (
+                value === "overview" ||
+                value === "war" ||
+                value === "activity" ||
+                value === "servers"
+              ) {
+                onViewChange(value);
+              }
             }}
             aria-label="View"
           >
-            <ToggleGroupItem value="dashboard">Dashboard</ToggleGroupItem>
-            <ToggleGroupItem value="status">Server Status</ToggleGroupItem>
+            <ToggleGroupItem value="overview">Overview</ToggleGroupItem>
+            <ToggleGroupItem value="war">War</ToggleGroupItem>
+            <ToggleGroupItem value="activity">Activity</ToggleGroupItem>
+            <ToggleGroupItem value="servers">Servers</ToggleGroupItem>
           </ToggleGroup>
         </div>
 

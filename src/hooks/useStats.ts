@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchHistory, fetchLatest, fetchStatusLatest } from "@/lib/api";
+import { fetchHistory, fetchLatest, fetchStatusLatest, fetchStatusTrends } from "@/lib/api";
 
 export function useLatest() {
   return useQuery({
@@ -26,5 +26,15 @@ export function useStatusLatest() {
     queryFn: fetchStatusLatest,
     refetchInterval: 60_000,
     refetchOnWindowFocus: false,
+  });
+}
+
+export function useStatusTrends(hours: number) {
+  return useQuery({
+    queryKey: ["status-trends", hours],
+    queryFn: () => fetchStatusTrends(hours),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: false,
+    placeholderData: (previous) => previous,
   });
 }

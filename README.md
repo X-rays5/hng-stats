@@ -4,7 +4,7 @@ Heroes & Generals telemetry dashboard deployed as **one Cloudflare Worker** with
 
 - **Cloudflare Vite plugin v2** (`@cloudflare/vite-plugin`) builds the React frontend and Worker together into one Build Output.
 - **`cf` CLI** (`cf dev`, `cf build`, `cf deploy`) handles development and deployment.
-- **Worker** polls game + IRC servers every **5 minutes** via Cron Trigger.
+- **Worker** polls game, chat, and service endpoints every **5 minutes** via Cron Trigger.
 - **D1** stores time-series snapshots and per-server status history.
 - **React + Vite + Tailwind v4 + shadcn/ui-style Radix components + Recharts** frontend is served by the same Worker.
 - Server endpoints and IRC server are discovered dynamically from `http://game.hng-group.com/settings.js`.
@@ -16,7 +16,7 @@ There is no separate Pages project: `/api/*` runs the Worker, and everything els
 Every 5 minutes:
 
 - Game server `QueryServerInfo`: total online players, `playersInWar`, version, server time.
-- War catalogue: active war(s), all faction stats (war participants, victory points, battlefields, battles won/lost, losses, deployed command points, etc.).
+- War catalogue: active war(s), all faction stats (war participants, victory points, battlefields, battles won/lost, losses, deployed command points, owned major cities, faction bonus, etc.).
 - Chat service: total chat users, channel count, and per-faction online counts from the faction channels:
   - `#unitedstates<warId>`
   - `#germany<warId>`
@@ -27,8 +27,10 @@ Every 5 minutes:
   - **File download mirrors** from `unique_file_servers` (`fs1`–`fs6`, HTTP HEAD of the locale file)
   - **Web services**: `settings.js`, `tileserver`, `account_url`, plus any extra `hng-group.com` hostnames found in `settings.js`
   - **Action servers**: retrieved dynamically from the game protocol via `SubscribeHostingCenterInfoView` (IP + hosting center name) and `MonitorLoadRequest` (free/busy/reserved slots, running missions, players per hosting center)
+- Monitor load extras from `MonitorLoadRequest`: concurrent sessions vs action/lobby sessions, matchmaking queue size, waiting-time aggregates, active/total skirmish and assault missions, per-faction monitor online counts, army resources per faction, auto-generated mission counts, and currency averages/medians. Stored in the `monitor_samples` table (one row per poll) and merged into `/api/history`.
 - Server locations: hostnames resolved via DNS-over-HTTPS, IP geolocation via `ip-api.com/batch` (cached in KV for 30 days; DNS cached 24h)
-- Per-server probes include status (`up` / `degraded` / `down`), latency, version, usage, country, IP, and error.
+- Per-server probes include status (`up` / `degraded` / `down`), latency, version, usage, country, IP, HTTP status, and error.
+- Status history is aggregated by `/api/status/trends` into uptime and average-latency buckets by category, plus per-server uptime/latency summaries and HTTP status counts.
 
 Self adjustments:
 
@@ -48,18 +50,22 @@ hng-stats/
 ├─ tsconfig.json              # Frontend/type config
 ├─ tsconfig.worker.json       # Worker type config
 ├─ index.html
+├─ public/favicon.ico         # site favicon + header logo (hng.ico)
 ├─ src/                       # React frontend
 │  ├─ App.tsx
 │  ├─ main.tsx
 │  ├─ index.css
 │  ├─ hooks/useStats.ts
-│  ├─ lib/{api,colors,format,utils}.ts
+│  ├─ lib/{api,colors,format,stats,utils}.ts
 │  └─ components/
 │     ├─ ui/...               # shadcn/ui-style Radix components
 │     ├─ Header.tsx
-│     ├─ Dashboard.tsx
-│     ├─ StatusView.tsx
+│     ├─ Dashboard.tsx        # Overview tab
+│     ├─ WarView.tsx          # War & factions tab
+│     ├─ ActivityView.tsx     # Activity & matchmaking tab
+│     ├─ StatusView.tsx       # Servers tab (status + network telemetry)
 │     ├─ StatCard.tsx
+│     ├─ StatGrid.tsx
 │     ├─ ChartCard.tsx
 │     ├─ TimeSeriesChart.tsx
 │     ├─ RangeToggle.tsx
@@ -82,6 +88,7 @@ hng-stats/
    ├─ util.ts
    ├─ migrations/0001_init.sql
    ├─ migrations/0002_server_monitor_categories.sql
+   ├─ migrations/0003_monitor_stats.sql
    └─ test/
       ├─ unit.ts
       ├─ integration.ts       # live poll over Node TCP adapter
@@ -141,7 +148,12 @@ npm run dev
 
 Open `http://localhost:5173/`. The frontend calls same-origin `/api/*`, so no API base URL configuration is needed.
 
-The Server Status page lists all discovered endpoints in one table with category filters (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), showing resolved IP, country, status, latency, usage, and error. The UI labels the chat service as "Chat" throughout.
+The UI is split into four tabs so each area stays readable:
+
+- **Overview**: live KPIs + active players, faction online, faction war participants, battlefields controlled.
+- **War**: faction snapshot table, share/bonus/casualties/command-points/capitals charts, army resources.
+- **Activity**: sessions, queue, waiting times, action capacity/utilisation, missions, auto-generated missions, currency, monitor wars.
+- **Servers**: single status table with category filters (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, HTTP status history, and gateway version/clock drift. The UI labels the chat service as "Chat" throughout.
 
 Test the API:
 
@@ -153,6 +165,7 @@ Invoke-RestMethod http://localhost:5173/api/latest
 Invoke-RestMethod "http://localhost:5173/api/history?hours=24"
 Invoke-RestMethod http://localhost:5173/api/status/latest
 Invoke-RestMethod "http://localhost:5173/api/status/history?hours=24"
+Invoke-RestMethod "http://localhost:5173/api/status/trends?hours=24"
 ```
 
 Tests:
@@ -279,28 +292,29 @@ Production account: use the `waaapbaap` burner (war=0 allows joining all three f
 | `/api/history?hours=24` | GET | Downsampled numeric time series; supports `from`/`to` epoch ms; max 720 hours |
 | `/api/status/latest` | GET | Latest per-server status, overall status and summary counts (KV cached, falls back to D1) |
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
+| `/api/status/trends?hours=24` | GET | Aggregated uptime/latency buckets by category and per-server uptime, latency and HTTP status summaries |
 | `/api/refresh` | POST | Protected by `Authorization: Bearer <REFRESH_TOKEN>` or `?token=`; runs a poll immediately |
 
 ## Design
 
 Vercel-style dashboard structure combined with elevated brutalism:
 
-- Concrete grid canvas (`#f0eee8`), white cards, `border-radius: 0` everywhere
+- Neutral grid canvas (`#fafafa`), white cards, `border-radius: 0` everywhere
 - Thick 2px black borders + hard offset shadows (no blur), instant-invert buttons/toggles
-- One loud accent: high-voltage orange `#ff5c00`
+- Vercel blue accent `#0070f3` (light) / `#3291ff` (dark)
 - Exposed stat grid with visible cell rules; mono `// tag` labels; heavy uppercase headings
 - Inter Variable UI + JetBrains Mono labels/numbers
 - Faction chart colors: US blue, Germany amber, Soviet Union red
 - Recharts line charts with square active dots, gridlines, hard-bordered flat tooltips
-- Dark theme: black canvas, off-white hard borders, orange hard shadows
+- Dark theme: black canvas, off-white hard borders, blue hard shadows
 - shadcn/ui-style components on Radix primitives
 
 ## Storage / quotas
 
 At 5-minute polling:
 
-- 288 sample rows/day, ~8,640 / 30 days
-- ~4 server status rows/poll → ~1,152 rows/day
+- 288 sample rows/day, ~8,640 / 30 days (+ 288 monitor_samples rows/day)
+- ~34 server status rows/poll → ~9,800 rows/day
 - D1 free tier: 100k writes/day, 5M reads/day — far more than needed
 - KV cache: `/api/latest` and `/api/status/latest` are cached under `hng-stats:latest:v1` / `hng-stats:status:latest:v1` with a 600s TTL.
   - Warmed after every poll (including error snapshots), ~576 writes/day — under the KV free 1,000 writes/day limit.
@@ -313,5 +327,6 @@ At 5-minute polling:
 - If one game gateway is down/degraded, login fails over to the next reachable gateway.
 - If `settings.js` is down, the last successful server list from D1 is reused, then env overrides, then hardcoded defaults.
 - If all game servers are down, an error snapshot with per-server statuses is stored and the cron retries in 5 minutes.
-- If IRC is down, game/war stats are still stored and the dashboard shows an IRC degraded warning.
+- If the chat service is down, game/war stats are still stored and the dashboard shows a chat degraded warning.
 - The dashboard shows a warning/error banner for failed polls or stale data (>15 minutes).
+
