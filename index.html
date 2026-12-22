@@ -8,8 +8,11 @@
     <script>
       (function () {
         try {
-          var theme = localStorage.getItem("hng-stats-theme");
-          if (theme === "dark") document.documentElement.classList.add("dark");
+          var stored = localStorage.getItem("hng-stats-theme-override");
+          var prefersDark =
+            window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var dark = stored === "dark" || (stored !== "light" && prefersDark);
+          document.documentElement.classList.toggle("dark", Boolean(dark));
         } catch (e) {}
       })();
     </script>

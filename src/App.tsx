@@ -13,21 +13,51 @@ function errText(err: unknown): string | null {
   return err instanceof Error ? err.message : String(err);
 }
 
+function readStoredTheme(): Theme | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = localStorage.getItem("hng-stats-theme-override");
+    return value === "light" || value === "dark" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function readSystemTheme(): Theme {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 export default function App() {
-  const [theme, setTheme] = useState<Theme>(() =>
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light",
-  );
+  const [themeOverride, setThemeOverride] = useState<Theme | null>(readStoredTheme);
+  const [systemTheme, setSystemTheme] = useState<Theme>(readSystemTheme);
+  const theme = themeOverride ?? systemTheme;
   const [view, setView] = useState<View>("overview");
   const [hours, setHours] = useState<number>(24);
 
   useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (event: MediaQueryListEvent) => {
+      setSystemTheme(event.matches ? "dark" : "light");
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+
+  const toggleTheme = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    setThemeOverride(next);
     try {
-      localStorage.setItem("hng-stats-theme", theme);
+      localStorage.setItem("hng-stats-theme-override", next);
     } catch {
       // ignore
     }
-  }, [theme]);
+  };
 
   const palette = PALETTES[theme];
   const latestQuery = useLatest();
@@ -45,7 +75,7 @@ export default function App() {
         view={view}
         onViewChange={setView}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={toggleTheme}
         lastUpdated={lastUpdated}
         isFetching={isFetching}
         onRefresh={() => {
