@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { buildRequest, chunkCmdId, chunkPayload, chunkTitle, parseSingleChunk } from "../chunk";
 import { base64Encode, hmacSha1, latin1Encode, sha1 } from "../crypto";
-import { parseWar, parseWarCatalogueResponse } from "../hng";
+import {
+  parseHostingCenterInfo,
+  parseMonitorHostingCenter,
+  parseMonitorLoadResponse,
+  parseWar,
+  parseWarCatalogueResponse,
+} from "../hng";
 import { parseIrcLine } from "../irc";
 import { concatBytes, encodeVarint, fieldBytes, fieldVarint, parseProto, parseVarintAt, utf8Encode } from "../proto";
 import { parseServerList } from "../settings";
@@ -86,6 +92,47 @@ async function run(): Promise<void> {
   const resp = parseWarCatalogueResponse(concatBytes(fieldBytes(1, warBytes), fieldVarint(2, 7n)));
   assert.equal(resp.wars.length, 1);
   assert.equal(resp.bonusId, "7");
+
+  // Hosting centers and monitor load parser.
+  const hostingCenterBytes = concatBytes(
+    fieldVarint(1, 20095n),
+    fieldBytes(2, "54.37.129.163:25000"),
+    fieldBytes(3, "ASPOL3600X02"),
+  );
+  assert.deepEqual(parseHostingCenterInfo(hostingCenterBytes), {
+    id: "20095",
+    pingServiceConnect: "54.37.129.163:25000",
+    name: "ASPOL3600X02",
+  });
+  const actionServerBytes = concatBytes(
+    fieldBytes(1, "9217739988800918554"),
+    fieldBytes(2, concatBytes(fieldVarint(1, 2), fieldVarint(2, 3))),
+    fieldBytes(2, concatBytes(fieldVarint(1, 3), fieldVarint(2, 4))),
+  );
+  const monitorHostingCenterBytes = concatBytes(
+    fieldBytes(1, "ASPOL3600X02"),
+    fieldVarint(2, 7),
+    fieldVarint(3, 1),
+    fieldVarint(4, 0),
+    fieldBytes(5, actionServerBytes),
+  );
+  const mhc = parseMonitorHostingCenter(monitorHostingCenterBytes);
+  assert.equal(mhc.name, "ASPOL3600X02");
+  assert.equal(mhc.free, 7);
+  assert.equal(mhc.busy, 1);
+  assert.equal(mhc.runningServers.length, 1);
+  assert.equal(mhc.players, 7);
+  const monitor = parseMonitorLoadResponse(
+    concatBytes(
+      fieldBytes(2, monitorHostingCenterBytes),
+      fieldVarint(3, 2),
+      fieldBytes(4, concatBytes(fieldVarint(1, 10), fieldVarint(2, 5))),
+    ),
+  );
+  assert.equal(monitor.hostingCenters.length, 1);
+  assert.equal(monitor.playersInQueue, 2);
+  assert.equal(monitor.concurrentSessions, 10);
+  assert.equal(monitor.concurrentActionSessions, 5);
 
   // Settings server list parser.
   assert.deepEqual(parseServerList("51.68.235.145:15120, 145.239.64.222:15130"), [

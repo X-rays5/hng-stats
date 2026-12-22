@@ -29,7 +29,7 @@ export function StatusBanner({ latest, latestError, now = Date.now() }: StatusBa
   if (latest.irc.error) {
     return (
       <Alert variant="warning">
-        <span>IRC DEGRADED</span>
+        <span>CHAT DEGRADED</span>
         <span className="normal-case">{latest.irc.error}</span>
       </Alert>
     );
@@ -46,3 +46,4 @@ export function StatusBanner({ latest, latestError, now = Date.now() }: StatusBa
   }
   return null;
 }
+

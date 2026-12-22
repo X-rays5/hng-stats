@@ -68,9 +68,12 @@ async function main(): Promise<void> {
     assert.ok((faction.ircOnline ?? -1) >= 0, `negative IRC count for ${faction.factionTag}`);
   }
   const gameUp = snapshot.servers.filter((s) => s.type === "game" && s.status === "up");
-  const ircUp = snapshot.servers.filter((s) => s.type === "irc" && s.status === "up");
+  const chatUp = snapshot.servers.filter((s) => s.type === "chat" && s.status === "up");
   assert.ok(gameUp.length >= 1, "expected at least one game server up");
-  assert.ok(ircUp.length >= 1, "expected at least one IRC server up");
+  assert.ok(chatUp.length >= 1, "expected at least one chat server up");
+  assert.ok(snapshot.servers.filter((s) => s.type === "file").length >= 6, "expected file download servers");
+  assert.ok(snapshot.servers.filter((s) => s.type === "web").length >= 2, "expected web/tiles servers");
+  assert.ok(snapshot.servers.filter((s) => s.type === "action").length > 0, "expected action servers");
   console.log("integration test passed");
 }
 

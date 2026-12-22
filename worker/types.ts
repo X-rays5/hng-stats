@@ -74,22 +74,37 @@ export interface IrcStats {
   error?: string;
 }
 
-export type ServerKind = "game" | "irc" | "settings";
+export type ServerKind = "game" | "chat" | "file" | "action" | "web" | "settings";
 export type ServerHealth = "up" | "degraded" | "down";
+
+export interface ServerDetails {
+  url?: string;
+  free?: number;
+  busy?: number;
+  reserved?: number;
+  runningServers?: number;
+  players?: number;
+}
 
 export interface ServerStatusSample {
   type: ServerKind;
   host: string;
   port: number;
   address: string;
+  label?: string | null;
   status: ServerHealth;
   latencyMs: number | null;
+  ip?: string | null;
+  country?: string | null;
+  countryCode?: string | null;
   version?: string | null;
   serverTime?: string | null;
   onlinePlayers?: number | null;
   playersInWar?: number | null;
   ircUsers?: number | null;
   ircChannels?: number | null;
+  httpStatus?: number | null;
+  details?: ServerDetails | null;
   error?: string | null;
 }
 
@@ -101,6 +116,8 @@ export interface Snapshot {
   discovered: {
     gameServers: string[];
     ircServers: string[];
+    fileServers: string[];
+    webServers: string[];
   };
 
   server: GameServerInfo | null;
@@ -183,17 +200,23 @@ export interface HistoryRow {
 export interface ServerSampleRow {
   id?: number;
   capturedAt: number;
-  serverType: ServerKind;
+  serverType: ServerKind | "irc";
   host: string;
   port: number;
   address: string;
+  label: string | null;
   status: ServerHealth;
   latencyMs: number | null;
+  ip: string | null;
+  country: string | null;
+  countryCode: string | null;
   version: string | null;
   serverTime: string | null;
   onlinePlayers: number | null;
   playersInWar: number | null;
   ircUsers: number | null;
   ircChannels: number | null;
+  httpStatus: number | null;
+  details: ServerDetails | null;
   error: string | null;
 }

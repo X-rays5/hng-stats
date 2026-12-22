@@ -1,4 +1,5 @@
-import { HngClient, loginHng, type HngSession } from "./hng";
+import { enrichServerSamples } from "./geo";
+import { HngClient, loginHng, type HngSession, type HostingCenterInfo, type MonitorLoad } from "./hng";
 import { deriveIrcPassword, ircChannelsForWar, probeIrcServer } from "./irc";
 import type { SettingsDiscovery } from "./settings";
 import { addressToString } from "./settings";
@@ -14,6 +15,17 @@ interface GameProbe {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function splitHostPort(value: string, defaultPort = 25000): { host: string; port: number } {
+  const idx = value.lastIndexOf(":");
+  if (idx > 0) {
+    const port = Number(value.slice(idx + 1));
+    if (Number.isInteger(port) && port > 0 && port <= 65535) {
+      return { host: value.slice(0, idx), port };
+    }
+  }
+  return { host: value, port: defaultPort };
 }
 
 async function probeGameServer(addr: ServerAddress, connector: Connector): Promise<GameProbe> {
@@ -57,25 +69,81 @@ async function probeGameServer(addr: ServerAddress, connector: Connector): Promi
   }
 }
 
+async function probeHttpServer(opts: {
+  type: "file" | "web";
+  label: string;
+  host: string;
+  port: number;
+  url: string;
+  method: "HEAD" | "GET";
+  okStatus: (status: number) => boolean;
+}): Promise<ServerStatusSample> {
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  const address = opts.type === "file" ? `${opts.host}:${opts.port}` : opts.url;
+  try {
+    const res = await fetch(opts.url, {
+      method: opts.method,
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { "user-agent": "hng-stats-worker/0.1" },
+    });
+    try {
+      await res.body?.cancel();
+    } catch {
+      // ignore body cancellation errors
+    }
+    const status = res.status;
+    const ok = opts.okStatus(status);
+    return {
+      type: opts.type,
+      host: opts.host,
+      port: opts.port,
+      address,
+      label: opts.label,
+      status: ok ? "up" : "degraded",
+      latencyMs: Date.now() - started,
+      httpStatus: status,
+      details: { url: opts.url },
+      error: ok ? null : `HTTP ${status}`,
+    };
+  } catch (err) {
+    return {
+      type: opts.type,
+      host: opts.host,
+      port: opts.port,
+      address,
+      label: opts.label,
+      status: "down",
+      latencyMs: Date.now() - started,
+      details: { url: opts.url },
+      error: errorMessage(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function probeTcpReachable(addr: ServerAddress, connector: Connector): Promise<ServerStatusSample> {
   const address = addressToString(addr);
   const started = Date.now();
   try {
     const conn = await withTimeout(connector(addr.host, addr.port), 6500, `TCP probe ${address}`);
     const sample: ServerStatusSample = {
-      type: "irc",
+      type: "chat",
       host: addr.host,
       port: addr.port,
       address,
       status: "degraded",
       latencyMs: Date.now() - started,
-      error: "IRC auth skipped (no game session)",
+      error: "Chat auth skipped (no game session)",
     };
     conn.close();
     return sample;
   } catch (err) {
     return {
-      type: "irc",
+      type: "chat",
       host: addr.host,
       port: addr.port,
       address,
@@ -86,11 +154,79 @@ async function probeTcpReachable(addr: ServerAddress, connector: Connector): Pro
   }
 }
 
+async function collectActionServers(
+  session: HngSession,
+  servers: ServerStatusSample[],
+): Promise<void> {
+  let hostingCenters: HostingCenterInfo[] = [];
+  let monitor: MonitorLoad | null = null;
+  let hostingError: string | null = null;
+  let monitorError: string | null = null;
+
+  try {
+    hostingCenters = await session.client.queryHostingCenters();
+  } catch (err) {
+    hostingError = errorMessage(err);
+  }
+  try {
+    monitor = await session.client.queryMonitorLoad();
+  } catch (err) {
+    monitorError = errorMessage(err);
+  }
+
+  const monitorByName = new Map((monitor?.hostingCenters ?? []).map((h) => [h.name, h]));
+  for (const hc of hostingCenters) {
+    const addr = splitHostPort(hc.pingServiceConnect);
+    const mon = monitorByName.get(hc.name);
+    const status: ServerStatusSample["status"] = mon ? "up" : "degraded";
+    const error = mon
+      ? null
+      : monitor
+        ? "Not reported by monitor"
+        : monitorError
+          ? `Monitor data unavailable: ${monitorError}`
+          : "Monitor data unavailable";
+    servers.push({
+      type: "action",
+      host: addr.host,
+      port: addr.port,
+      address: hc.pingServiceConnect,
+      label: hc.name,
+      status,
+      latencyMs: null,
+      details: mon
+        ? {
+            free: mon.free,
+            busy: mon.busy,
+            reserved: mon.reserved,
+            runningServers: mon.runningServers.length,
+            players: mon.players,
+          }
+        : null,
+      error,
+    });
+  }
+
+  if (hostingCenters.length === 0 && hostingError) {
+    servers.push({
+      type: "action",
+      host: "hosting-centers",
+      port: 0,
+      address: "hosting center directory",
+      label: "hosting centers",
+      status: "down",
+      latencyMs: null,
+      error: hostingError,
+    });
+  }
+}
+
 export interface CollectOptions {
   username: string;
   password: string;
   discovery: SettingsDiscovery;
   connector: Connector;
+  cache?: KVNamespace;
   capturedAt?: number;
 }
 
@@ -103,6 +239,8 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     discovered: {
       gameServers: opts.discovery.gameServers.map(addressToString),
       ircServers: opts.discovery.ircServers.map(addressToString),
+      fileServers: opts.discovery.fileServers.map((f) => f.host),
+      webServers: opts.discovery.webServers.map((w) => w.url),
     },
     server: null,
     totalOnline: null,
@@ -111,6 +249,34 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     wars: [],
     servers,
   };
+
+  // File download servers and web endpoints (from settings.js) are probed directly.
+  const contentProbes: Promise<ServerStatusSample>[] = [
+    ...opts.discovery.fileServers.map((f) =>
+      probeHttpServer({
+        type: "file",
+        label: f.label,
+        host: f.host,
+        port: f.port,
+        url: f.url,
+        method: "HEAD",
+        okStatus: (status) => status >= 200 && status < 400,
+      }),
+    ),
+    ...opts.discovery.webServers.map((w) =>
+      probeHttpServer({
+        type: "web",
+        label: w.label,
+        host: w.host,
+        port: w.port,
+        url: w.url,
+        method: w.label === "account" ? "GET" : "HEAD",
+        okStatus: (status) => status < 500,
+      }),
+    ),
+  ];
+  const contentSamples = await Promise.all(contentProbes);
+  servers.push(...contentSamples);
 
   // Probe every discovered game gateway independently.
   const gameProbes: GameProbe[] = [];
@@ -126,6 +292,7 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     for (const addr of opts.discovery.ircServers) {
       servers.push(await probeTcpReachable(addr, opts.connector));
     }
+    await enrichServerSamples(servers, opts.cache);
     return snapshot;
   }
 
@@ -155,6 +322,7 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     for (const addr of opts.discovery.ircServers) {
       servers.push(await probeTcpReachable(addr, opts.connector));
     }
+    await enrichServerSamples(servers, opts.cache);
     return snapshot;
   }
 
@@ -163,14 +331,16 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
   snapshot.playersInWar = primaryInfo.playersInWar;
 
   try {
-    snapshot.wars = await session.client.queryWarCatalogue();
-    snapshot.ok = true;
-  } catch (err) {
-    snapshot.error = `War catalogue failed: ${errorMessage(err)}`;
-    snapshot.ok = false;
-  }
+    try {
+      snapshot.wars = await session.client.queryWarCatalogue();
+      snapshot.ok = true;
+    } catch (err) {
+      snapshot.error = `War catalogue failed: ${errorMessage(err)}`;
+      snapshot.ok = false;
+    }
 
-  try {
+    await collectActionServers(session, servers);
+
     const warChannelPairs: { warId: string; templateId: number; channel: string }[] = [];
     const channels: string[] = [];
     for (const war of snapshot.wars) {
@@ -215,19 +385,20 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
           gotCounts = true;
         }
       } else if (!ircFirstError) {
-        ircFirstError = result.sample.error ?? "IRC probe failed";
+        ircFirstError = result.sample.error ?? "Chat probe failed";
       }
     }
 
     if (channels.length > 0 && !gotCounts) {
-      snapshot.irc.error = ircFirstError ?? "No IRC server reachable";
+      snapshot.irc.error = ircFirstError ?? "No chat server reachable";
     } else if (channels.length === 0) {
-      snapshot.irc.error = "No active war catalogue; IRC faction channels unknown";
+      snapshot.irc.error = "No active war catalogue; chat faction channels unknown";
     }
   } catch (err) {
     snapshot.irc.error = errorMessage(err);
   } finally {
     session.client.close();
+    await enrichServerSamples(servers, opts.cache);
   }
 
   return snapshot;
@@ -242,6 +413,8 @@ export function createErrorSnapshot(discovery: SettingsDiscovery, error: unknown
     discovered: {
       gameServers: discovery.gameServers.map(addressToString),
       ircServers: discovery.ircServers.map(addressToString),
+      fileServers: discovery.fileServers.map((f) => f.host),
+      webServers: discovery.webServers.map((w) => w.url),
     },
     server: null,
     totalOnline: null,

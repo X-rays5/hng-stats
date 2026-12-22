@@ -7,10 +7,10 @@ const alertVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)]",
-        success: "border-[var(--success)] bg-transparent text-[var(--success)]",
-        warning: "border-[var(--warning)] bg-transparent text-[var(--warning)]",
-        error: "border-[var(--error)] bg-transparent text-[var(--error)]",
+        default: "border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text)]",
+        success: "alert-success",
+        warning: "alert-warning",
+        error: "alert-error",
       },
     },
     defaultVariants: { variant: "default" },

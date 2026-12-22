@@ -51,7 +51,7 @@ export default function App() {
         }}
         warName={warName}
       />
-      <main className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 sm:py-5">
+      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
         {view === "dashboard" ? (
           <Dashboard
             latest={latestQuery.data}
@@ -71,9 +71,10 @@ export default function App() {
           />
         )}
       </main>
-      <footer className="mx-auto max-w-[1440px] px-4 pb-6 pt-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] sm:px-6">
-        POLL 5 MIN // GAME + IRC TELEMETRY // NO PLAYER DATA STORED
+      <footer className="mx-auto max-w-[1440px] px-4 pb-8 pt-3 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] sm:px-6">
+        POLL 5 MIN // GAME + CHAT TELEMETRY // NO PLAYER DATA STORED
       </footer>
     </div>
   );
 }
+

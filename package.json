@@ -14,7 +14,7 @@
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "tsx worker/test/unit.ts",
     "test:integration": "tsx worker/test/integration.ts",
-    "db:migrate:local": "cf d1 migrations apply 11111111-1111-4111-8111-111111111111 --local --dir worker/migrations"
+    "db:migrate:local": "cf d1 migrations apply d6284fb2-7138-4280-96a9-c763dfbddaaa --local --dir worker/migrations && cf d1 migrations apply eb0e5b83-8e56-4b1b-b31a-feb5acd9b405 --local --dir worker/migrations"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

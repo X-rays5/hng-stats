@@ -17,11 +17,18 @@ Every 5 minutes:
 
 - Game server `QueryServerInfo`: total online players, `playersInWar`, version, server time.
 - War catalogue: active war(s), all faction stats (war participants, victory points, battlefields, battles won/lost, losses, deployed command points, etc.).
-- IRC: total IRC users, channel count, and per-faction online counts from the faction channels:
+- Chat service: total chat users, channel count, and per-faction online counts from the faction channels:
   - `#unitedstates<warId>`
   - `#germany<warId>`
   - `#soviet<warId>`
-- Per-server probes: settings endpoint, every discovered game gateway, every discovered IRC server — status (`up` / `degraded` / `down`), latency, version, usage, and error.
+- All endpoint categories:
+  - **Game gateways** from `flash_dynhttp` / `web_entrance` (TCP + `QueryServerInfo`)
+  - **Chat server** from `ircserver` (protocol auth + channel counts)
+  - **File download mirrors** from `unique_file_servers` (`fs1`–`fs6`, HTTP HEAD of the locale file)
+  - **Web services**: `settings.js`, `tileserver`, `account_url`, plus any extra `hng-group.com` hostnames found in `settings.js`
+  - **Action servers**: retrieved dynamically from the game protocol via `SubscribeHostingCenterInfoView` (IP + hosting center name) and `MonitorLoadRequest` (free/busy/reserved slots, running missions, players per hosting center)
+- Server locations: hostnames resolved via DNS-over-HTTPS, IP geolocation via `ip-api.com/batch` (cached in KV for 30 days; DNS cached 24h)
+- Per-server probes include status (`up` / `degraded` / `down`), latency, version, usage, country, IP, and error.
 
 Self adjustments:
 
@@ -70,9 +77,11 @@ hng-stats/
    ├─ transport.ts            # cloudflare:sockets TCP adapter
    ├─ db.ts                   # D1 insert/query/downsample, status queries
    ├─ cache.ts                # KV latest/status cache helpers
+   ├─ geo.ts                  # DNS-over-HTTPS + ip-api batch country lookup (KV cached)
    ├─ types.ts
    ├─ util.ts
    ├─ migrations/0001_init.sql
+   ├─ migrations/0002_server_monitor_categories.sql
    └─ test/
       ├─ unit.ts
       ├─ integration.ts       # live poll over Node TCP adapter
@@ -131,6 +140,8 @@ npm run dev
 ```
 
 Open `http://localhost:5173/`. The frontend calls same-origin `/api/*`, so no API base URL configuration is needed.
+
+The Server Status page lists all discovered endpoints in one table with category filters (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), showing resolved IP, country, status, latency, usage, and error. The UI labels the chat service as "Chat" throughout.
 
 Test the API:
 

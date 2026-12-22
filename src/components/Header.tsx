@@ -28,14 +28,17 @@ export function Header({
   warName,
 }: HeaderProps) {
   return (
-    <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center border border-[var(--text)] bg-[var(--text)] text-[var(--bg)]">
             <Activity className="h-4 w-4" strokeWidth={2.25} />
           </div>
           <div className="min-w-0">
-            <div className="font-mono text-sm font-semibold tracking-[0.14em]">HNG // STATS</div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-sans text-[15px] font-semibold tracking-[-0.02em]">HNG</span>
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-muted)]">// STATS</span>
+            </div>
             <div className="truncate font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
               {warName ? `WAR: ${warName}` : "HEROES & GENERALS TELEMETRY"}
             </div>
@@ -57,7 +60,7 @@ export function Header({
         </div>
 
         <div className="order-2 flex items-center gap-2 sm:order-3">
-          <div className="hidden font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] lg:block">
+          <div className="hidden border-r border-[var(--border)] pr-3 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] lg:block">
             {lastUpdated ? `SYNC ${formatRelative(lastUpdated)}` : "NO DATA"}
           </div>
           <Button size="icon" variant="outline" onClick={onRefresh} aria-label="Refresh data" title="Refresh data">

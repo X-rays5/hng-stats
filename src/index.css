@@ -3,8 +3,8 @@
 :root {
   color-scheme: light;
   --bg: #ffffff;
-  --surface: #fafafa;
-  --surface-muted: #f5f5f5;
+  --surface: #ffffff;
+  --surface-muted: #fafafa;
   --border: #eaeaea;
   --border-strong: #d4d4d4;
   --text: #0a0a0a;
@@ -17,6 +17,7 @@
   --us: #0070f3;
   --de: #d97706;
   --su: #dc2626;
+  --grid-line: rgba(0, 0, 0, 0.035);
   --radius: 0rem;
 }
 
@@ -37,6 +38,7 @@
   --us: #3291ff;
   --de: #f5a623;
   --su: #ff4d4d;
+  --grid-line: rgba(255, 255, 255, 0.04);
 }
 
 @theme inline {
@@ -61,9 +63,15 @@ body,
 
 body {
   margin: 0;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -81,4 +89,46 @@ select {
 ::selection {
   background: var(--text);
   color: var(--bg);
+}
+
+.badge-accent {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.badge-success {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 38%, transparent);
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+}
+
+.badge-warning {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+
+.badge-error {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 38%, transparent);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+}
+
+.alert-success {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 38%, transparent);
+  background: color-mix(in srgb, var(--success) 7%, transparent);
+}
+
+.alert-warning {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
+  background: color-mix(in srgb, var(--warning) 7%, transparent);
+}
+
+.alert-error {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 38%, transparent);
+  background: color-mix(in srgb, var(--error) 7%, transparent);
 }

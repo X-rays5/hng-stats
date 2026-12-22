@@ -39,9 +39,10 @@ const SAMPLE_COLUMNS = [
 const SAMPLE_INSERT_SQL = `INSERT INTO samples (${SAMPLE_COLUMNS.join(", ")}) VALUES (${SAMPLE_COLUMNS.map(() => "?").join(", ")})`;
 
 const SERVER_INSERT_SQL = `INSERT INTO server_samples (
-  captured_at, server_type, host, port, address, status, latency_ms,
-  version, server_time, online_players, players_in_war, irc_users, irc_channels, error
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  captured_at, server_type, host, port, address, label, status, latency_ms,
+  ip, country, country_code, version, server_time, online_players, players_in_war,
+  irc_users, irc_channels, http_status, details_json, error
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 const PREFIXES = [
   ["us", 1],
@@ -58,7 +59,7 @@ function buildSampleValues(snapshot: Snapshot): unknown[] {
   const factions = primaryWar?.factions;
   const settings = snapshot.servers.find((s) => s.type === "settings");
   const gameServers = snapshot.servers.filter((s) => s.type === "game");
-  const ircServers = snapshot.servers.filter((s) => s.type === "irc");
+  const ircServers = snapshot.servers.filter((s) => s.type === "chat" || (s.type as string) === "irc");
 
   const values: unknown[] = [
     snapshot.capturedAt,
@@ -125,14 +126,20 @@ export async function insertSnapshot(db: D1Database, snapshot: Snapshot): Promis
         s.host,
         s.port,
         s.address,
+        s.label ?? null,
         s.status,
         s.latencyMs ?? null,
+        s.ip ?? null,
+        s.country ?? null,
+        s.countryCode ?? null,
         s.version ?? null,
         s.serverTime ?? null,
         s.onlinePlayers ?? null,
         s.playersInWar ?? null,
         s.ircUsers ?? null,
         s.ircChannels ?? null,
+        s.httpStatus ?? null,
+        s.details ? JSON.stringify(s.details) : null,
         s.error ?? null,
       ),
     );
@@ -259,31 +266,70 @@ export function downsampleHistory(rows: HistoryRow[], maxPoints = 1500): { rows:
   return { rows: out, bucketMs };
 }
 
+function parseDetails(value: unknown): ServerSampleRow["details"] {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    return JSON.parse(value) as ServerSampleRow["details"];
+  } catch {
+    return null;
+  }
+}
+
 function mapServerRow(row: Record<string, unknown>): ServerSampleRow {
   return {
     id: row.id === undefined ? undefined : Number(row.id),
     capturedAt: Number(row.captured_at),
-    serverType: String(row.server_type) as ServerKind,
+    serverType: String(row.server_type) as ServerSampleRow["serverType"],
     host: String(row.host),
     port: Number(row.port),
     address: String(row.address),
+    label: row.label === null || row.label === undefined ? null : String(row.label),
     status: String(row.status) as ServerHealth,
     latencyMs: row.latency_ms === null || row.latency_ms === undefined ? null : Number(row.latency_ms),
+    ip: row.ip === null || row.ip === undefined ? null : String(row.ip),
+    country: row.country === null || row.country === undefined ? null : String(row.country),
+    countryCode: row.country_code === null || row.country_code === undefined ? null : String(row.country_code),
     version: row.version === null || row.version === undefined ? null : String(row.version),
     serverTime: row.server_time === null || row.server_time === undefined ? null : String(row.server_time),
     onlinePlayers: row.online_players === null || row.online_players === undefined ? null : Number(row.online_players),
     playersInWar: row.players_in_war === null || row.players_in_war === undefined ? null : Number(row.players_in_war),
     ircUsers: row.irc_users === null || row.irc_users === undefined ? null : Number(row.irc_users),
     ircChannels: row.irc_channels === null || row.irc_channels === undefined ? null : Number(row.irc_channels),
+    httpStatus: row.http_status === null || row.http_status === undefined ? null : Number(row.http_status),
+    details: parseDetails(row.details_json),
     error: row.error === null || row.error === undefined ? null : String(row.error),
   };
+}
+
+export type ServerCategory = "game" | "chat" | "file" | "action" | "web";
+
+export function categoryOf(serverType: string): ServerCategory {
+  switch (serverType) {
+    case "game":
+      return "game";
+    case "chat":
+    case "irc":
+      return "chat";
+    case "file":
+      return "file";
+    case "action":
+      return "action";
+    default:
+      return "web";
+  }
 }
 
 export interface StatusSummary {
   gameServersTotal: number;
   gameServersUp: number;
-  ircServersTotal: number;
-  ircServersUp: number;
+  chatServersTotal: number;
+  chatServersUp: number;
+  fileServersTotal: number;
+  fileServersUp: number;
+  actionServersTotal: number;
+  actionServersUp: number;
+  webServersTotal: number;
+  webServersUp: number;
   settingsOk: boolean;
 }
 
@@ -294,14 +340,24 @@ export interface StatusLatest {
   servers: ServerSampleRow[];
 }
 
+const SERVER_SELECT_COLUMNS = `id, captured_at, server_type, host, port, address, label, status, latency_ms,
+  ip, country, country_code, version, server_time, online_players, players_in_war, irc_users, irc_channels,
+  http_status, details_json, error`;
+
 export async function getStatusLatest(db: D1Database): Promise<StatusLatest> {
   const rows = await db
     .prepare(
-      `SELECT id, captured_at, server_type, host, port, address, status, latency_ms, version, server_time,
-              online_players, players_in_war, irc_users, irc_channels, error
+      `SELECT ${SERVER_SELECT_COLUMNS}
        FROM server_samples
        WHERE captured_at = (SELECT MAX(captured_at) FROM server_samples)
-       ORDER BY CASE server_type WHEN 'settings' THEN 0 WHEN 'game' THEN 1 ELSE 2 END, address`,
+       ORDER BY CASE server_type
+         WHEN 'game' THEN 0
+         WHEN 'chat' THEN 1
+         WHEN 'irc' THEN 1
+         WHEN 'file' THEN 2
+         WHEN 'action' THEN 3
+         ELSE 4
+       END, label, address`,
     )
     .all<Record<string, unknown>>();
   const servers = (rows.results ?? []).map(mapServerRow);
@@ -309,18 +365,41 @@ export async function getStatusLatest(db: D1Database): Promise<StatusLatest> {
     return {
       capturedAt: null,
       overallStatus: "unknown",
-      summary: { gameServersTotal: 0, gameServersUp: 0, ircServersTotal: 0, ircServersUp: 0, settingsOk: false },
+      summary: {
+        gameServersTotal: 0,
+        gameServersUp: 0,
+        chatServersTotal: 0,
+        chatServersUp: 0,
+        fileServersTotal: 0,
+        fileServersUp: 0,
+        actionServersTotal: 0,
+        actionServersUp: 0,
+        webServersTotal: 0,
+        webServersUp: 0,
+        settingsOk: false,
+      },
       servers: [],
     };
   }
-  const game = servers.filter((s) => s.serverType === "game");
-  const irc = servers.filter((s) => s.serverType === "irc");
+  const byCategory = (cat: ServerCategory) => servers.filter((s) => categoryOf(s.serverType) === cat);
+  const game = byCategory("game");
+  const chat = byCategory("chat");
+  const file = byCategory("file");
+  const action = byCategory("action");
+  const web = byCategory("web");
   const settings = servers.filter((s) => s.serverType === "settings");
+  const upCount = (rows: ServerSampleRow[]) => rows.filter((s) => s.status === "up").length;
   const summary: StatusSummary = {
     gameServersTotal: game.length,
-    gameServersUp: game.filter((s) => s.status === "up").length,
-    ircServersTotal: irc.length,
-    ircServersUp: irc.filter((s) => s.status === "up").length,
+    gameServersUp: upCount(game),
+    chatServersTotal: chat.length,
+    chatServersUp: upCount(chat),
+    fileServersTotal: file.length,
+    fileServersUp: upCount(file),
+    actionServersTotal: action.length,
+    actionServersUp: upCount(action),
+    webServersTotal: web.length,
+    webServersUp: upCount(web),
     settingsOk: settings.length > 0 && settings.every((s) => s.status === "up"),
   };
   let overallStatus: StatusLatest["overallStatus"] = "operational";
@@ -341,14 +420,12 @@ export async function getStatusHistory(
   address?: string,
 ): Promise<ServerSampleRow[]> {
   const sql = address
-    ? `SELECT id, captured_at, server_type, host, port, address, status, latency_ms, version, server_time,
-              online_players, players_in_war, irc_users, irc_channels, error
+    ? `SELECT ${SERVER_SELECT_COLUMNS}
        FROM server_samples
        WHERE captured_at >= ? AND captured_at <= ? AND address = ?
        ORDER BY captured_at ASC
        LIMIT 20000`
-    : `SELECT id, captured_at, server_type, host, port, address, status, latency_ms, version, server_time,
-              online_players, players_in_war, irc_users, irc_channels, error
+    : `SELECT ${SERVER_SELECT_COLUMNS}
        FROM server_samples
        WHERE captured_at >= ? AND captured_at <= ?
        ORDER BY captured_at ASC

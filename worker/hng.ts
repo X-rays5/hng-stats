@@ -81,6 +81,54 @@ export class HngClient {
     }
     return parseWarCatalogueResponse(res.payload).wars;
   }
+
+  async queryHostingCenters(timeoutMs = 7000): Promise<HostingCenterInfo[]> {
+    const cmdId = ++this.cmdId;
+    await withTimeout(
+      this.conn.write(buildRequest("SubscribeHostingCenterInfoView", cmdId, fieldVarint(1, 0))),
+      timeoutMs,
+      "write SubscribeHostingCenterInfoView",
+    );
+    const centers = new Map<string, HostingCenterInfo>();
+    while (true) {
+      const chunk = await withTimeout(readChunkFromReader(this.reader), timeoutMs, "read hosting centers");
+      const title = chunkTitle(chunk);
+      if (title === "keepaliverequest") {
+        await withTimeout(
+          this.conn.write(buildRequest("keepalive", 0, fieldVarint(1, 8374))),
+          timeoutMs,
+          "write keepalive",
+        );
+        continue;
+      }
+      if (title === "KeyValueChangeSet") {
+        const entries: Uint8Array[] = [];
+        collectTableEntries(chunk, "HostingCenterInfo", entries);
+        for (const bytes of entries) {
+          const info = parseHostingCenterInfo(bytes);
+          if (info.id !== "0" || info.pingServiceConnect) centers.set(info.id, info);
+        }
+        continue;
+      }
+      if (title === "subscriberesponse") {
+        if (chunkCmdId(chunk) === cmdId) break;
+        continue;
+      }
+      if (title === "HandlerErrorResponse") {
+        throw new Error("Hosting center subscription failed");
+      }
+      if (chunkCmdId(chunk) === cmdId) break;
+    }
+    return [...centers.values()];
+  }
+
+  async queryMonitorLoad(timeoutMs = 8000): Promise<MonitorLoad> {
+    const res = await this.request("MonitorLoadRequest", fieldVarint(1, 0), timeoutMs);
+    if (res.title !== "MonitorLoadResponse") {
+      throw new Error(`Unexpected monitor load response: ${res.title}`);
+    }
+    return parseMonitorLoadResponse(res.payload);
+  }
 }
 
 export function parseServerInfo(payload: Uint8Array): GameServerInfo {
@@ -163,6 +211,98 @@ export function parseWarCatalogueResponse(payload: Uint8Array): { wars: WarStats
     .map((f) => parseWar(asBytes(f.value)));
   const bonus = fields.find((f) => f.field === 2 && f.wireType === 0);
   return { wars, bonusId: bonus ? asIdString(bonus.value) : "0" };
+}
+
+export interface HostingCenterInfo {
+  id: string;
+  pingServiceConnect: string;
+  name: string;
+}
+
+export interface MonitorActionServer {
+  serverId: string;
+  players: number;
+}
+
+export interface MonitorHostingCenter {
+  name: string;
+  free: number;
+  busy: number;
+  reserved: number;
+  runningServers: MonitorActionServer[];
+  players: number;
+}
+
+export interface MonitorLoad {
+  hostingCenters: MonitorHostingCenter[];
+  playersInQueue: number;
+  concurrentSessions: number;
+  concurrentActionSessions: number;
+}
+
+function decodeChunkText(data: Uint8Array): string {
+  return new TextDecoder().decode(data);
+}
+
+function collectTableEntries(node: { data: Uint8Array; children: Array<any> }, tableName: string, out: Uint8Array[]): void {
+  if (decodeChunkText(node.data) === tableName && node.children.length > 0) {
+    for (const child of node.children) out.push(child.data as Uint8Array);
+    return;
+  }
+  for (const child of node.children) collectTableEntries(child, tableName, out);
+}
+
+export function parseHostingCenterInfo(bytes: Uint8Array): HostingCenterInfo {
+  const fm = firstFieldMap(bytes);
+  return {
+    id: asIdString(fm.get(1)),
+    pingServiceConnect: asString(fm.get(2)),
+    name: asString(fm.get(3)),
+  };
+}
+
+export function parseMonitorHostingCenter(bytes: Uint8Array): MonitorHostingCenter {
+  const fields = parseProto(bytes);
+  const fm = mapLast(fields);
+  const runningServers: MonitorActionServer[] = [];
+  for (const f of fields) {
+    if (f.field !== 5 || f.wireType !== 2) continue;
+    const serverBytes = asBytes(f.value);
+    const sfFields = parseProto(serverBytes);
+    const sfm = mapLast(sfFields);
+    let players = 0;
+    for (const ff of sfFields) {
+      if (ff.field !== 2 || ff.wireType !== 2) continue;
+      const factionMap = firstFieldMap(asBytes(ff.value));
+      players += asNumber(factionMap.get(2));
+    }
+    runningServers.push({ serverId: asString(sfm.get(1)), players });
+  }
+  const players = runningServers.reduce((sum, s) => sum + s.players, 0);
+  return {
+    name: asString(fm.get(1)),
+    free: asNumber(fm.get(2)),
+    busy: asNumber(fm.get(3)),
+    reserved: asNumber(fm.get(4)),
+    runningServers,
+    players,
+  };
+}
+
+export function parseMonitorLoadResponse(payload: Uint8Array): MonitorLoad {
+  const fields = parseProto(payload);
+  const hostingCenters = fields
+    .filter((f) => f.field === 2 && f.wireType === 2)
+    .map((f) => parseMonitorHostingCenter(asBytes(f.value)));
+  const playersInQueueField = fields.find((f) => f.field === 3 && f.wireType === 0);
+  const concurrentField = fields.find((f) => f.field === 4 && f.wireType === 2);
+  const concurrentMap = concurrentField ? firstFieldMap(asBytes(concurrentField.value)) : new Map();
+  return {
+    hostingCenters,
+    playersInQueue: playersInQueueField ? asNumber(playersInQueueField.value) : 0,
+    concurrentSessions: asNumber(concurrentMap.get(1)),
+    concurrentActionSessions: asNumber(concurrentMap.get(2)),
+  };
 }
 
 export interface HngSession {

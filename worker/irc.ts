@@ -60,7 +60,7 @@ class IrcConnection {
 
   async readLine(timeoutMs: number): Promise<string | null> {
     try {
-      return await withTimeout(this.reader.readLine(), Math.max(50, timeoutMs), "IRC read");
+      return await withTimeout(this.reader.readLine(), Math.max(50, timeoutMs), "Chat read");
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (message.includes("timed out")) return null;
@@ -116,7 +116,7 @@ export async function probeIrcServer(opts: IrcProbeOptions): Promise<IrcProbeRes
   const unavailable = new Set<string>();
 
   try {
-    const tcp = await withTimeout(connector(addr.host, addr.port), 6500, `IRC connect ${address}`);
+    const tcp = await withTimeout(connector(addr.host, addr.port), 6500, `Chat connect ${address}`);
     tcpConnected = true;
     conn = new IrcConnection(tcp);
 
@@ -150,7 +150,7 @@ export async function probeIrcServer(opts: IrcProbeOptions): Promise<IrcProbeRes
         continue;
       }
       if (parsed.command === "ERROR") {
-        authError = parsed.params.join(" ") || "IRC ERROR";
+        authError = parsed.params.join(" ") || "Chat error";
         continue;
       }
       if (parsed.command === "251") {
@@ -163,7 +163,7 @@ export async function probeIrcServer(opts: IrcProbeOptions): Promise<IrcProbeRes
     }
 
     if (!authed) {
-      throw new Error(authError ?? "IRC authentication timed out");
+      throw new Error(authError ?? "Chat authentication timed out");
     }
 
     if (!joined) {
@@ -249,10 +249,10 @@ export async function probeIrcServer(opts: IrcProbeOptions): Promise<IrcProbeRes
   const totalUsers = rawUsers !== null ? Math.max(0, rawUsers - 1) : null;
   const latencyMs = Date.now() - started;
   const status: ServerStatusSample["status"] = authed ? "up" : tcpConnected ? "degraded" : "down";
-  const error = authed ? null : (authError ?? "IRC connection failed");
+  const error = authed ? null : (authError ?? "Chat connection failed");
 
   const sample: ServerStatusSample = {
-    type: "irc",
+    type: "chat",
     host: addr.host,
     port: addr.port,
     address,
@@ -293,3 +293,4 @@ export function ircChannelForFaction(warId: string, templateId: number): string 
       return null;
   }
 }
+

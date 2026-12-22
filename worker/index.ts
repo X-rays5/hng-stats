@@ -51,6 +51,7 @@ async function runPoll(env: Env): Promise<Snapshot> {
       password: env.HNG_PASS,
       discovery,
       connector: openTcp,
+      cache: env.CACHE,
     });
   } catch (err) {
     snapshot = createErrorSnapshot(discovery, err);

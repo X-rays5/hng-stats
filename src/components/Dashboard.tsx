@@ -46,7 +46,7 @@ export function Dashboard({
 
   const activeSeries = [
     series("totalOnline", "Total online", palette.accent),
-    series("ircUsers", "IRC users", palette.neutral),
+    series("ircUsers", "Chat users", palette.neutral),
     series("playersInWar", "Players in war", palette.neutralSoft, true),
   ];
   const factionOnlineSeries = [
@@ -114,7 +114,7 @@ export function Dashboard({
             markColor={palette.accent}
           />
           <StatCard
-            label="IRC users"
+            label="Chat users"
             value={formatNumber(latest.irc.totalUsers)}
             sublabel={`${latest.irc.channelsFormed ?? "—"} channels`}
             markColor={palette.neutral}
@@ -161,7 +161,7 @@ export function Dashboard({
           <ChartCard title="Active Players" meta={pointMeta} className="xl:col-span-2">
             <TimeSeriesChart rows={rows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
           </ChartCard>
-          <ChartCard title="Faction Online (IRC)" meta={pointMeta}>
+          <ChartCard title="Faction Online" meta={pointMeta}>
             <TimeSeriesChart rows={rows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Faction War Participants" meta={pointMeta}>
@@ -187,3 +187,4 @@ export function Dashboard({
     </div>
   );
 }
+

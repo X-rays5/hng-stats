@@ -50,19 +50,36 @@ export interface ServerInfo {
   engageUrl: string;
 }
 
+export type ServerType = "game" | "chat" | "irc" | "file" | "action" | "web" | "settings";
+
+export interface ServerDetails {
+  url?: string;
+  free?: number;
+  busy?: number;
+  reserved?: number;
+  runningServers?: number;
+  players?: number;
+}
+
 export interface ServerStatusSample {
-  type: "game" | "irc" | "settings";
+  type: ServerType;
   host: string;
   port: number;
   address: string;
+  label?: string | null;
   status: "up" | "degraded" | "down";
   latencyMs: number | null;
+  ip?: string | null;
+  country?: string | null;
+  countryCode?: string | null;
   version?: string | null;
   serverTime?: string | null;
   onlinePlayers?: number | null;
   playersInWar?: number | null;
   ircUsers?: number | null;
   ircChannels?: number | null;
+  httpStatus?: number | null;
+  details?: ServerDetails | null;
   error?: string | null;
 }
 
@@ -73,6 +90,8 @@ export interface Snapshot {
   discovered: {
     gameServers: string[];
     ircServers: string[];
+    fileServers?: string[];
+    webServers?: string[];
   };
   server: ServerInfo | null;
   totalOnline: number | null;
@@ -99,18 +118,24 @@ export interface HistoryResponse {
 export interface ServerSampleRow {
   id?: number;
   capturedAt: number;
-  serverType: "game" | "irc" | "settings";
+  serverType: ServerType;
   host: string;
   port: number;
   address: string;
+  label: string | null;
   status: "up" | "degraded" | "down";
   latencyMs: number | null;
+  ip: string | null;
+  country: string | null;
+  countryCode: string | null;
   version: string | null;
   serverTime: string | null;
   onlinePlayers: number | null;
   playersInWar: number | null;
   ircUsers: number | null;
   ircChannels: number | null;
+  httpStatus: number | null;
+  details: ServerDetails | null;
   error: string | null;
 }
 
@@ -120,8 +145,14 @@ export interface StatusLatest {
   summary: {
     gameServersTotal: number;
     gameServersUp: number;
-    ircServersTotal: number;
-    ircServersUp: number;
+    chatServersTotal: number;
+    chatServersUp: number;
+    fileServersTotal: number;
+    fileServersUp: number;
+    actionServersTotal: number;
+    actionServersUp: number;
+    webServersTotal: number;
+    webServersUp: number;
     settingsOk: boolean;
   };
   servers: ServerSampleRow[];
