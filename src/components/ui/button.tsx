@@ -9,9 +9,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--border-hard)] hover:text-[var(--bg)]",
+          "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]",
         outline:
-          "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--border-hard)] hover:text-[var(--bg)]",
+          "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]",
         ghost:
           "border-transparent bg-transparent text-[var(--text-secondary)] shadow-none hover:bg-[var(--surface-muted)] hover:text-[var(--text)]",
       },

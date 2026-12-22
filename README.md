@@ -301,13 +301,13 @@ Production account: use the `waaapbaap` burner (war=0 allows joining all three f
 Vercel-style dashboard structure combined with elevated brutalism:
 
 - Monochrome Vercel-style surfaces: pure white light mode, black + dark grey dark mode, `border-radius: 0` everywhere
-- Thick 2px black borders + hard offset shadows (no blur), instant-invert buttons/toggles
-- Monochrome contrast accent: near-black `#0a0a0a` (light) / off-white `#fafafa` (dark)
+- Thick 2px borders + close-contrast monochrome offset shadows (light gray on white, dark gray on charcoal), instant-invert buttons/toggles
+- Monochrome contrast accent: near-black `#18181b` (light) / muted zinc `#a1a1aa` (dark)
 - Exposed stat grid with visible cell rules; mono `// tag` labels; heavy uppercase headings
 - Inter Variable UI + JetBrains Mono labels/numbers
 - Faction chart colors: US blue, Germany amber, Soviet Union red
 - Recharts line charts with square active dots, gridlines, hard-bordered flat tooltips
-- Dark theme: black canvas, dark grey cards, off-white hard borders and hard shadows
+- Dark theme: black canvas, dark grey cards, dark grey borders and near-surface shadows
 - Theme follows system `prefers-color-scheme` by default; manual toggle stores an explicit override
 - shadcn/ui-style components on Radix primitives
 
@@ -331,6 +331,7 @@ At 5-minute polling:
 - If all game servers are down, an error snapshot with per-server statuses is stored and the cron retries in 5 minutes.
 - If the chat service is down, game/war stats are still stored and the dashboard shows a chat degraded warning.
 - The dashboard shows a warning/error banner for failed polls or stale data (>15 minutes).
+
 
 
 
