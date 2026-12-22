@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { collectSnapshot } from "../src/collect";
-import { discoverSettings } from "../src/settings";
-import type { Env } from "../src/types";
+import { collectSnapshot } from "../collect";
+import { discoverSettings } from "../settings";
+import type { Env } from "../types";
 import { createNodeConnector } from "./node-tcp";
 
 async function main(): Promise<void> {

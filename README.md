@@ -1,11 +1,15 @@
 # HNG // STATS
 
-Heroes & Generals telemetry dashboard hosted on Cloudflare:
+Heroes & Generals telemetry dashboard deployed as **one Cloudflare Worker** with static assets:
 
-- **Worker (TypeScript)** polls game + IRC servers every **5 minutes** via Cron Trigger.
+- **Cloudflare Vite plugin v2** (`@cloudflare/vite-plugin`) builds the React frontend and Worker together into one Build Output.
+- **`cf` CLI** (`cf dev`, `cf build`, `cf deploy`) handles development and deployment.
+- **Worker** polls game + IRC servers every **5 minutes** via Cron Trigger.
 - **D1** stores time-series snapshots and per-server status history.
-- **Pages (React + Vite + Tailwind v4 + shadcn/ui + Recharts)** renders the dashboard and server status page.
+- **React + Vite + Tailwind v4 + shadcn/ui-style Radix components + Recharts** frontend is served by the same Worker.
 - Server endpoints and IRC server are discovered dynamically from `http://game.hng-group.com/settings.js`.
+
+There is no separate Pages project: `/api/*` runs the Worker, and everything else is served as static assets from the same Worker (`notFoundHandling: "single-page-application"`).
 
 ## What it collects
 
@@ -31,61 +35,67 @@ No player names or IRC nick lists are stored; only aggregate counts and server/g
 
 ```text
 hng-stats/
-├─ worker/
-│  ├─ src/
-│  │  ├─ index.ts          # Worker fetch + scheduled handlers, API routes
-│  │  ├─ collect.ts        # poll orchestration, self adjustments, snapshot
-│  │  ├─ hng.ts            # QueryServerInfo, login2, war catalogue
-│  │  ├─ irc.ts            # IRC auth, JOIN, NAMES, 251/254 handling
-│  │  ├─ settings.ts       # settings.js dynamic server discovery
-│  │  ├─ chunk.ts          # H&G chunk framing
-│  │  ├─ proto.ts          # protobuf varint/field encoding/decoding
-│  │  ├─ crypto.ts         # SHA-1, HMAC-SHA-1, base64, latin1 helpers
-│  │  ├─ reader.ts         # buffered byte/line reader
-│  │  ├─ transport.ts      # cloudflare:sockets TCP adapter
-│  │  ├─ db.ts             # D1 insert/query/downsample, status queries
-│  │  ├─ types.ts
-│  │  └─ util.ts
-│  ├─ test/
-│  │  ├─ unit.ts
-│  │  ├─ integration.ts    # live poll over Node TCP adapter
-│  │  └─ node-tcp.ts
-│  ├─ migrations/
-│  │  └─ 0001_init.sql
-│  ├─ wrangler.toml
-│  └─ package.json
-└─ web/
-   ├─ src/
-   │  ├─ App.tsx
-   │  ├─ main.tsx
-   │  ├─ index.css
-   │  ├─ hooks/useStats.ts
-   │  ├─ lib/{api,colors,format,utils}.ts
-   │  └─ components/
-   │     ├─ ui/...          # shadcn/ui-style Radix components
-   │     ├─ Header.tsx
-   │     ├─ Dashboard.tsx
-   │     ├─ StatusView.tsx
-   │     ├─ StatCard.tsx
-   │     ├─ ChartCard.tsx
-   │     ├─ TimeSeriesChart.tsx
-   │     ├─ RangeToggle.tsx
-   │     └─ StatusBanner.tsx
-   ├─ index.html
-   └─ package.json
+├─ cloudflare.config.ts       # Worker config (bindings, triggers, assets behavior)
+├─ vite.config.ts             # React + Tailwind + Cloudflare Vite plugin
+├─ package.json               # Single root project (frontend + Worker + tests)
+├─ tsconfig.json              # Frontend/type config
+├─ tsconfig.worker.json       # Worker type config
+├─ index.html
+├─ src/                       # React frontend
+│  ├─ App.tsx
+│  ├─ main.tsx
+│  ├─ index.css
+│  ├─ hooks/useStats.ts
+│  ├─ lib/{api,colors,format,utils}.ts
+│  └─ components/
+│     ├─ ui/...               # shadcn/ui-style Radix components
+│     ├─ Header.tsx
+│     ├─ Dashboard.tsx
+│     ├─ StatusView.tsx
+│     ├─ StatCard.tsx
+│     ├─ ChartCard.tsx
+│     ├─ TimeSeriesChart.tsx
+│     ├─ RangeToggle.tsx
+│     └─ StatusBanner.tsx
+└─ worker/                    # Worker backend
+   ├─ index.ts                # fetch + scheduled handlers, API routes
+   ├─ collect.ts              # poll orchestration, self adjustments, snapshot
+   ├─ hng.ts                  # QueryServerInfo, login2, war catalogue
+   ├─ irc.ts                  # IRC auth, JOIN, NAMES, 251/254 handling
+   ├─ settings.ts             # settings.js dynamic server discovery
+   ├─ chunk.ts                # H&G chunk framing
+   ├─ proto.ts                # protobuf varint/field encoding/decoding
+   ├─ crypto.ts               # SHA-1, HMAC-SHA-1, base64, latin1 helpers
+   ├─ reader.ts               # buffered byte/line reader
+   ├─ transport.ts            # cloudflare:sockets TCP adapter
+   ├─ db.ts                   # D1 insert/query/downsample, status queries
+   ├─ types.ts
+   ├─ util.ts
+   ├─ migrations/0001_init.sql
+   └─ test/
+      ├─ unit.ts
+      ├─ integration.ts       # live poll over Node TCP adapter
+      └─ node-tcp.ts
 ```
+
+`cloudflare.config.ts` uses `cf/config` bindings:
+
+- `DB`: D1 binding (`hng-stats`)
+- `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN`: secrets (`bindings.secret()`)
+- `ALLOWED_ORIGIN`, `SETTINGS_URL`: text vars
+- Trigger: `triggers.scheduled({ schedule: "*/5 * * * *" })`
+- Assets: SPA fallback + `runWorkerFirst: ["/api/*"]`
 
 ## Local development
 
-### Worker
+Node.js latest LTS is required. Install root dependencies:
 
 ```powershell
-cd D:\repos\hng-stats\worker
+cd D:\repos\hng-stats
 npm install
-npx wrangler d1 execute hng-stats --local --file=migrations/0001_init.sql
 ```
 
-Create `worker/.dev.vars` (gitignored, not committed):
+Create `.dev.vars` in the project root (gitignored, not committed):
 
 ```ini
 HNG_USER="burner_username"
@@ -93,24 +103,36 @@ HNG_PASS="burner_password"
 REFRESH_TOKEN="local-test-token"
 ```
 
-Note: quote values containing special characters such as `#` — unquoted `#` starts a dotenv comment. Restart `wrangler dev` after editing `.dev.vars`.
+Note: quote values containing special characters such as `#` — unquoted `#` starts a dotenv comment.
 
-Run locally:
+Authored local secrets are declared as `bindings.secret()` in `cloudflare.config.ts` and loaded by `cf dev` from `.dev.vars`.
+
+Initialize the local D1 database:
+
+```powershell
+npm run db:migrate:local
+```
+
+`db:migrate:local` uses the placeholder database ID in `cloudflare.config.ts` (`11111111-1111-4111-8111-111111111111`) against the local simulation only. Replace the ID in `cloudflare.config.ts` for production.
+
+Start the dev server (Vite frontend + Worker in the Workers runtime, same origin):
 
 ```powershell
 npm run dev
 ```
 
+Open `http://localhost:5173/`. The frontend calls same-origin `/api/*`, so no API base URL configuration is needed.
+
 Test the API:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8787/api/health
-Invoke-RestMethod -Method Post http://127.0.0.1:8787/api/refresh `
+Invoke-RestMethod http://localhost:5173/api/health
+Invoke-RestMethod -Method Post http://localhost:5173/api/refresh `
   -Headers @{ Authorization = "Bearer local-test-token" }
-Invoke-RestMethod http://127.0.0.1:8787/api/latest
-Invoke-RestMethod "http://127.0.0.1:8787/api/history?hours=24"
-Invoke-RestMethod http://127.0.0.1:8787/api/status/latest
-Invoke-RestMethod "http://127.0.0.1:8787/api/status/history?hours=24"
+Invoke-RestMethod http://localhost:5173/api/latest
+Invoke-RestMethod "http://localhost:5173/api/history?hours=24"
+Invoke-RestMethod http://localhost:5173/api/status/latest
+Invoke-RestMethod "http://localhost:5173/api/status/history?hours=24"
 ```
 
 Tests:
@@ -122,72 +144,65 @@ $env:HNG_USER="burner_username"; $env:HNG_PASS="burner_password"
 npm run test:integration
 ```
 
-`test:integration` uses a Node `net` TCP adapter implementing the same `TcpConnection` interface and performs a full live poll without Cloudflare.
-
-### Web
-
-```powershell
-cd D:\repos\hng-stats\web
-npm install
-Copy-Item .env.example .env.development
-# edit .env.development -> VITE_API_BASE=http://127.0.0.1:8787
-npm run dev
-```
-
-Build for production:
+Build / preview / deploy dry run:
 
 ```powershell
 npm run build
+npx vite preview
+npx cf deploy --dry-run
 ```
+
+`npm run build` runs type-checking and `cf build`, producing structured Build Output in `.cloudflare/output/`.
 
 ## Deployment
 
-### 1. Create D1 database and apply migration
+### 1. Authenticate
 
 ```powershell
-cd D:\repos\hng-stats\worker
-npx wrangler login
-npx wrangler d1 create hng-stats
+cd D:\repos\hng-stats
+npx cf auth login
 ```
 
-Copy the returned `database_id` into `worker/wrangler.toml`.
+### 2. Create D1 database and apply migration
 
 ```powershell
-npx wrangler d1 execute hng-stats --remote --file=migrations/0001_init.sql
+npx cf d1 create --name hng-stats
 ```
 
-### 2. Set Worker secrets
+Copy the returned database ID into `cloudflare.config.ts` and replace:
+
+```ts
+DB: bindings.d1({
+  name: "hng-stats",
+  id: "<YOUR_DATABASE_ID>",
+}),
+```
+
+Apply the migration:
 
 ```powershell
-npx wrangler secret put HNG_USER
-npx wrangler secret put HNG_PASS
-npx wrangler secret put REFRESH_TOKEN
+npx cf d1 migrations apply <YOUR_DATABASE_ID> --dir worker/migrations
 ```
 
-Use the `waaapbaap` burner account for production (war=0 allows joining all three faction channels without mutating game state).
+`cf d1 migrations apply` targets the remote database by default; pass `--local` for local only.
 
-### 3. Deploy Worker
+### 3. Deploy Worker + frontend together
+
+First deploy with secrets (dotenv format, same keys as `.dev.vars`):
 
 ```powershell
-npx wrangler deploy
+npx cf deploy --secrets-file .dev.vars
 ```
 
-Note the deployed URL, e.g. `https://hng-stats.<subdomain>.workers.dev`.
-
-The cron trigger `*/5 * * * *` is declared in `wrangler.toml` and runs automatically.
-
-### 4. Deploy Pages frontend
+Or set secrets individually with `npx cf workers secrets update HNG_USER` etc., then:
 
 ```powershell
-cd D:\repos\hng-stats\web
-npm install
-# Either create .env.production with VITE_API_BASE=<worker url>
-# or set VITE_API_BASE in the Cloudflare Pages project environment variables.
-npm run build
-npx wrangler pages deploy dist --project-name hng-stats
+npm run deploy
 ```
 
-Set Worker var `ALLOWED_ORIGIN` to the Pages origin (or keep `*`) and redeploy if needed.
+`npm run deploy` runs type-checking and `cf deploy`, which builds the Vite project and deploys the Worker with static assets. The cron trigger `*/5 * * * *` is part of `cloudflare.config.ts` and runs automatically.
+
+Production account: use the `waaapbaap` burner (war=0 allows joining all three faction channels without mutating game state).
 
 ## API
 

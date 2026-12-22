@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { buildRequest, chunkCmdId, chunkPayload, chunkTitle, parseSingleChunk } from "../src/chunk";
-import { base64Encode, hmacSha1, latin1Encode, sha1 } from "../src/crypto";
-import { parseWar, parseWarCatalogueResponse } from "../src/hng";
-import { parseIrcLine } from "../src/irc";
-import { concatBytes, encodeVarint, fieldBytes, fieldVarint, parseProto, parseVarintAt, utf8Encode } from "../src/proto";
-import { parseServerList } from "../src/settings";
+import { buildRequest, chunkCmdId, chunkPayload, chunkTitle, parseSingleChunk } from "../chunk";
+import { base64Encode, hmacSha1, latin1Encode, sha1 } from "../crypto";
+import { parseWar, parseWarCatalogueResponse } from "../hng";
+import { parseIrcLine } from "../irc";
+import { concatBytes, encodeVarint, fieldBytes, fieldVarint, parseProto, parseVarintAt, utf8Encode } from "../proto";
+import { parseServerList } from "../settings";
 
 function hex(bytes: Uint8Array): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");

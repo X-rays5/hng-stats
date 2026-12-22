@@ -1,5 +1,5 @@
 import net from "node:net";
-import type { Connector, TcpConnection } from "../src/transport";
+import type { Connector, TcpConnection } from "../transport";
 
 export function createNodeConnector(): Connector {
   return function connectNode(host: string, port: number): Promise<TcpConnection> {
