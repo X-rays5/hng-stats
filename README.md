@@ -16,8 +16,8 @@ There is no separate Pages project: `/api/*` runs the Worker, and everything els
 Every 5 minutes:
 
 - Game server `QueryServerInfo`: total online players, version, server time. The server's `playersInWar` field is always 0, so players in war are derived from the summed faction war-channel chat counts instead.
-- War catalogue: active war(s), all faction stats (war participants, victory points, battlefields, battles won/lost, losses, deployed command points, owned major cities, faction bonus, etc.).
-- Chat service: total chat users, channel count, and per-faction online counts from the faction channels:
+- War catalogue: active war(s), all faction stats (war signups/roster, victory points, battlefields, battles won/lost, losses, deployed command points, owned major cities, faction bonus, etc.). Signup counts are shown separately from live online counts.
+- Chat service: channel count and per-faction online counts from the faction war channels:
   - `#unitedstates<warId>`
   - `#germany<warId>`
   - `#soviet<warId>`

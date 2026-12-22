@@ -127,10 +127,10 @@ export function WarView({
   const mapActivitySeries = [
     series("warBattlefieldCount", "Battlefields", palette.accent),
     series("warAssaultTeamCount", "Assault teams", palette.warning),
-    series("warPlayerCount", "War players", palette.neutral),
+    series("warPlayerCount", "War signups", palette.neutral),
   ];
   const unitSeries = [
-    series("warPlayerCount", "Players", palette.accent),
+    series("warPlayerCount", "War signups", palette.accent),
     series("warGeneralCount", "Generals", palette.text),
     series("warInfantryCount", "Infantry", palette.neutral),
     series("warTankCount", "Tanks", palette.neutralSoft),
@@ -242,10 +242,10 @@ export function WarView({
                 <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Faction</th>
-                    <th className="px-4 py-2.5 font-medium">Chat online</th>
+                    <th className="px-4 py-2.5 font-medium">Online (war channel)</th>
                     <th className="px-4 py-2.5 font-medium">Monitor online</th>
-                    <th className="px-4 py-2.5 font-medium">War players</th>
-                    <th className="px-4 py-2.5 font-medium">Share</th>
+                    <th className="px-4 py-2.5 font-medium">War signups</th>
+                    <th className="px-4 py-2.5 font-medium">Signup share</th>
                     <th className="px-4 py-2.5 font-medium">Bonus</th>
                     <th className="px-4 py-2.5 font-medium">Victory pts</th>
                     <th className="px-4 py-2.5 font-medium">Battlefields</th>
@@ -315,7 +315,7 @@ export function WarView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ChartCard title="Faction War Share" tag="// 01" meta={pointMeta}>
+          <ChartCard title="War Signup Share" tag="// 01" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={shareSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Faction Bonus & Balance" tag="// 02" meta={pointMeta}>
@@ -324,7 +324,7 @@ export function WarView({
           <ChartCard title="Faction Online (Game Monitor)" tag="// 03" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={monitorOnlineSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Faction War Participants" tag="// 04" meta={pointMeta}>
+          <ChartCard title="Faction War Signups" tag="// 04" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={warPlayersSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Faction Victory Points" tag="// 05" meta={pointMeta}>
@@ -342,7 +342,7 @@ export function WarView({
           <ChartCard title="War Map Activity" tag="// 09" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={mapActivitySeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="War Unit Breakdown" tag="// 10" meta={pointMeta}>
+          <ChartCard title="War Forces (Total)" tag="// 10" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={unitSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Battles Won" tag="// 11" meta={pointMeta}>

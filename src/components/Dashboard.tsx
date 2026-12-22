@@ -55,8 +55,7 @@ export function Dashboard({
 
   const activeSeries = [
     series("totalOnline", "Total online", palette.accent),
-    series("ircUsers", "Chat users", palette.neutral),
-    series("playersInWar", "Players in war", palette.neutralSoft, true),
+    series("playersInWar", "Players in war", palette.neutral, true),
   ];
   const factionOnlineSeries = [
     ...FACTIONS.map((f) => series(factionField(f.key, "Online"), f.label, factionColor(palette, f.key))),
@@ -100,13 +99,13 @@ export function Dashboard({
             markColor={palette.accent}
           />
           <StatCard
-            label="Chat users"
-            value={formatNumber(latest.irc.totalUsers)}
-            sublabel={`${formatNumber(latest.irc.channelsFormed)} channels`}
+            label="Players in war"
+            value={formatNumber(latest.playersInWar)}
+            sublabel="online in faction war channels"
             markColor={palette.neutral}
           />
           <StatCard
-            label="War participants"
+            label="War signups"
             value={formatNumber(war?.playerCount)}
             sublabel={`${formatNumber(war?.battlefieldCount)} battlefields`}
             markColor={palette.text}
@@ -147,10 +146,10 @@ export function Dashboard({
           <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
             <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
           </ChartCard>
-          <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
+          <ChartCard title="Faction Online (War Channels)" tag="// 02" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Faction War Participants" tag="// 03" meta={pointMeta}>
+          <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
           <ChartCard title="Battlefields Controlled" tag="// 04" meta={pointMeta} className="xl:col-span-2">

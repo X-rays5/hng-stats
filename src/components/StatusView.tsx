@@ -71,7 +71,7 @@ function serverKey(serverType: string, address: string, label: string | null): s
 function usage(s: ServerSampleRow): string {
   const cat = categoryOf(s.serverType);
   if (cat === "game") {
-    return `${formatNumber(s.onlinePlayers)} online / ${formatNumber(s.playersInWar)} in war`;
+    return `${formatNumber(s.onlinePlayers)} online`;
   }
   if (cat === "chat") {
     return `${formatNumber(s.ircUsers)} users / ${formatNumber(s.ircChannels)} channels`;
