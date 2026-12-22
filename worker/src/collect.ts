@@ -24,7 +24,7 @@ async function probeGameServer(addr: ServerAddress, connector: Connector): Promi
   try {
     client = await HngClient.connect(addr, connector);
     tcpConnected = true;
-    const info = await client.queryServerInfo();
+    const info = await client.queryServerInfo(5000);
     const latencyMs = Date.now() - started;
     const sample: ServerStatusSample = {
       type: "game",

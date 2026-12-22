@@ -45,7 +45,7 @@ export class HngClient {
   async request(
     command: string,
     proto: Uint8Array,
-    timeoutMs = 10000,
+    timeoutMs = 7000,
   ): Promise<{ title: string; payload: Uint8Array }> {
     const cmdId = ++this.cmdId;
     await withTimeout(this.conn.write(buildRequest(command, cmdId, proto)), timeoutMs, `write ${command}`);
@@ -66,16 +66,16 @@ export class HngClient {
     }
   }
 
-  async queryServerInfo(): Promise<GameServerInfo> {
-    const res = await this.request("QueryServerInfo", fieldVarint(1, 0));
+  async queryServerInfo(timeoutMs = 5000): Promise<GameServerInfo> {
+    const res = await this.request("QueryServerInfo", fieldVarint(1, 0), timeoutMs);
     if (res.title !== "QueryServerInfoResponse") {
       throw new Error(`Unexpected QueryServerInfo response: ${res.title}`);
     }
     return parseServerInfo(res.payload);
   }
 
-  async queryWarCatalogue(): Promise<WarStats[]> {
-    const res = await this.request("query_war_catalogue_request", new Uint8Array(0));
+  async queryWarCatalogue(timeoutMs = 8000): Promise<WarStats[]> {
+    const res = await this.request("query_war_catalogue_request", new Uint8Array(0), timeoutMs);
     if (res.title !== "query_war_catalogue_response") {
       throw new Error(`Unexpected war catalogue response: ${res.title}`);
     }
