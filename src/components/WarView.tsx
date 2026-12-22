@@ -124,19 +124,7 @@ export function WarView({
   const cpArmorSeries = factionSeries("CpArmor");
   const cpAirSeries = factionSeries("CpAir");
 
-  const mapActivitySeries = [
-    series("warBattlefieldCount", "Battlefields", palette.accent),
-    series("warAssaultTeamCount", "Assault teams", palette.warning),
-    series("warPlayerCount", "War signups", palette.neutral),
-  ];
-  const unitSeries = [
-    series("warPlayerCount", "War signups", palette.accent),
-    series("warGeneralCount", "Generals", palette.text),
-    series("warInfantryCount", "Infantry", palette.neutral),
-    series("warTankCount", "Tanks", palette.neutralSoft),
-    series("warPlaneCount", "Planes", palette.de),
-    series("warVehicleCount", "Vehicles", palette.su),
-  ];
+
 
   const resourceRows = useMemo<ResourceRow[]>(() => {
     if (!monitor) return [];
@@ -307,6 +295,43 @@ export function WarView({
         </Card>
       ) : null}
 
+      {war ? (
+        <Card>
+          <CardHeader className="flex-row items-center justify-between gap-2">
+            <CardTitle>War Army Totals</CardTitle>
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+              CURRENT // TOTAL FORCES
+            </span>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[12px]">
+                <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Category</th>
+                    <th className="px-4 py-2.5 font-medium">War total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { label: "Players signed up", value: war.playerCount },
+                    { label: "Infantry", value: war.infantryCount },
+                    { label: "Vehicles", value: war.vehicleCount },
+                    { label: "Tanks", value: war.tankCount },
+                    { label: "Planes", value: war.planeCount },
+                  ].map((row) => (
+                    <tr key={row.label} className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
+                      <td className="px-4 py-2.5 font-medium text-[var(--text)]">{row.label}</td>
+                      <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(row.value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       {historyLoading && !history ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {Array.from({ length: 8 }).map((_, i) => (
@@ -339,46 +364,40 @@ export function WarView({
           <ChartCard title="Battlefield Share" tag="// 08" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={bfShareSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="War Map Activity" tag="// 09" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={mapActivitySeries} palette={palette} rangeHours={hours} />
-          </ChartCard>
-          <ChartCard title="War Forces (Total)" tag="// 10" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={unitSeries} palette={palette} rangeHours={hours} />
-          </ChartCard>
-          <ChartCard title="Battles Won" tag="// 11" meta={pointMeta}>
+          <ChartCard title="Battles Won" tag="// 09" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Battles Lost" tag="// 12" meta={pointMeta}>
+          <ChartCard title="Battles Lost" tag="// 10" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Faction Total Casualties" tag="// 13" meta={pointMeta}>
+          <ChartCard title="Faction Total Casualties" tag="// 11" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={totalCasualtiesSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Infantry Lost" tag="// 14" meta={pointMeta}>
+          <ChartCard title="Infantry Lost" tag="// 12" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={infantryLostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Vehicles Lost" tag="// 15" meta={pointMeta}>
+          <ChartCard title="Vehicles Lost" tag="// 13" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={vehiclesLostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Tanks Lost" tag="// 16" meta={pointMeta}>
+          <ChartCard title="Tanks Lost" tag="// 14" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={tanksLostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Planes Lost" tag="// 17" meta={pointMeta}>
+          <ChartCard title="Planes Lost" tag="// 15" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={planesLostSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Command Points Deployed" tag="// 18" meta={pointMeta}>
+          <ChartCard title="Command Points Deployed" tag="// 16" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpTotalSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Command Points: Infantry" tag="// 19" meta={pointMeta}>
+          <ChartCard title="Command Points: Infantry" tag="// 17" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpInfantrySeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Command Points: Armor" tag="// 20" meta={pointMeta}>
+          <ChartCard title="Command Points: Armor" tag="// 18" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpArmorSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Command Points: Air" tag="// 21" meta={pointMeta}>
+          <ChartCard title="Command Points: Air" tag="// 19" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpAirSeries} palette={palette} rangeHours={hours} />
           </ChartCard>
-          <ChartCard title="Capitals Controlled" tag="// 22" meta={pointMeta} className="xl:col-span-2">
+          <ChartCard title="Capitals Controlled" tag="// 20" meta={pointMeta} className="xl:col-span-2">
             <TimeSeriesChart rows={chartRows} series={citySeries} palette={palette} rangeHours={hours} />
           </ChartCard>
         </div>
