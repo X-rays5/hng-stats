@@ -43,10 +43,19 @@ export function Dashboard({
       rows.map((row) => {
         const derived = deriveHistoryRow(row);
         const total = row.totalOnline;
-        const factionTotal = (row.usOnline ?? 0) + (row.deOnline ?? 0) + (row.suOnline ?? 0);
+        const factionValues = [row.usOnline, row.deOnline, row.suOnline];
+        const hasCompleteFactionCounts = factionValues.every(
+          (value) => typeof value === "number" && Number.isFinite(value),
+        );
+        const factionTotal = hasCompleteFactionCounts
+          ? factionValues.reduce<number>((sum, value) => sum + (value as number), 0)
+          : null;
         return {
           ...derived,
-          noFactionOnline: total === null || total === undefined ? null : Math.max(0, total - factionTotal),
+          noFactionOnline:
+            total === null || total === undefined || factionTotal === null
+              ? null
+              : Math.max(0, total - factionTotal),
         };
       }),
     [rows],

@@ -106,6 +106,7 @@ async fn connect_and_probe(
     let mut auth_error: Option<String> = None;
     let mut names: HashMap<String, HashSet<String>> = HashMap::new();
     let mut unavailable: HashSet<String> = HashSet::new();
+    let mut completed_channels: HashSet<String> = HashSet::new();
 
     let mut conn_result: Result<()> = async {
         let mut conn = BufferedTcp::connect(&addr.host, addr.port, CHAT_CONNECT_TIMEOUT)
@@ -278,6 +279,7 @@ async fn connect_and_probe(
                     "366" => {
                         if let Some(channel) = parsed.params.get(1) {
                             parse_pending.remove(channel);
+                            completed_channels.insert(channel.clone());
                         }
                     }
                     "403" | "474" | "471" | "473" => {
@@ -310,9 +312,13 @@ async fn connect_and_probe(
     }
     tcp.take();
 
+    let channels_requested = join_channels && !channels.is_empty();
+    let channels_complete = !channels_requested
+        || (unavailable.is_empty() && completed_channels.len() == channels.len());
+    let stats_available = authed && channels_complete;
     let self_set: HashSet<&str> = self_nicks.iter().map(String::as_str).collect();
     let mut channel_counts: HashMap<String, i64> = HashMap::new();
-    if join_channels {
+    if stats_available && channels_requested {
         for channel in channels {
             let users = names.get(channel);
             let mut count = users.map(|u| u.len() as i64).unwrap_or(0);
@@ -323,26 +329,38 @@ async fn connect_and_probe(
                     }
                 }
             }
-            if unavailable.contains(channel) {
-                count = 0;
-            }
             channel_counts.insert(channel.clone(), count.max(0));
         }
     }
 
-    let total_users = raw_users.map(|v| (v - 1).max(0));
+    let total_users = if stats_available {
+        raw_users.map(|v| (v - 1).max(0))
+    } else {
+        None
+    };
+    let irc_channels_out = if stats_available {
+        channels_formed
+    } else {
+        None
+    };
     let latency_ms = started.elapsed().as_millis() as i64;
-    let status = if authed {
+    let status = if stats_available {
         "up"
     } else if tcp_connected {
         "degraded"
     } else {
         "down"
     };
-    let error = if authed {
+    let error = if stats_available {
         None
     } else {
-        Some(auth_error.unwrap_or_else(|| "Chat connection failed".to_string()))
+        Some(auth_error.unwrap_or_else(|| {
+            if channels_requested && !channels_complete {
+                "Chat channel retrieval incomplete".to_string()
+            } else {
+                "Chat connection failed".to_string()
+            }
+        }))
     };
 
     let sample = ServerStatusSample {
@@ -353,15 +371,15 @@ async fn connect_and_probe(
         status: status.to_string(),
         latency_ms: Some(latency_ms),
         irc_users: total_users,
-        irc_channels: channels_formed,
+        irc_channels: irc_channels_out,
         error: error.clone(),
         ..Default::default()
     };
     let stats = IrcStats {
         total_users,
-        channels_formed,
+        channels_formed: irc_channels_out,
         channel_counts,
-        error: if authed { None } else { error },
+        error: error.clone(),
     };
     IrcProbeResult { sample, stats }
 }

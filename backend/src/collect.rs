@@ -613,7 +613,6 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
 
     snapshot.server = Some(primary_info.clone());
     snapshot.total_online = Some(primary_info.onlineplayers);
-    snapshot.players_in_war = Some(primary_info.players_in_war);
 
     let mut war_result = session
         .client
@@ -635,7 +634,6 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                 session = new_session;
                 snapshot.server = Some(new_info.clone());
                 snapshot.total_online = Some(new_info.onlineplayers);
-                snapshot.players_in_war = Some(new_info.players_in_war);
                 war_result = session
                     .client
                     .query_war_catalogue(crate::hng::client::WAR_CATALOGUE_TIMEOUT)

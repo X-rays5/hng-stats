@@ -41,7 +41,7 @@ Contract notes:
 - **War signups** = war catalogue `playerCount` (signed-up/roster participants, not necessarily online).
 - **Chat connections** = total chat service connections; stored in the API but no longer shown as a dashboard stat.
 
-No individual/identifying player data is stored — only aggregate counts and server/game stats.
+No individual/identifying player data is stored - only aggregate counts and server/game stats. If chat/war-channel counts cannot be retrieved for a poll, IRC-derived values (`playersInWar`, faction online counts, and the derived no-faction bucket) are stored/returned as null rather than zero.
 
 ## Features
 

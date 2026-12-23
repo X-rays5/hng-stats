@@ -1946,6 +1946,52 @@ mod tests {
     }
 
     #[test]
+    fn missing_chat_counts_are_stored_as_null() {
+        let mut snapshot = Snapshot {
+            captured_at: 1,
+            players_in_war: None,
+            wars: vec![WarStats {
+                factions: vec![
+                    FactionStats {
+                        faction_id: "1".to_string(),
+                        faction_template_id: 1,
+                        irc_online: None,
+                        ..Default::default()
+                    },
+                    FactionStats {
+                        faction_id: "2".to_string(),
+                        faction_template_id: 2,
+                        irc_online: None,
+                        ..Default::default()
+                    },
+                    FactionStats {
+                        faction_id: "3".to_string(),
+                        faction_template_id: 3,
+                        irc_online: None,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let sample = build_sample_json(&snapshot);
+        assert!(sample["players_in_war"].is_null());
+        assert!(sample["us_online"].is_null());
+        assert!(sample["de_online"].is_null());
+        assert!(sample["su_online"].is_null());
+
+        snapshot.players_in_war = Some(42);
+        snapshot.wars[0].factions[0].irc_online = Some(10);
+        snapshot.wars[0].factions[1].irc_online = Some(20);
+        snapshot.wars[0].factions[2].irc_online = Some(12);
+        let sample = build_sample_json(&snapshot);
+        assert_eq!(sample["us_online"], 10);
+        assert_eq!(sample["de_online"], 20);
+        assert_eq!(sample["su_online"], 12);
+    }
+
+    #[test]
     fn history_keys_map_to_known_columns() {
         for key in HISTORY_KEYS {
             let snake = to_snake(key);
