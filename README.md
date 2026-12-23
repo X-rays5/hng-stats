@@ -41,12 +41,16 @@ Open `http://localhost:8080`.
 - [Development guide](docs/DEVELOPMENT.md) - local development, tests, war-map layout updates, CI/CD, project layout
 - [Deployment and operations](docs/DEPLOYMENT.md) - production deployment, soak checks, backup/restore, cutover, rollback, secret rotation
 
-## Data and retention
+## Privacy and data
 
+HNG // STATS is built around aggregate telemetry only. It does not store individual player profiles, usernames, chat messages, or any identifying player data. The dashboard reports counts and server/game statistics such as online players, faction totals, battle states, matchmaking queues, economy averages, and infrastructure health, including public endpoint details and ISP/country enrichment for monitored servers.
+
+- No player accounts, ads, tracking pixels, or third-party analytics
+- Browser preferences (theme and active tab) stay in `localStorage`
+- Only aggregate counts and server/game stats are stored in the database
 - Compact 5-minute history is kept unlimited by default
 - Raw full JSON snapshots are pruned after 30 days by default
 - War-map history is stored permanently at hourly resolution
-- Only aggregate counts and server/game stats are stored
 
 ## License
 
