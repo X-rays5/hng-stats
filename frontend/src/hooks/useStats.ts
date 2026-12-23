@@ -9,6 +9,7 @@ import {
   fetchStatusTrends,
   fetchWarHistory,
   fetchWars,
+  type TimeRange,
 } from "@/lib/api";
 
 const DEFAULT_REFETCH_MS = 60_000;
@@ -32,10 +33,14 @@ export function useLatest(refetchInterval = DEFAULT_REFETCH_MS) {
   });
 }
 
-export function useHistory(hours: number, refetchInterval = DEFAULT_REFETCH_MS) {
+export function useHistory(range: TimeRange, refetchInterval = DEFAULT_REFETCH_MS) {
+  const key =
+    range.from !== undefined && range.to !== undefined
+      ? `${range.from}:${range.to}`
+      : `h:${range.hours ?? 24}`;
   return useQuery({
-    queryKey: ["history", hours],
-    queryFn: () => fetchHistory(hours),
+    queryKey: ["history", key],
+    queryFn: () => fetchHistory(range),
     refetchInterval,
     refetchOnWindowFocus: false,
     placeholderData: (previous) => previous,
@@ -70,10 +75,14 @@ export function useStatusLatest(refetchInterval = DEFAULT_REFETCH_MS) {
   });
 }
 
-export function useStatusTrends(hours: number, refetchInterval = DEFAULT_REFETCH_MS) {
+export function useStatusTrends(range: TimeRange, refetchInterval = DEFAULT_REFETCH_MS) {
+  const key =
+    range.from !== undefined && range.to !== undefined
+      ? `${range.from}:${range.to}`
+      : `h:${range.hours ?? 24}`;
   return useQuery({
-    queryKey: ["status-trends", hours],
-    queryFn: () => fetchStatusTrends(hours),
+    queryKey: ["status-trends", key],
+    queryFn: () => fetchStatusTrends(range),
     refetchInterval,
     refetchOnWindowFocus: false,
     placeholderData: (previous) => previous,

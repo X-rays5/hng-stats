@@ -23,7 +23,7 @@ interface TimeSeriesChartProps {
   rows: HistoryRow[];
   series: SeriesDef[];
   palette: Palette;
-  rangeHours: number;
+  rangeLabel: string;
   height?: number;
 }
 
@@ -87,7 +87,7 @@ function ChartTooltip(props: {
   );
 }
 
-export function TimeSeriesChart({ rows, series, palette, rangeHours, height = 260 }: TimeSeriesChartProps) {
+export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 260 }: TimeSeriesChartProps) {
   if (rows.length === 0) {
     return (
       <div className="flex h-[220px] items-center justify-center font-mono text-xs text-[var(--text-muted)]">
@@ -170,7 +170,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeHours, height = 26
         </ResponsiveContainer>
       </div>
       <div className="mt-1 text-right font-mono text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-        range {rangeHours}h
+        range {rangeLabel}
       </div>
     </div>
   );

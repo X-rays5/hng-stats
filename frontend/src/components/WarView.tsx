@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -8,11 +8,13 @@ import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { WarHistoryPanel } from "@/components/WarHistoryPanel";
 import { WarMapPanel } from "@/components/WarMapPanel";
-import type { FactionStats, HistoryResponse, Snapshot } from "@/lib/api";
+import type { FactionStats, HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
+import { rangeLabel as formatRangeLabel } from "@/lib/range";
 import {
   armyResourceMeta,
   deriveHistoryRow,
@@ -30,8 +32,8 @@ interface WarViewProps {
   latestLoading: boolean;
   history: HistoryResponse | undefined;
   historyLoading: boolean;
-  hours: number;
-  onHoursChange: (hours: number) => void;
+  range: TimeRange;
+  onRangeChange: (range: TimeRange) => void;
   palette: Palette;
 }
 
@@ -45,21 +47,69 @@ interface ResourceRow {
   totals: Record<string, { deployed: number; stockpile: number }>;
 }
 
+type WarSection = "overview" | "map" | "trends" | "history" | "logistics";
+
+const WAR_SECTIONS: { value: WarSection; label: string }[] = [
+  { value: "overview", label: "Overview" },
+  { value: "map", label: "Map" },
+  { value: "trends", label: "Trends" },
+  { value: "history", label: "History" },
+  { value: "logistics", label: "Army" },
+];
+
+function isWarSection(value: string): value is WarSection {
+  return WAR_SECTIONS.some((section) => section.value === value);
+}
+
+function warSectionFromLocation(): WarSection {
+  if (typeof window === "undefined") return "overview";
+  const segments = window.location.pathname.replace(/^\/+|\/+$/g, "").split("/");
+  if (segments[0]?.toLowerCase() === "war" && segments[1]) {
+    const candidate = segments[1].toLowerCase();
+    if (isWarSection(candidate)) return candidate;
+  }
+  return "overview";
+}
+
 export function WarView({
   latest,
   latestError,
   latestLoading,
   history,
   historyLoading,
-  hours,
-  onHoursChange,
+  range,
+  onRangeChange,
   palette,
 }: WarViewProps) {
+  const chartRangeLabel = formatRangeLabel(range);
   const war = latest?.wars?.[0] ?? null;
   const monitor = latest?.monitor ?? null;
   const rows = history?.rows ?? [];
   const chartRows = useMemo(() => rows.map(deriveHistoryRow), [rows]);
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
+  const [section, setSection] = useState<WarSection>(warSectionFromLocation);
+
+  useEffect(() => {
+    const onPopState = () => setSection(warSectionFromLocation());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    const target = `/war/${section}`;
+    if (window.location.pathname !== target) {
+      window.history.replaceState(null, "", target + window.location.search + window.location.hash);
+    }
+  }, [section]);
+
+  const changeSection = (next: WarSection) => {
+    if (next === section) return;
+    setSection(next);
+    const target = `/war/${next}`;
+    if (window.location.pathname !== target) {
+      window.history.pushState(null, "", target + window.location.search + window.location.hash);
+    }
+  };
 
   const faction = (templateId: number) => war?.factions.find((f) => f.factionTemplateId === templateId);
   const liveFactions = FACTIONS.map((f) => ({ meta: f, stats: faction(f.templateId), templateId: f.templateId }));
@@ -167,13 +217,35 @@ export function WarView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="brut-tag">// WAR & FACTIONS // TERRITORY, LOSSES, LOGISTICS</span>
-        <RangeToggle hours={hours} onChange={onHoursChange} />
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <span className="brut-tag max-w-full truncate">// WAR & FACTIONS // TERRITORY, LOSSES, LOGISTICS</span>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
+          {section === "trends" ? <RangeToggle range={range} onChange={onRangeChange} /> : null}
+          <div className="max-w-full overflow-x-auto overscroll-x-contain pb-1">
+            <ToggleGroup
+              type="single"
+              value={section}
+              className="w-max"
+              onValueChange={(value) => {
+                if (value && isWarSection(value)) changeSection(value);
+              }}
+              aria-label="War section"
+            >
+              {WAR_SECTIONS.map((item) => (
+                <ToggleGroupItem key={item.value} value={item.value}>
+                  {item.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+        </div>
       </div>
 
       <StatusBanner latest={latest} latestError={latestError} />
 
+      <div key={section} className="hng-view-enter space-y-4">
+      {section === "overview" ? (
+      <>
       {latestLoading && !latest ? (
         <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -277,13 +349,8 @@ export function WarView({
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
                           {formatNumber(statsValue?.battlesWon)} / {formatNumber(statsValue?.battlesLost)}
                         </td>
-                        <td className="max-w-[170px] px-4 py-3 font-mono text-[10px] text-[var(--text-secondary)]">
-                          <div className="text-[11px] text-[var(--text)]">{formatNumber(statsValue?.ownedMajorCities.length)}</div>
-                          {statsValue && statsValue.ownedMajorCities.length > 0 ? (
-                            <div className="truncate" title={statsValue.ownedMajorCities.join(", ")}>
-                              {statsValue.ownedMajorCities.join(", ")}
-                            </div>
-                          ) : null}
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
+                          {formatNumber(statsValue?.ownedMajorCities.length)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
                           {formatNumber(statsValue?.commandPointsInfantry)} / {formatNumber(statsValue?.commandPointsArmor)} / {formatNumber(statsValue?.commandPointsAir)}
@@ -300,8 +367,6 @@ export function WarView({
           </CardContent>
         </Card>
       ) : null}
-
-      <WarMapPanel latest={latest} palette={palette} />
 
       {war ? (
         <Card>
@@ -339,7 +404,13 @@ export function WarView({
           </CardContent>
         </Card>
       ) : null}
+      </>
+      ) : null}
 
+      {section === "map" ? <WarMapPanel latest={latest} palette={palette} /> : null}
+
+      {section === "trends" ? (
+      <>
       {historyLoading && !history ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {Array.from({ length: 8 }).map((_, i) => (
@@ -349,70 +420,73 @@ export function WarView({
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <ChartCard title="War Signup Share" tag="// 01" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={shareSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={shareSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction Bonus & Balance" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={bonusSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={bonusSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction Online (Game Monitor)" tag="// 03" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={monitorOnlineSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={monitorOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction War Signups" tag="// 04" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={warPlayersSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={warPlayersSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction Victory Points" tag="// 05" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Victory Point Share" tag="// 06" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={vpShareSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={vpShareSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Battlefields Controlled" tag="// 07" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={battlefieldsSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={battlefieldsSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Battlefield Share" tag="// 08" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={bfShareSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={bfShareSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Battles Won" tag="// 09" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Battles Lost" tag="// 10" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction Total Casualties" tag="// 11" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={totalCasualtiesSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={totalCasualtiesSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Infantry Lost" tag="// 12" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={infantryLostSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={infantryLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Vehicles Lost" tag="// 13" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={vehiclesLostSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={vehiclesLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Tanks Lost" tag="// 14" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={tanksLostSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={tanksLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Planes Lost" tag="// 15" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={planesLostSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={planesLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Command Points Deployed" tag="// 16" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={cpTotalSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={cpTotalSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Command Points: Infantry" tag="// 17" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={cpInfantrySeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={cpInfantrySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Command Points: Armor" tag="// 18" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={cpArmorSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={cpArmorSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Command Points: Air" tag="// 19" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={cpAirSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={cpAirSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Capitals Controlled" tag="// 20" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={citySeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={citySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
         </div>
       )}
+      </>
+      ) : null}
 
-      <WarHistoryPanel currentWarId={war?.id ?? null} palette={palette} />
+      {section === "history" ? <WarHistoryPanel currentWarId={war?.id ?? null} palette={palette} /> : null}
 
+      {section === "logistics" ? (
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-2">
           <CardTitle>Army Resources</CardTitle>
@@ -475,6 +549,8 @@ export function WarView({
           )}
         </CardContent>
       </Card>
+      ) : null}
+      </div>
     </div>
   );
 }

@@ -195,7 +195,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                     rows={chartRows}
                                     series={victorySeries}
                                     palette={palette}
-                                    rangeHours={spanHours}
+                                    rangeLabel={`${spanHours}H`}
                                   />
                                 </ChartCard>
                                 <ChartCard title="Battlefields Controlled" tag="H//02" meta={pointMeta}>
@@ -203,7 +203,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                     rows={chartRows}
                                     series={battlefieldsSeries}
                                     palette={palette}
-                                    rangeHours={spanHours}
+                                    rangeLabel={`${spanHours}H`}
                                   />
                                 </ChartCard>
                                 <ChartCard title="Faction War Signups" tag="H//03" meta={pointMeta}>
@@ -211,7 +211,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                     rows={chartRows}
                                     series={warPlayersSeries}
                                     palette={palette}
-                                    rangeHours={spanHours}
+                                    rangeLabel={`${spanHours}H`}
                                   />
                                 </ChartCard>
                                 <ChartCard title="Faction Total Casualties" tag="H//04" meta={pointMeta}>
@@ -219,7 +219,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                     rows={chartRows}
                                     series={casualtySeries}
                                     palette={palette}
-                                    rangeHours={spanHours}
+                                    rangeLabel={`${spanHours}H`}
                                   />
                                 </ChartCard>
                                 <ChartCard title="Command Points Deployed" tag="H//05" meta={pointMeta}>
@@ -227,7 +227,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                     rows={chartRows}
                                     series={commandPointsSeries}
                                     palette={palette}
-                                    rangeHours={spanHours}
+                                    rangeLabel={`${spanHours}H`}
                                   />
                                 </ChartCard>
                                 <ChartCard title="Capitals Controlled" tag="H//06" meta={pointMeta}>
@@ -235,7 +235,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                     rows={chartRows}
                                     series={citySeries}
                                     palette={palette}
-                                    rangeHours={spanHours}
+                                    rangeLabel={`${spanHours}H`}
                                   />
                                 </ChartCard>
                               </div>
@@ -304,13 +304,15 @@ function WarHistoryRow({ war, isExpanded, showDetail, isCurrent, onToggle, expan
       {showDetail ? (
         <tr>
           <td colSpan={6} className="p-0">
-            <div
-              className={cn(
-                "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
-                isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-              )}
-            >
-              <div className="overflow-hidden">{expandedContent}</div>
+            <div className="sticky left-0 w-[calc(100vw-2.5rem)] max-w-full sm:static sm:w-auto">
+              <div
+                className={cn(
+                  "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
+                  isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+                )}
+              >
+                <div className="overflow-hidden">{expandedContent}</div>
+              </div>
             </div>
           </td>
         </tr>

@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import warMapData from "@/data/warMap.json";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
-import type { Snapshot } from "@/lib/api";
+import type { Snapshot, WarMapActionGame } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface StaticBattlefield {
@@ -32,6 +32,8 @@ const MAP_DATA = warMapData as {
 const MAP_SIZE = MAP_DATA.mapSize;
 const MIN_VIEW_SIZE = 360;
 const INITIAL_VIEW = { x: 0, y: 0, size: MAP_SIZE };
+const BATTLE_MARKER_COLOR = "#ff4d00";
+const LIVE_ACTION_COLOR = "#00e5ff";
 
 const FACTION_LABELS: Record<number, string> = {
   0: "Neutral",
@@ -66,6 +68,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const [view, setView] = useState(INITIAL_VIEW);
   const [dragging, setDragging] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [mapWidth, setMapWidth] = useState(0);
   const mapRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -112,6 +115,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
   const activeBattles = useMemo(() => new Set(warMap?.activeBattles ?? []), [warMap]);
 
+  const actionGames = useMemo(() => {
+    const games = new Map<string, WarMapActionGame>();
+    for (const game of warMap?.actionGames ?? []) {
+      games.set(game.battlefieldId, game);
+    }
+    return games;
+  }, [warMap]);
+
   const factionColor = (templateId: number): string => {
     if (templateId === 1) return palette.us;
     if (templateId === 2) return palette.de;
@@ -130,11 +141,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             y: battlefield?.y ?? 0,
             owner: ownerByBattlefield.get(capital.battlefieldId) ?? 0,
             inBattle: activeBattles.has(capital.battlefieldId),
+            actionGame: actionGames.get(capital.battlefieldId),
           };
         })
         .filter((capital) => battlefieldsById.has(capital.battlefieldId))
         .sort((a, b) => a.owner - b.owner || a.name.localeCompare(b.name)),
-    [activeBattles, battlefieldsById, ownerByBattlefield],
+    [actionGames, activeBattles, battlefieldsById, ownerByBattlefield],
   );
 
   const activeBattleRows = useMemo(
@@ -146,6 +158,23 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [activeBattles, battlefieldsById],
   );
 
+  const capitalIds = useMemo(
+    () => new Set(MAP_DATA.capitals.map((capital) => capital.battlefieldId)),
+    [],
+  );
+
+  const liveActionRows = useMemo(
+    () =>
+      [...actionGames.values()]
+        .map((game) => {
+          const battlefield = battlefieldsById.get(game.battlefieldId);
+          return battlefield ? { battlefield, game } : null;
+        })
+        .filter((row): row is { battlefield: StaticBattlefield; game: WarMapActionGame } => row !== null)
+        .sort((a, b) => a.battlefield.name.localeCompare(b.battlefield.name)),
+    [actionGames, battlefieldsById],
+  );
+
   const hoverCandidates = useMemo(() => {
     const candidates = new Map<string, StaticBattlefield>();
     for (const capital of MAP_DATA.capitals) {
@@ -155,8 +184,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     for (const battlefield of activeBattleRows) {
       candidates.set(battlefield.id, battlefield);
     }
+    for (const { battlefield } of liveActionRows) {
+      candidates.set(battlefield.id, battlefield);
+    }
     return [...candidates.values()];
-  }, [activeBattleRows, battlefieldsById]);
+  }, [activeBattleRows, battlefieldsById, liveActionRows]);
 
   const ownedCounts = useMemo(() => {
     const counts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
@@ -166,7 +198,20 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     return counts;
   }, [capitalRows]);
 
-  const markerScale = Math.sqrt(view.size / MAP_SIZE);
+  const markerScale = Math.max(
+    Math.sqrt(view.size / MAP_SIZE),
+    mapWidth > 0 ? (view.size / mapWidth) * 0.5 : 0,
+  );
+
+  useEffect(() => {
+    const element = mapRef.current;
+    if (!element) return;
+    const updateWidth = () => setMapWidth(element.clientWidth);
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const element = mapRef.current;
@@ -282,10 +327,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const hoveredBattlefield = hoveredId ? battlefieldsById.get(hoveredId) : undefined;
   const hoveredOwner = hoveredBattlefield ? (ownerByBattlefield.get(hoveredBattlefield.id) ?? 0) : 0;
   const hoveredInBattle = hoveredBattlefield ? activeBattles.has(hoveredBattlefield.id) : false;
+  const hoveredActionGame = hoveredBattlefield ? actionGames.get(hoveredBattlefield.id) : undefined;
   const hoveredStyle = hoveredBattlefield
     ? {
-        left: `${clamp(((hoveredBattlefield.x - view.x) / view.size) * 100, 12, 88)}%`,
-        top: `${clamp(((hoveredBattlefield.y - view.y) / view.size) * 100, 14, 86)}%`,
+        left: `clamp(110px, ${((hoveredBattlefield.x - view.x) / view.size) * 100}%, calc(100% - 110px))`,
+        top: `clamp(112px, ${((hoveredBattlefield.y - view.y) / view.size) * 100}%, calc(100% - 8px))`,
       }
     : undefined;
 
@@ -339,6 +385,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 <filter id="warmap-battle-glow-filter" x="-150%" y="-150%" width="400%" height="400%">
                   <feGaussianBlur stdDeviation={3.2 * markerScale} />
                 </filter>
+                <filter id="warmap-live-glow-filter" x="-200%" y="-200%" width="500%" height="500%">
+                  <feGaussianBlur stdDeviation={4.5 * markerScale} />
+                </filter>
               </defs>
               <image
                 href="/warmap-background.webp"
@@ -373,18 +422,40 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 if (!battlefield) return null;
                 const owner = ownerByBattlefield.get(capital.battlefieldId) ?? 0;
                 const inBattle = activeBattles.has(capital.battlefieldId);
+                const actionGame = actionGames.get(capital.battlefieldId);
                 const hovered = hoveredId === capital.battlefieldId;
                 const baseRadius = 11 * markerScale * (hovered ? 1.3 : inBattle ? 1.12 : 1);
                 return (
                   <g key={`capital-${capital.battlefieldId}`} className="pointer-events-none">
+                    {actionGame ? (
+                      <circle
+                        cx={battlefield.x}
+                        cy={battlefield.y}
+                        r={baseRadius + 5 * markerScale}
+                        fill={LIVE_ACTION_COLOR}
+                        filter="url(#warmap-live-glow-filter)"
+                        className="warmap-live-glow"
+                      />
+                    ) : null}
                     <circle
                       cx={battlefield.x}
                       cy={battlefield.y}
                       r={baseRadius}
                       fill={factionColor(owner)}
-                      stroke={hovered ? "#ffffff" : inBattle ? "#ff4d00" : "#0b0b0b"}
-                      strokeWidth={(hovered ? 3.5 : inBattle ? 3 : 2.2) * markerScale}
+                      stroke={hovered ? "#ffffff" : actionGame ? LIVE_ACTION_COLOR : inBattle ? BATTLE_MARKER_COLOR : "#0b0b0b"}
+                      strokeWidth={(hovered ? 3.5 : inBattle || actionGame ? 3 : 2.2) * markerScale}
                     />
+                    {actionGame ? (
+                      <circle
+                        cx={battlefield.x}
+                        cy={battlefield.y}
+                        r={baseRadius + 4.5 * markerScale}
+                        fill="none"
+                        stroke={LIVE_ACTION_COLOR}
+                        strokeWidth={2.2 * markerScale}
+                        className="warmap-live-ring"
+                      />
+                    ) : null}
                     {hovered ? (
                       <circle
                         cx={battlefield.x}
@@ -428,17 +499,17 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   >
                     <circle
                       r={13.5 * markerScale}
-                      fill="#ff4d00"
+                      fill={BATTLE_MARKER_COLOR}
                       filter="url(#warmap-battle-glow-filter)"
                       className="warmap-battle-glow"
                     />
                     <path
                       d={`M 0 ${-8 * markerScale} L ${8 * markerScale} 0 L 0 ${8 * markerScale} L ${-8 * markerScale} 0 Z`}
-                      fill={hovered ? "#ffffff" : "#ff4d00"}
-                      stroke={hovered ? "#ff4d00" : "#ffffff"}
+                      fill={hovered ? "#ffffff" : BATTLE_MARKER_COLOR}
+                      stroke={hovered ? BATTLE_MARKER_COLOR : "#ffffff"}
                       strokeWidth={2 * markerScale}
                     />
-                    <circle r={2.4 * markerScale} fill={hovered ? "#ff4d00" : "#ffffff"} />
+                    <circle r={2.4 * markerScale} fill={hovered ? BATTLE_MARKER_COLOR : "#ffffff"} />
                     {hovered ? (
                       <circle
                         r={13 * markerScale}
@@ -448,6 +519,50 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         opacity={0.85}
                       />
                     ) : null}
+                  </g>
+                );
+              })}
+
+              {liveActionRows.map(({ battlefield, game }) => {
+                const hovered = hoveredId === battlefield.id;
+                const isCapital = capitalIds.has(battlefield.id);
+                return (
+                  <g
+                    key={`live-${battlefield.id}`}
+                    transform={`translate(${battlefield.x} ${battlefield.y})`}
+                    className="pointer-events-none"
+                  >
+                    <circle
+                      r={24 * markerScale}
+                      fill={LIVE_ACTION_COLOR}
+                      filter="url(#warmap-live-glow-filter)"
+                      className="warmap-live-glow"
+                    />
+                    <circle
+                      r={16.5 * markerScale}
+                      fill="none"
+                      stroke={LIVE_ACTION_COLOR}
+                      strokeWidth={(hovered ? 3.6 : 2.8) * markerScale}
+                      className="warmap-live-ring"
+                    />
+                    <text
+                      x={0}
+                      y={(isCapital ? -34 : -23) * markerScale}
+                      textAnchor="middle"
+                      className="select-none"
+                      fill={LIVE_ACTION_COLOR}
+                      stroke="#000000"
+                      strokeWidth={3.5 * markerScale}
+                      paintOrder="stroke"
+                      style={{
+                        fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+                        fontSize: 14 * markerScale,
+                        fontWeight: 900,
+                        letterSpacing: "0.04em",
+                      }}
+                    >
+                      {`${game.ending ? "ENDING" : "LIVE"} ${game.players}`}
+                    </text>
                   </g>
                 );
               })}
@@ -487,7 +602,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
             {hoveredBattlefield ? (
               <div
-                className="pointer-events-none absolute z-20 min-w-[150px] max-w-[230px] -translate-x-1/2 -translate-y-[125%] border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 py-2 shadow-[3px_3px_0_var(--shadow-hard)]"
+                className="pointer-events-none absolute z-20 w-[220px] max-w-[calc(100%-16px)] -translate-x-1/2 -translate-y-[125%] border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 py-2 shadow-[3px_3px_0_var(--shadow-hard)]"
                 style={hoveredStyle}
               >
                 <div className="font-sans text-[12px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
@@ -500,18 +615,33 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   />
                   {factionLabel(hoveredOwner)}
                 </div>
-                <div
-                  className={cn(
-                    "mt-1 font-mono text-[9px] font-black uppercase tracking-wider",
-                    hoveredInBattle ? "text-[#ff4d00]" : "text-[var(--text-muted)]",
-                  )}
-                >
-                  {hoveredInBattle ? "⚔ ACTION GAME ONGOING" : "NO ACTIVE ACTION GAME"}
-                </div>
+                {hoveredActionGame ? (
+                  <div
+                    className="mt-1 font-mono text-[9px] font-black uppercase tracking-wider"
+                    style={{ color: LIVE_ACTION_COLOR }}
+                  >
+                    {hoveredActionGame.ending ? "ACTION GAME ENDING" : "LIVE ACTION GAME"} //{" "}
+                    {formatNumber(hoveredActionGame.players)} PLAYERS ON SERVER
+                  </div>
+                ) : (
+                  <div
+                    className={cn(
+                      "mt-1 font-mono text-[9px] font-black uppercase tracking-wider",
+                      hoveredInBattle ? "text-[#ff4d00]" : "text-[var(--text-muted)]",
+                    )}
+                  >
+                    {hoveredInBattle ? "BATTLE ACTIVE // NO PLAYERS ON ACTION SERVER" : "NO ACTIVE ACTION GAME"}
+                  </div>
+                )}
+                {hoveredActionGame && hoveredInBattle ? (
+                  <div className="mt-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[#ff4d00]">
+                    BATTLEFIELD IN BATTLE
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
-            <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-1.5">
+            <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1.5">
               {[
                 { id: 1, label: "US" },
                 { id: 2, label: "DE" },
@@ -529,6 +659,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   {item.label}
                 </span>
               ))}
+              <span className="flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
+                <span className="inline-block h-2.5 w-2.5 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
+                BATTLE
+              </span>
+              <span className="flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
+                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#00e5ff]" />
+                LIVE ACTION
+              </span>
             </div>
           </div>
 
@@ -550,30 +688,34 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     </div>
                   ))}
                 </div>
-                {war ? (
-                  <div className="mt-2 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                    ACTIVE ACTION GAMES: {formatNumber(activeBattleRows.length)}
-                    {war.pointsNeededForVictory ? ` // ${formatNumber(war.pointsNeededForVictory)} VP TARGET` : ""}
-                  </div>
-                ) : null}
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                  <span>
+                    LIVE ACTION GAMES:{" "}
+                    <span style={{ color: LIVE_ACTION_COLOR }}>{formatNumber(liveActionRows.length)}</span>
+                  </span>
+                  <span>BATTLEFIELDS IN BATTLE: {formatNumber(activeBattleRows.length)}</span>
+                  {war?.pointsNeededForVictory ? (
+                    <span>{formatNumber(war.pointsNeededForVictory)} VP TARGET</span>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-[1.1]">
+              <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-[0.65]">
                 <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
                   <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    // ACTION GAME BATTLEFIELDS
+                    // LIVE ACTION GAMES (PLAYERS ON SERVER)
                   </div>
                 </div>
-                <div className="max-h-[280px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
-                  {activeBattleRows.length === 0 ? (
+                <div className="max-h-[220px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
+                  {liveActionRows.length === 0 ? (
                     <div className="px-4 py-3 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      NO ACTIVE ACTION GAMES
+                      NO LIVE ACTION GAMES
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--border)]">
-                      {activeBattleRows.map((battlefield) => (
+                      {liveActionRows.map(({ battlefield, game }) => (
                         <button
-                          key={`active-row-${battlefield.id}`}
+                          key={`live-row-${battlefield.id}`}
                           type="button"
                           onMouseEnter={() => setHoveredId(battlefield.id)}
                           onMouseLeave={() => setHoveredId((current) => (current === battlefield.id ? null : current))}
@@ -582,16 +724,73 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                           title={`Zoom to ${battlefield.name}`}
                         >
                           <span className="flex min-w-0 items-center gap-2">
-                            <span className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
+                            <span className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center">
+                              <span className="absolute inset-0 rounded-full border-2 border-[#00e5ff]" />
+                              <span className="absolute inset-[3px] rounded-full bg-[#00e5ff]" />
+                            </span>
                             <span className="truncate font-medium text-[11px] text-[var(--text)]">
                               {battlefield.name}
                             </span>
                           </span>
-                          <span className="shrink-0 font-mono text-[8px] font-black uppercase tracking-wider text-[#ff4d00]">
-                            ACTION
+                          <span
+                            className="shrink-0 font-mono text-[8px] font-black uppercase tracking-wider"
+                            style={{ color: LIVE_ACTION_COLOR }}
+                          >
+                            {game.ending ? "ENDING // " : ""}
+                            {formatNumber(game.players)} PLAYERS
                           </span>
                         </button>
                       ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-[1.15]">
+                <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
+                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    // BATTLEFIELDS IN BATTLE
+                  </div>
+                </div>
+                <div className="max-h-[280px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
+                  {activeBattleRows.length === 0 ? (
+                    <div className="px-4 py-3 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      NO ACTIVE BATTLEFIELDS
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {activeBattleRows.map((battlefield) => {
+                        const live = actionGames.has(battlefield.id);
+                        return (
+                          <button
+                            key={`active-row-${battlefield.id}`}
+                            type="button"
+                            onMouseEnter={() => setHoveredId(battlefield.id)}
+                            onMouseLeave={() =>
+                              setHoveredId((current) => (current === battlefield.id ? null : current))
+                            }
+                            onClick={() => focusOn(battlefield.x, battlefield.y)}
+                            className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
+                            title={`Zoom to ${battlefield.name}`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
+                              <span className="truncate font-medium text-[11px] text-[var(--text)]">
+                                {battlefield.name}
+                              </span>
+                            </span>
+                            <span
+                              className={cn(
+                                "shrink-0 font-mono text-[8px] font-black uppercase tracking-wider",
+                                live ? "" : "text-[#ff4d00]",
+                              )}
+                              style={live ? { color: LIVE_ACTION_COLOR } : undefined}
+                            >
+                              {live ? "LIVE" : "BATTLE"}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -625,7 +824,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                           <span className="truncate font-medium text-[12px] text-[var(--text)]">{capital.name}</span>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          {capital.inBattle ? <span className="brut-tag">ACTION</span> : null}
+                          {capital.actionGame ? (
+                            <span
+                              className="brut-tag"
+                              style={{ backgroundColor: LIVE_ACTION_COLOR, color: "#001014" }}
+                            >
+                              LIVE
+                            </span>
+                          ) : capital.inBattle ? (
+                            <span className="brut-tag">BATTLE</span>
+                          ) : null}
                           <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                             {factionShort(capital.owner)}
                           </span>

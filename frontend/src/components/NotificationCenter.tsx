@@ -63,7 +63,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed top-20 right-3 z-[60] flex w-[min(380px,calc(100vw-1.5rem))] flex-col gap-2 sm:right-5"
+        className="pointer-events-none fixed top-[116px] right-3 z-[60] flex w-[min(380px,calc(100vw-1.5rem))] flex-col gap-2 sm:top-20 sm:right-5"
       >
         {items.map((item) => (
           <div

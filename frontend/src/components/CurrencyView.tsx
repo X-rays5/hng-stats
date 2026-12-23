@@ -8,9 +8,10 @@ import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
-import type { HistoryResponse, Snapshot } from "@/lib/api";
+import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
+import { rangeLabel as formatRangeLabel } from "@/lib/range";
 import { deriveHistoryRow } from "@/lib/stats";
 
 interface CurrencyViewProps {
@@ -19,8 +20,8 @@ interface CurrencyViewProps {
   latestLoading: boolean;
   history: HistoryResponse | undefined;
   historyLoading: boolean;
-  hours: number;
-  onHoursChange: (hours: number) => void;
+  range: TimeRange;
+  onRangeChange: (range: TimeRange) => void;
   palette: Palette;
 }
 
@@ -30,10 +31,11 @@ export function CurrencyView({
   latestLoading,
   history,
   historyLoading,
-  hours,
-  onHoursChange,
+  range,
+  onRangeChange,
   palette,
 }: CurrencyViewProps) {
+  const chartRangeLabel = formatRangeLabel(range);
   const monitor = latest?.monitor ?? null;
   const currency = monitor?.currency ?? null;
   const rows = history?.rows ?? [];
@@ -64,7 +66,7 @@ export function CurrencyView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="brut-tag">// CURRENCY // PLAYER BALANCES</span>
-        <RangeToggle hours={hours} onChange={onHoursChange} />
+        <RangeToggle range={range} onChange={onRangeChange} />
       </div>
 
       <StatusBanner latest={latest} latestError={latestError} />
@@ -131,13 +133,13 @@ export function CurrencyView({
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <ChartCard title="Gold Balance" tag="// 01" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={goldSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={goldSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Credit Balance" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={creditsSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={creditsSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Warfund Balance" tag="// 03" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={warfundsSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={warfundsSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
         </div>
       )}

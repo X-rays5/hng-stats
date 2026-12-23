@@ -254,10 +254,48 @@ tbody tr {
   animation: warmap-battle-glow 1.9s ease-in-out infinite;
 }
 
+@keyframes warmap-live-glow {
+  0%,
+  100% {
+    opacity: 0.24;
+  }
+  50% {
+    opacity: 0.88;
+  }
+}
+
+@keyframes warmap-live-ring {
+  0%,
+  100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.warmap-live-glow {
+  animation: warmap-live-glow 1.35s ease-in-out infinite;
+}
+
+.warmap-live-ring {
+  animation: warmap-live-ring 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .warmap-battle-glow {
     animation: none;
     opacity: 0.45;
+  }
+
+  .warmap-live-glow {
+    animation: none;
+    opacity: 0.5;
+  }
+
+  .warmap-live-ring {
+    animation: none;
+    opacity: 0.85;
   }
 }
 

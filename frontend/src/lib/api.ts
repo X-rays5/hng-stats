@@ -156,6 +156,24 @@ export interface MonitorSnapshot {
 
 export interface RuntimeConfig {
   pollCron: string;
+  maxRangeDays: number;
+  sampleRetentionDays: number;
+  rawSnapshotRetentionDays: number;
+  historyFrom: number | null;
+  historyTo: number | null;
+}
+
+export interface TimeRange {
+  hours?: number;
+  from?: number;
+  to?: number;
+}
+
+export function rangeQuery(range: TimeRange): string {
+  if (range.from !== undefined && range.to !== undefined) {
+    return `from=${Math.round(range.from)}&to=${Math.round(range.to)}`;
+  }
+  return `hours=${encodeURIComponent(String(range.hours ?? 24))}`;
 }
 
 export interface WarMapBattlefield {
@@ -163,9 +181,16 @@ export interface WarMapBattlefield {
   factionTemplateId: number;
 }
 
+export interface WarMapActionGame {
+  battlefieldId: string;
+  players: number;
+  ending: boolean;
+}
+
 export interface WarMapSnapshot {
   battlefields: WarMapBattlefield[];
   activeBattles: string[];
+  actionGames: WarMapActionGame[];
 }
 
 export interface Snapshot {
@@ -349,8 +374,8 @@ export function fetchLatest(): Promise<Snapshot | null> {
   return getJson<Snapshot | null>("/api/latest");
 }
 
-export function fetchHistory(hours: number): Promise<HistoryResponse> {
-  return getJson<HistoryResponse>(`/api/history?hours=${encodeURIComponent(String(hours))}`);
+export function fetchHistory(range: TimeRange): Promise<HistoryResponse> {
+  return getJson<HistoryResponse>(`/api/history?${rangeQuery(range)}`);
 }
 
 export function fetchWars(): Promise<WarHistoryListResponse> {
@@ -365,8 +390,8 @@ export function fetchStatusLatest(): Promise<StatusLatest> {
   return getJson<StatusLatest>("/api/status/latest");
 }
 
-export function fetchStatusTrends(hours: number): Promise<StatusTrends> {
-  return getJson<StatusTrends>(`/api/status/trends?hours=${encodeURIComponent(String(hours))}`);
+export function fetchStatusTrends(range: TimeRange): Promise<StatusTrends> {
+  return getJson<StatusTrends>(`/api/status/trends?${rangeQuery(range)}`);
 }
 
 export function eventsUrl(): string {

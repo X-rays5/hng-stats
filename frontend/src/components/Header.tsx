@@ -51,6 +51,7 @@ export function Header({
           <ToggleGroup
             type="single"
             value={view}
+            className="w-max"
             onValueChange={(value) => {
               if (
                 value === "overview" ||

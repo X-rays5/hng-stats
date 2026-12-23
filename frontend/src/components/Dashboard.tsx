@@ -7,9 +7,10 @@ import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
-import type { HistoryResponse, Snapshot } from "@/lib/api";
+import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatAverage, formatNumber } from "@/lib/format";
+import { rangeLabel as formatRangeLabel } from "@/lib/range";
 import { deriveHistoryRow, factionColor, factionField, FACTIONS } from "@/lib/stats";
 
 interface DashboardProps {
@@ -18,8 +19,8 @@ interface DashboardProps {
   latestLoading: boolean;
   history: HistoryResponse | undefined;
   historyLoading: boolean;
-  hours: number;
-  onHoursChange: (hours: number) => void;
+  range: TimeRange;
+  onRangeChange: (range: TimeRange) => void;
   palette: Palette;
 }
 
@@ -29,10 +30,11 @@ export function Dashboard({
   latestLoading,
   history,
   historyLoading,
-  hours,
-  onHoursChange,
+  range,
+  onRangeChange,
   palette,
 }: DashboardProps) {
+  const chartRangeLabel = formatRangeLabel(range);
   const war = latest?.wars?.[0] ?? null;
   const monitor = latest?.monitor ?? null;
   const rows = history?.rows ?? [];
@@ -83,7 +85,7 @@ export function Dashboard({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="brut-tag">// OVERVIEW // 5 MIN POLL</span>
-        <RangeToggle hours={hours} onChange={onHoursChange} />
+        <RangeToggle range={range} onChange={onRangeChange} />
       </div>
 
       <StatusBanner latest={latest} latestError={latestError} />
@@ -150,16 +152,16 @@ export function Dashboard({
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
+            <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeLabel={chartRangeLabel} height={280} />
           </ChartCard>
           <ChartCard title="Faction Online (War Channels)" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Battlefields Controlled" tag="// 04" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
         </div>
       )}

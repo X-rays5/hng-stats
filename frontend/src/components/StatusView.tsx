@@ -14,16 +14,17 @@ import { StatGrid } from "@/components/StatGrid";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
 import { useNow } from "@/hooks/useNow";
 import { useStatusTrends } from "@/hooks/useStats";
-import type { HistoryRow, ServerSampleRow, StatusCategory, StatusLatest, StatusTrends } from "@/lib/api";
+import type { HistoryRow, ServerSampleRow, StatusCategory, StatusLatest, StatusTrends, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatClock, formatDateTime, formatLatency, formatNumber, formatRelative } from "@/lib/format";
+import { rangeLabel as formatRangeLabel } from "@/lib/range";
 
 interface StatusViewProps {
   status: StatusLatest | undefined;
   isLoading: boolean;
   error: string | null | undefined;
-  hours: number;
-  onHoursChange: (hours: number) => void;
+  range: TimeRange;
+  onRangeChange: (range: TimeRange) => void;
   palette: Palette;
   refetchInterval?: number;
 }
@@ -181,9 +182,10 @@ function buildTrendRows(trends: StatusTrends | undefined): HistoryRow[] {
   }));
 }
 
-export function StatusView({ status, isLoading, error, hours, onHoursChange, palette, refetchInterval }: StatusViewProps) {
+export function StatusView({ status, isLoading, error, range, onRangeChange, palette, refetchInterval }: StatusViewProps) {
+  const chartRangeLabel = formatRangeLabel(range);
   const [filter, setFilter] = useState<Category>("all");
-  const trendsQuery = useStatusTrends(hours, refetchInterval);
+  const trendsQuery = useStatusTrends(range, refetchInterval);
   const trends = trendsQuery.data;
   const now = useNow(15_000);
   const { notify, dismiss } = useNotifications();
@@ -305,11 +307,11 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="brut-tag">// NETWORK STATUS // DISCOVERED ENDPOINTS</span>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <span className="brut-tag max-w-full truncate">// NETWORK STATUS // DISCOVERED ENDPOINTS</span>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <span className="brut-tag-muted">{servers.length} MONITORED</span>
-          <RangeToggle hours={hours} onChange={onHoursChange} />
+          <RangeToggle range={range} onChange={onRangeChange} />
         </div>
       </div>
 
@@ -372,13 +374,13 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <ChartCard title="Fleet Uptime" tag="// N1" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={trendRows} series={uptimeSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={trendRows} series={uptimeSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Uptime by Category" tag="// N2" meta={pointMeta}>
-            <TimeSeriesChart rows={trendRows} series={categoryUptimeSeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={trendRows} series={categoryUptimeSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Average Latency by Category" tag="// N3" meta={pointMeta}>
-            <TimeSeriesChart rows={trendRows} series={categoryLatencySeries} palette={palette} rangeHours={hours} />
+            <TimeSeriesChart rows={trendRows} series={categoryLatencySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
         </div>
       )}
@@ -390,6 +392,7 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
             <ToggleGroup
               type="single"
               value={filter}
+              className="w-max"
               onValueChange={(value) => {
                 if (value) setFilter(value as Category);
               }}

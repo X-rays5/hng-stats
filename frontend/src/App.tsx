@@ -5,6 +5,7 @@ import { Header, type View } from "@/components/Header";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useNotifications } from "@/components/NotificationCenter";
 import { useConfig, useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
+import type { TimeRange } from "@/lib/api";
 import { PALETTES, type Theme } from "@/lib/colors";
 import { formatPollCadence } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -62,11 +63,13 @@ export default function App() {
   const [systemTheme, setSystemTheme] = useState<Theme>(readSystemTheme);
   const theme = themeOverride ?? systemTheme;
   const [view, setView] = useState<View>(initialView);
-  const [hours, setHours] = useState<number>(24);
+  const [range, setRange] = useState<TimeRange>({ hours: 24 });
 
   useEffect(() => {
     const canonical = `/${view}`;
-    if (window.location.pathname !== canonical) {
+    const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
+    const matchesView = currentPath === canonical || currentPath.startsWith(`${canonical}/`);
+    if (!matchesView) {
       window.history.replaceState(null, "", canonical + window.location.search + window.location.hash);
     }
     try {
@@ -132,7 +135,7 @@ export default function App() {
   const liveConnected = useLiveEvents(queryClient);
   const pollInterval = liveConnected ? 300_000 : 60_000;
   const latestQuery = useLatest(pollInterval);
-  const historyQuery = useHistory(hours, pollInterval);
+  const historyQuery = useHistory(range, pollInterval);
   const statusQuery = useStatusLatest(pollInterval);
   const configQuery = useConfig();
   const { notify, dismiss } = useNotifications();
@@ -191,8 +194,8 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
-                hours={hours}
-                onHoursChange={setHours}
+                range={range}
+                onRangeChange={setRange}
                 palette={palette}
               />
             ) : view === "war" ? (
@@ -202,8 +205,8 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
-                hours={hours}
-                onHoursChange={setHours}
+                range={range}
+                onRangeChange={setRange}
                 palette={palette}
               />
             ) : view === "activity" ? (
@@ -213,8 +216,8 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
-                hours={hours}
-                onHoursChange={setHours}
+                range={range}
+                onRangeChange={setRange}
                 palette={palette}
               />
             ) : view === "currency" ? (
@@ -224,8 +227,8 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
-                hours={hours}
-                onHoursChange={setHours}
+                range={range}
+                onRangeChange={setRange}
                 palette={palette}
               />
             ) : (
@@ -233,8 +236,8 @@ export default function App() {
                 status={statusQuery.data}
                 isLoading={statusQuery.isLoading}
                 error={errText(statusQuery.error)}
-                hours={hours}
-                onHoursChange={setHours}
+                range={range}
+                onRangeChange={setRange}
                 palette={palette}
                 refetchInterval={pollInterval}
               />
@@ -246,6 +249,14 @@ export default function App() {
       <footer className="border-t-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)] sm:px-6">
           <span>POLL {pollCadence ?? "CADENCE"} // GAME + CHAT TELEMETRY</span>
+          <a
+            href="https://github.com/X-rays5/hng-stats"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text)] hover:underline"
+          >
+            GITHUB // X-RAYS5/HNG-STATS
+          </a>
           <span className="text-[var(--text-muted)]">NO INDIVIDUAL/IDENTIFYING PLAYER DATA STORED</span>
         </div>
       </footer>
