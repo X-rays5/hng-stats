@@ -1,49 +1,52 @@
-import { Alert } from "@/components/ui/alert";
+import { useEffect } from "react";
+import { useNotifications, type NotificationInput } from "@/components/NotificationCenter";
+import { useNow } from "@/hooks/useNow";
 import type { Snapshot } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 
 interface StatusBannerProps {
   latest: Snapshot | null | undefined;
   latestError?: string | null;
-  now?: number;
 }
 
-export function StatusBanner({ latest, latestError, now = Date.now() }: StatusBannerProps) {
-  if (latestError) {
-    return (
-      <Alert variant="error">
-        <span>API ERROR</span>
-        <span className="normal-case">{latestError}</span>
-      </Alert>
-    );
-  }
-  if (!latest) return null;
-  if (!latest.ok) {
-    return (
-      <Alert variant="error">
-        <span>LAST POLL FAILED</span>
-        <span className="normal-case">{latest.error ?? "Unknown collection error"}</span>
-      </Alert>
-    );
-  }
-  if (latest.irc.error) {
-    return (
-      <Alert variant="warning">
-        <span>CHAT DEGRADED</span>
-        <span className="normal-case">{latest.irc.error}</span>
-      </Alert>
-    );
-  }
-  if (now - latest.capturedAt > 15 * 60 * 1000) {
-    return (
-      <Alert variant="warning">
-        <span>STALE DATA</span>
-        <span className="normal-case">
-          Last snapshot was {formatRelative(latest.capturedAt, now)}. Cron may not be running.
-        </span>
-      </Alert>
-    );
-  }
+export function StatusBanner({ latest, latestError }: StatusBannerProps) {
+  const now = useNow(1000);
+  const { notify, dismiss } = useNotifications();
+
+  useEffect(() => {
+    let notification: NotificationInput | null = null;
+    if (latestError) {
+      notification = { key: "latest-status", title: "API ERROR", message: latestError, variant: "error" };
+    } else if (latest && !latest.ok) {
+      notification = {
+        key: "latest-status",
+        title: "LAST POLL FAILED",
+        message: latest.error ?? "Unknown collection error",
+        variant: "error",
+      };
+    } else if (latest?.irc.error) {
+      notification = {
+        key: "latest-status",
+        title: "CHAT DEGRADED",
+        message: latest.irc.error,
+        variant: "warning",
+      };
+    } else if (latest && now - latest.capturedAt > 15 * 60 * 1000) {
+      notification = {
+        key: "latest-status",
+        title: "STALE DATA",
+        message: `Last snapshot was ${formatRelative(latest.capturedAt, now)}. Cron may not be running.`,
+        variant: "warning",
+      };
+    }
+
+    if (notification) {
+      notify(notification);
+    } else {
+      dismiss("latest-status");
+    }
+  }, [dismiss, latest, latestError, notify, now]);
+
   return null;
 }
 

@@ -1,15 +1,18 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { useNotifications } from "@/components/NotificationCenter";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChartCard } from "@/components/ChartCard";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { useNow } from "@/hooks/useNow";
 import { useStatusTrends } from "@/hooks/useStats";
 import type { HistoryRow, ServerSampleRow, StatusCategory, StatusLatest, StatusTrends } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
@@ -182,6 +185,26 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
   const [filter, setFilter] = useState<Category>("all");
   const trendsQuery = useStatusTrends(hours, refetchInterval);
   const trends = trendsQuery.data;
+  const now = useNow(1000);
+  const { notify, dismiss } = useNotifications();
+
+  useEffect(() => {
+    if (error) {
+      notify({ key: "status-latest", title: "API ERROR", message: error, variant: "error" });
+    } else {
+      dismiss("status-latest");
+    }
+  }, [dismiss, error, notify]);
+
+  const trendsError = trendsQuery.error instanceof Error ? trendsQuery.error.message : trendsQuery.error ? String(trendsQuery.error) : null;
+
+  useEffect(() => {
+    if (trendsError) {
+      notify({ key: "status-trends", title: "TRENDS ERROR", message: trendsError, variant: "error" });
+    } else {
+      dismiss("status-trends");
+    }
+  }, [dismiss, notify, trendsError]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<Category, { total: number; up: number }> = {
@@ -241,17 +264,19 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
     series("webLatency", "Web", palette.neutral, false, "ms"),
   ];
 
-  if (error) {
+  if (error && !status) {
     return (
-      <Alert variant="error">
-        <span>API ERROR</span>
-        <span className="normal-case">{error}</span>
-      </Alert>
+      <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-10 font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
+        STATUS DATA UNAVAILABLE
+      </div>
     );
   }
   if (isLoading && !status) {
     return (
       <div className="space-y-4">
+        <div className="flex justify-center">
+          <LoadingSpinner label="LOADING SERVER STATUS" />
+        </div>
         <Skeleton className="h-12" />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -266,7 +291,7 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
     return (
       <Alert variant="default">
         <span>NO SERVER SAMPLES YET</span>
-        <span className="normal-case">Wait for the next 5-minute poll or trigger /api/refresh.</span>
+        <span className="normal-case">Wait for the next poll or trigger /api/refresh.</span>
       </Alert>
     );
   }
@@ -323,24 +348,26 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
         />
         <StatCard
           label="Last check"
-          value={formatRelative(capturedAt)}
+          value={formatRelative(capturedAt, now)}
           sublabel={formatClock(capturedAt)}
           markColor="var(--text)"
         />
       </StatGrid>
 
-      {trendsQuery.error ? (
-        <Alert variant="error">
-          <span>TRENDS ERROR</span>
-          <span className="normal-case">{trendsQuery.error instanceof Error ? trendsQuery.error.message : String(trendsQuery.error)}</span>
-        </Alert>
-      ) : null}
-
       {trendsQuery.isLoading && !trends ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <Skeleton className="h-[360px] xl:col-span-2" />
-          <Skeleton className="h-[360px]" />
-          <Skeleton className="h-[360px]" />
+        <div className="space-y-3">
+          <div className="flex justify-center">
+            <LoadingSpinner label="LOADING STATUS TRENDS" />
+          </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <Skeleton className="h-[360px] xl:col-span-2" />
+            <Skeleton className="h-[360px]" />
+            <Skeleton className="h-[360px]" />
+          </div>
+        </div>
+      ) : trendsQuery.error && !trends ? (
+        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
+          STATUS TRENDS UNAVAILABLE
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

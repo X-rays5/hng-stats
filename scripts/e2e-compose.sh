@@ -22,8 +22,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "== building and starting compose stack =="
-docker compose up -d --build
+if [ "${E2E_SKIP_BUILD:-false}" = "true" ]; then
+  echo "== starting compose stack with prebuilt images =="
+  docker compose up -d
+else
+  echo "== building and starting compose stack =="
+  docker compose up -d --build
+fi
 
 for i in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
@@ -59,6 +64,7 @@ echo "== status/history/trends API through nginx =="
 curl -fsS http://127.0.0.1:8080/api/status/latest | grep -q '"overallStatus"'
 curl -fsS 'http://127.0.0.1:8080/api/history?hours=24' | grep -q '"bucketMs"'
 curl -fsS 'http://127.0.0.1:8080/api/status/trends?hours=24' | grep -q '"points"'
+curl -fsS http://127.0.0.1:8080/api/config | grep -q '"pollCron"'
 curl -fsS http://127.0.0.1:8080/api/wars | grep -q '"wars"'
 curl -fsS 'http://127.0.0.1:8080/api/wars/history?warId=none' | grep -q '"rows"'
 WAR_HISTORY_MISSING=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/wars/history)

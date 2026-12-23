@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ChartCard } from "@/components/ChartCard";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
@@ -135,8 +136,8 @@ export function Dashboard({
           />
         </StatGrid>
       ) : (
-        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
-          WAITING FOR FIRST POLL
+        <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-10 shadow-[4px_4px_0_var(--shadow-hard)]">
+          <LoadingSpinner label="WAITING FOR FIRST POLL" />
         </div>
       )}
 

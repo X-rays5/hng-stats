@@ -1,6 +1,7 @@
 import { Moon, RefreshCw, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useNow } from "@/hooks/useNow";
 import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
 
@@ -27,6 +28,7 @@ export function Header({
   onRefresh,
   warName,
 }: HeaderProps) {
+  const now = useNow(1000);
   return (
     <header className="sticky top-0 z-40 border-b-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
@@ -72,7 +74,7 @@ export function Header({
 
         <div className="order-2 flex items-center gap-2 sm:order-3">
           <div className="hidden border-r-2 border-[var(--border)] pr-3 font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)] lg:block">
-            {lastUpdated ? `SYNC ${formatRelative(lastUpdated)}` : "NO DATA"}
+            {lastUpdated ? `SYNC ${formatRelative(lastUpdated, now)}` : "NO DATA"}
           </div>
           <Button size="icon" variant="outline" onClick={onRefresh} aria-label="Refresh data" title="Refresh data">
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />

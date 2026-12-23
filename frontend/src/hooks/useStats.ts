@@ -2,6 +2,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
   eventsUrl,
+  fetchConfig,
   fetchHistory,
   fetchLatest,
   fetchStatusLatest,
@@ -11,6 +12,16 @@ import {
 } from "@/lib/api";
 
 const DEFAULT_REFETCH_MS = 60_000;
+
+export function useConfig() {
+  return useQuery({
+    queryKey: ["runtime-config"],
+    queryFn: fetchConfig,
+    staleTime: 300_000,
+    refetchInterval: 300_000,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export function useLatest(refetchInterval = DEFAULT_REFETCH_MS) {
   return useQuery({

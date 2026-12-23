@@ -38,13 +38,11 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: 1.91
-      - name: Cache cargo bin and registry
+      - name: Cache Diesel CLI
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/bin
-            ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-${{ hashFiles('backend/Cargo.lock') }}-diesel-cli
+          path: ~/.cargo/bin
+          key: ${{ runner.os }}-diesel-cli-${{ env.DIESEL_CLI_VERSION }}
       - name: Install Diesel CLI
         run: |
           if ! command -v diesel >/dev/null 2>&1; then

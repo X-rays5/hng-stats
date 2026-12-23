@@ -10,7 +10,12 @@ interface StatCardProps {
 
 export function StatCard({ label, value, sublabel, markColor, className }: StatCardProps) {
   return (
-    <div className={cn("bg-[var(--surface)] p-4 sm:p-5", className)}>
+    <div
+      className={cn(
+        "bg-[var(--surface)] p-4 transition-colors duration-200 hover:bg-[var(--surface-muted)] sm:p-5",
+        className,
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
           {label}

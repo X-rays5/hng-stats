@@ -52,6 +52,11 @@ jobs:
         with:
           toolchain: 1.91
           components: clippy, rustfmt
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+          shared-key: backend-ci
       - name: Format check
         working-directory: backend
         run: cargo fmt --check
@@ -76,7 +81,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install
         working-directory: frontend
-        run: npm ci
+        run: npm ci --fund=false --audit=false
       - name: Typecheck
         working-directory: frontend
         run: npm run typecheck
@@ -96,6 +101,8 @@ jobs:
           context: ./backend
           platforms: linux/amd64
           push: false
+          load: true
+          tags: ghcr.io/x-rays5/hng-stats-backend:latest
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
       - name: Build frontend image (amd64)
@@ -104,6 +111,8 @@ jobs:
           context: ./frontend
           platforms: linux/amd64
           push: false
+          load: true
+          tags: ghcr.io/x-rays5/hng-stats-frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
       - name: Validate compose config
@@ -112,4 +121,6 @@ jobs:
           docker compose config >/dev/null
           rm .env
       - name: Compose end-to-end + failure-injection tests
+        env:
+          E2E_SKIP_BUILD: "true"
         run: bash scripts/e2e-compose.sh

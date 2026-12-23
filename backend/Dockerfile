@@ -1,39 +1,23 @@
 # syntax=docker/dockerfile:1.7
 
-FROM rust:1.91-alpine AS chef
+FROM rust:1.91-alpine AS builder
 # Link dynamically against Alpine's libpq/musl runtime libraries (static libpq.a on Alpine is incomplete).
 ENV RUSTFLAGS="-C target-feature=-crt-static"
+ENV PROTOC=/usr/bin/protoc
 RUN apk add --no-cache build-base musl-dev pkgconf libpq-dev protobuf-dev
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    cargo install cargo-chef --locked
 WORKDIR /app
 
-FROM chef AS planner
+# Compile dependencies in a reusable layer using the real manifest/build script and a dummy entrypoint.
+# Keeping manifest/version identical to the final build makes Cargo reuse dependency artifacts.
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY proto ./proto
-COPY migrations ./migrations
-COPY src ./src
-RUN cargo chef prepare --recipe-path recipe.json
+RUN mkdir -p src && printf 'fn main() {}\n' > src/main.rs && \
+    cargo build --release --locked --bin hng-stats
 
-FROM chef AS builder
-ENV PROTOC=/usr/bin/protoc
-COPY --from=planner /app/recipe.json recipe.json
-COPY proto ./proto
+# Only the application crate should rebuild when source/migrations change.
 COPY migrations ./migrations
-COPY build.rs Cargo.toml Cargo.lock ./
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/app/target \
-    cargo chef cook --release --locked --recipe-path recipe.json
-# Restore the real manifest/build script after cargo-chef's dummy manifest.
-COPY Cargo.toml Cargo.lock build.rs ./
-COPY proto ./proto
 COPY src ./src
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/app/target \
-    cargo build --release --locked && \
+RUN cargo build --release --locked --bin hng-stats && \
     cp target/release/hng-stats /usr/local/bin/hng-stats
 
 FROM alpine:latest AS runtime

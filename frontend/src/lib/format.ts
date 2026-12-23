@@ -32,6 +32,21 @@ export function formatDateTime(ts: number | null | undefined): string {
   });
 }
 
+export function formatPollCadence(cron: string): string {
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length < 5) return cron;
+  const fields = parts.length >= 6 ? parts : ["0", ...parts];
+  const minute = fields[1];
+  const hour = fields[2];
+  const stepMinute = /^\*\/(\d+)$/.exec(minute);
+  if (stepMinute) return `${stepMinute[1]} MIN`;
+  if (minute === "*") return "1 MIN";
+  const stepHour = /^\*\/(\d+)$/.exec(hour);
+  if (stepHour) return `${stepHour[1]} H`;
+  if (hour === "*") return "1 H";
+  return "24 H";
+}
+
 export function formatRelative(ts: number | null | undefined, now = Date.now()): string {
   if (!ts) return "never";
   const diff = Math.max(0, now - ts);

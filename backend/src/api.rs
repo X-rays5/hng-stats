@@ -104,8 +104,15 @@ async fn health() -> Json<Value> {
             "/api/wars/history",
             "/api/events",
             "/api/refresh",
-            "/api/metrics"
+            "/api/metrics",
+            "/api/config"
         ]
+    }))
+}
+
+async fn runtime_config(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "pollCron": state.config.poll_cron
     }))
 }
 
@@ -526,6 +533,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/wars/history", get(war_history))
         .route("/api/refresh", post(refresh))
         .route("/api/metrics", get(metrics))
+        .route("/api/config", get(runtime_config))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());

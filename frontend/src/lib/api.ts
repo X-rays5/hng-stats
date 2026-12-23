@@ -154,6 +154,10 @@ export interface MonitorSnapshot {
   currency: MonitorCurrencySummary | null;
 }
 
+export interface RuntimeConfig {
+  pollCron: string;
+}
+
 export interface WarMapBattlefield {
   battlefieldId: string;
   factionTemplateId: number;
@@ -335,6 +339,10 @@ async function getJson<T>(path: string): Promise<T> {
     throw new Error(msg);
   }
   return body as T;
+}
+
+export function fetchConfig(): Promise<RuntimeConfig> {
+  return getJson<RuntimeConfig>("/api/config");
 }
 
 export function fetchLatest(): Promise<Snapshot | null> {

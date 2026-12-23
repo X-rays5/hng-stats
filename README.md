@@ -40,12 +40,12 @@ Contract notes:
 - **War signups** = war catalogue `playerCount` (signed-up/roster participants, not necessarily online).
 - **Chat connections** = total chat service connections; stored in the API but no longer shown as a dashboard stat.
 
-No player names or account data are stored — only aggregate counts and server/game stats.
+No individual/identifying player data is stored — only aggregate counts and server/game stats.
 
 ## Features
 
 - **Overview** tab: live KPIs, active players, faction online (war channels), faction war signups, battlefields.
-- **War** tab: live interactive war map (faction-controlled Voronoi territory, capitals, active battles; rendered from the client WarDatabase layout + live `subscribewarmapview` status), faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
+- **War** tab: live interactive war map with scroll-wheel zoom, drag pan, zoom controls, hover tooltips for capitals/active battles, pulsing/rotating battle markers, faction-controlled Voronoi territory, and capitals rendered from the client WarDatabase layout + live `subscribewarmapview` status; faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
 - **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, monitor wars.
 - **Currency** tab: gold, credits, and warfunds average/median current balances and balance history charts.
 - **Servers** tab: single filterable status table (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, ISP, HTTP status history, gateway versions/clock offsets.
@@ -67,6 +67,7 @@ No player names or account data are stored — only aggregate counts and server/
 | `/api/events` | GET | SSE stream (`stats-updated` events; heartbeat) |
 | `/api/refresh` | POST | Manual poll; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`); shared Valkey rate limit |
 | `/api/metrics` | GET | Optional Prometheus text metrics when `PROMETHEUS_ENABLED=true` |
+| `/api/config` | GET | Public runtime config (`pollCron`) used for the dynamic dashboard poll cadence |
 
 `?token=` query auth was removed intentionally. Manual refresh while another poll is running returns `409`; exceeding the shared rate limit returns `429` (`REFRESH_RATE_LIMIT_PER_MINUTE`, default 10); if the Valkey rate limiter is unavailable refresh fails closed with `503`.
 
@@ -186,6 +187,7 @@ See `.env.example` for all variables. Important ones:
 - `.github/workflows/diesel-test.yml` — Postgres service migration run → revert → re-run.
 - `.github/workflows/build-and-release.yml` — on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with tags `v1.1.1`, `v1.1`, `v1`, `latest`, and creates a GitHub Release. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD` when commits exist since the last nightly.
 - GHCR packages are intended to be public. Container images are built on Alpine bases.
+- CI caches Rust build artifacts (`Swatinem/rust-cache`), npm downloads, Diesel CLI, and BuildKit/GHA Docker layers across CI and release builds; Dockerfiles keep cargo-chef/npm dependency layers cacheable.
 
 ## Project layout
 

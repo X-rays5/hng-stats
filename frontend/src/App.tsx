@@ -1,10 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert } from "@/components/ui/alert";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header, type View } from "@/components/Header";
-import { useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { useNotifications } from "@/components/NotificationCenter";
+import { useConfig, useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
 import { PALETTES, type Theme } from "@/lib/colors";
+import { formatPollCadence } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
 const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
@@ -131,15 +134,34 @@ export default function App() {
   const latestQuery = useLatest(pollInterval);
   const historyQuery = useHistory(hours, pollInterval);
   const statusQuery = useStatusLatest(pollInterval);
+  const configQuery = useConfig();
+  const { notify, dismiss } = useNotifications();
 
   const isFetching = latestQuery.isFetching || historyQuery.isFetching || statusQuery.isFetching;
-  const lastUpdated = latestQuery.data?.capturedAt ?? statusQuery.data?.capturedAt ?? null;
+  const lastUpdated = latestQuery.dataUpdatedAt || statusQuery.dataUpdatedAt || null;
   const warName = latestQuery.data?.wars?.[0]?.name ?? null;
+  const pollCadence = configQuery.data?.pollCron ? formatPollCadence(configQuery.data.pollCron) : null;
 
   const historyError = errText(historyQuery.error);
 
+  useEffect(() => {
+    if (historyError) {
+      notify({ key: "history-error", title: "HISTORY ERROR", message: historyError, variant: "error" });
+    } else {
+      dismiss("history-error");
+    }
+  }, [dismiss, historyError, notify]);
+
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden" aria-hidden="true">
+        <div
+          className={cn(
+            "hng-progress-bar h-full w-1/3 bg-[var(--accent)] transition-opacity duration-200",
+            isFetching ? "opacity-100" : "opacity-0",
+          )}
+        />
+      </div>
       <Header
         view={view}
         onViewChange={changeView}
@@ -154,21 +176,14 @@ export default function App() {
       />
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
         <ErrorBoundary>
-          {historyError && view !== "servers" ? (
-            <div className="mb-4">
-              <Alert variant="error">
-                <span>HISTORY ERROR</span>
-                <span className="normal-case">{historyError}</span>
-              </Alert>
-            </div>
-          ) : null}
           <Suspense
             fallback={
-              <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
-                LOADING VIEW
+              <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-14 shadow-[4px_4px_0_var(--shadow-hard)]">
+                <LoadingSpinner label="LOADING VIEW" size="md" />
               </div>
             }
           >
+            <div key={view} className="hng-view-enter">
             {view === "overview" ? (
               <Dashboard
                 latest={latestQuery.data}
@@ -224,13 +239,14 @@ export default function App() {
                 refetchInterval={pollInterval}
               />
             )}
+            </div>
           </Suspense>
         </ErrorBoundary>
       </main>
       <footer className="border-t-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)] sm:px-6">
-          <span>POLL 5 MIN // GAME + CHAT TELEMETRY</span>
-          <span className="text-[var(--text-muted)]">NO PLAYER DATA STORED</span>
+          <span>POLL {pollCadence ?? "CADENCE"} // GAME + CHAT TELEMETRY</span>
+          <span className="text-[var(--text-muted)]">NO INDIVIDUAL/IDENTIFYING PLAYER DATA STORED</span>
         </div>
       </footer>
     </div>

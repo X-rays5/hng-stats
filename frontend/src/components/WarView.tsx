@@ -1,6 +1,7 @@
 import { Fragment, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ChartCard } from "@/components/ChartCard";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
@@ -41,7 +42,7 @@ interface ResourceRow {
   groupLabel: string;
   groupOrder: number;
   order: number;
-  totals: Record<string, { count: number; hq: number }>;
+  totals: Record<string, { deployed: number; stockpile: number }>;
 }
 
 export function WarView({
@@ -150,9 +151,12 @@ export function WarView({
           map.set(id, row);
         }
         const key = String(resource.factionTemplateId);
-        const current = row.totals[key] ?? { count: 0, hq: 0 };
-        current.count += resource.count;
-        if (resource.hq) current.hq += resource.count;
+        const current = row.totals[key] ?? { deployed: 0, stockpile: 0 };
+        if (resource.hq) {
+          current.stockpile += resource.count;
+        } else {
+          current.deployed += resource.count;
+        }
         row.totals[key] = current;
       }
     }
@@ -213,8 +217,8 @@ export function WarView({
           />
         </StatGrid>
       ) : (
-        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
-          WAITING FOR FIRST POLL
+        <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-10 shadow-[4px_4px_0_var(--shadow-hard)]">
+          <LoadingSpinner label="WAITING FOR FIRST POLL" />
         </div>
       )}
 
@@ -453,9 +457,11 @@ export function WarView({
                           const totals = row.totals[String(f.templateId)];
                           return (
                             <td key={f.key} className="px-4 py-2.5 font-mono text-[11px] tabular-nums">
-                              {formatNumber(totals?.count ?? 0)}
-                              {totals && totals.hq > 0 ? (
-                                <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatNumber(totals.hq)} STOCKPILE)</span>
+                              {formatNumber(totals?.deployed ?? 0)}
+                              {totals && totals.stockpile > 0 ? (
+                                <span className="ml-1 text-[10px] text-[var(--text-muted)]">
+                                  ({formatNumber(totals.stockpile)} STOCKPILE)
+                                </span>
                               ) : null}
                             </td>
                           );

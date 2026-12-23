@@ -1,7 +1,8 @@
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --fund=false --audit=false
 COPY tsconfig.json vite.config.ts index.html components.json ./
 COPY public ./public
 COPY src ./src
