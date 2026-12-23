@@ -24,6 +24,108 @@ use crate::settings::{SettingsDiscovery, address_to_string};
 pub const HTTP_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CHAT_TCP_PROBE_TIMEOUT: Duration = Duration::from_secs(6);
 
+// HNG Sync measures hosting-center connectivity with ICMP echo (IcmpSendEcho2).
+// Use an unprivileged ICMP datagram socket directly instead of spawning ping.
+const ICMP_PING_TIMEOUT: Duration = Duration::from_millis(2000);
+
+fn icmp_checksum(data: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    for chunk in data.chunks(2) {
+        let word = if chunk.len() == 2 {
+            u16::from_be_bytes([chunk[0], chunk[1]])
+        } else {
+            u16::from_be_bytes([chunk[0], 0])
+        };
+        sum += word as u32;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+fn icmp_echo_request(identifier: u16, sequence: u16, payload_len: usize) -> Vec<u8> {
+    let mut packet = Vec::with_capacity(8 + payload_len);
+    packet.extend_from_slice(&[8, 0, 0, 0]);
+    packet.extend_from_slice(&identifier.to_be_bytes());
+    packet.extend_from_slice(&sequence.to_be_bytes());
+    for i in 0..payload_len {
+        packet.push((i % 251) as u8);
+    }
+    let checksum = icmp_checksum(&packet);
+    packet[2..4].copy_from_slice(&checksum.to_be_bytes());
+    packet
+}
+
+fn is_icmp_echo_reply(packet: &[u8], expected_sequence: u16) -> bool {
+    // DGRAM ICMP replies start at the ICMP header; tolerate an IPv4 header too.
+    let icmp = match packet.first() {
+        Some(first) if first >> 4 == 4 => {
+            let ihl = usize::from(first & 0x0f) * 4;
+            match packet.get(ihl..) {
+                Some(rest) => rest,
+                None => return false,
+            }
+        }
+        Some(_) => packet,
+        None => return false,
+    };
+    icmp.len() >= 8 && icmp[0] == 0 && u16::from_be_bytes([icmp[6], icmp[7]]) == expected_sequence
+}
+
+async fn resolve_ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return Some(ip);
+    }
+    tokio::net::lookup_host((host, 0))
+        .await
+        .ok()?
+        .find_map(|addr| match addr.ip() {
+            std::net::IpAddr::V4(ip) => Some(ip),
+            std::net::IpAddr::V6(_) => None,
+        })
+}
+
+async fn ping_host_latency(host: &str) -> Option<i64> {
+    let host = host.trim();
+    if host.is_empty() {
+        return None;
+    }
+    let ip = resolve_ipv4(host).await?;
+    let raw = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::DGRAM,
+        Some(socket2::Protocol::ICMPV4),
+    )
+    .ok()?;
+    raw.set_nonblocking(true).ok()?;
+    let std_socket: std::net::UdpSocket = raw.into();
+    let socket = tokio::net::UdpSocket::from_std(std_socket).ok()?;
+
+    let sequence = 1u16;
+    let identifier = std::process::id() as u16;
+    let request = icmp_echo_request(identifier, sequence, 32);
+    let destination = std::net::SocketAddr::from((ip, 0));
+    let started = Instant::now();
+    socket.send_to(&request, destination).await.ok()?;
+
+    let mut buffer = [0u8; 512];
+    loop {
+        let elapsed = started.elapsed();
+        if elapsed >= ICMP_PING_TIMEOUT {
+            return None;
+        }
+        let remaining = ICMP_PING_TIMEOUT - elapsed;
+        let received = tokio::time::timeout(remaining, socket.recv_from(&mut buffer))
+            .await
+            .ok()?
+            .ok()?;
+        if is_icmp_echo_reply(&buffer[..received.0], sequence) {
+            return Some(started.elapsed().as_millis() as i64);
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct GameProbe {
     addr: ServerAddress,
@@ -363,7 +465,13 @@ async fn collect_action_servers(
         })
         .unwrap_or_default();
 
-    for hc in &hosting_centers {
+    let ping_latencies = join_all(hosting_centers.iter().map(|hc| {
+        let addr = split_host_port(&hc.ping_service_connect, 25000);
+        async move { ping_host_latency(&addr.host).await }
+    }))
+    .await;
+
+    for (index, hc) in hosting_centers.iter().enumerate() {
         let addr = split_host_port(&hc.ping_service_connect, 25000);
         let mon = monitor_by_name.get(&hc.name);
         let status = if mon.is_some() { "up" } else { "degraded" };
@@ -383,7 +491,7 @@ async fn collect_action_servers(
             address: hc.ping_service_connect.clone(),
             label: Some(hc.name.clone()),
             status: status.to_string(),
-            latency_ms: None,
+            latency_ms: ping_latencies[index],
             details: mon.map(|m| ServerDetails {
                 free: Some(m.free),
                 busy: Some(m.busy),
@@ -1032,6 +1140,27 @@ mod tests {
         let deduped = dedupe_waiting_times(&[base, other_center, other_faction]);
         assert_eq!(deduped.len(), 2);
         assert_eq!(deduped.iter().map(|w| w.count).sum::<i64>(), 16);
+    }
+
+    #[test]
+    fn builds_and_parses_icmp_echo_packets() {
+        let request = icmp_echo_request(0x1234, 7, 32);
+        assert_eq!(request.len(), 40);
+        assert_eq!(request[0], 8);
+        assert_eq!(icmp_checksum(&request), 0);
+        let mut reply = request.clone();
+        reply[0] = 0;
+        reply[2] = 0;
+        reply[3] = 0;
+        let checksum = icmp_checksum(&reply);
+        reply[2..4].copy_from_slice(&checksum.to_be_bytes());
+        assert!(is_icmp_echo_reply(&reply, 7));
+        assert!(!is_icmp_echo_reply(&reply, 8));
+        let mut with_ip_header = vec![0x45, 0, 0, 20];
+        with_ip_header.resize(20, 0);
+        with_ip_header.extend_from_slice(&reply);
+        assert!(is_icmp_echo_reply(&with_ip_header, 7));
+        assert!(!is_icmp_echo_reply(&request, 7));
     }
 
     #[tokio::test]
