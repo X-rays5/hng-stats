@@ -187,7 +187,7 @@ See `.env.example` for all variables. Important ones:
 
 - `.github/workflows/ci.yml` - Rust fmt/clippy/tests, frontend typecheck/build, Docker build validation, compose config validation, and compose e2e/failure-injection tests.
 - `.github/workflows/diesel-test.yml` — Postgres service migration run → revert → re-run.
-- `.github/workflows/build-and-release.yml` — on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with tags `v1.1.1`, `v1.1`, `v1`, `latest`, and creates a GitHub Release. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD` when commits exist since the last nightly.
+- `.github/workflows/build-and-release.yml` - on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with tags `v1.1.1`, `v1.1`, `v1`, `latest`, and creates a GitHub Release. Both component images are pushed by digest first; semver/`latest` tags and the GitHub Release are applied only after both builds succeed. Prerelease tags do not move `latest`. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD` when commits exist since the last nightly. Third-party Actions are pinned to commit SHAs and jobs use least-privilege permissions.
 - GHCR packages are intended to be public. Container images are built on Alpine bases.
 - CI caches Rust build artifacts (`Swatinem/rust-cache`), npm downloads, Diesel CLI, and BuildKit/GHA Docker layers across CI and release builds; Dockerfiles keep cargo-chef/npm dependency layers cacheable.
 

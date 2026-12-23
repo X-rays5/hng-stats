@@ -18,8 +18,7 @@ on:
           - release
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 concurrency:
   group: hng-stats-release-${{ github.ref }}
@@ -37,18 +36,18 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
-            echo "is_release=true" >> $GITHUB_OUTPUT
-            echo "is_nightly=false" >> $GITHUB_OUTPUT
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "is_nightly=false" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ github.event.inputs.release_type }}" == "release" ]]; then
             if [[ "${{ github.ref }}" != refs/tags/v* ]]; then
               echo "Manual release dispatch requires a v* tag ref" >&2
               exit 1
             fi
-            echo "is_release=true" >> $GITHUB_OUTPUT
-            echo "is_nightly=false" >> $GITHUB_OUTPUT
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "is_nightly=false" >> "$GITHUB_OUTPUT"
           else
-            echo "is_release=false" >> $GITHUB_OUTPUT
-            echo "is_nightly=true" >> $GITHUB_OUTPUT
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "is_nightly=true" >> "$GITHUB_OUTPUT"
           fi
 
   check-nightly-changes:
@@ -59,46 +58,52 @@ jobs:
       has_changes: ${{ steps.check_changes.outputs.has_changes }}
       nightly_version: ${{ steps.get_version.outputs.nightly_version || steps.set_empty_version.outputs.nightly_version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Check for changes since last nightly
         id: check_changes
+        shell: bash
         run: |
-          LATEST_NIGHTLY=$(git tag -l "nightly-*" | sort -V | tail -n 1)
+          LATEST_NIGHTLY=$(git tag -l '*-nightly-*' | sort -V | tail -n 1)
           if [ -z "$LATEST_NIGHTLY" ]; then
             echo "No previous nightly found, proceeding with build"
-            echo "has_changes=true" >> $GITHUB_OUTPUT
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
           else
             COMMITS_SINCE=$(git rev-list "${LATEST_NIGHTLY}"..HEAD --count)
             if [ "$COMMITS_SINCE" -gt 0 ]; then
-              echo "Found $COMMITS_SINCE commits since last nightly"
-              echo "has_changes=true" >> $GITHUB_OUTPUT
+              echo "Found $COMMITS_SINCE commits since last nightly ($LATEST_NIGHTLY)"
+              echo "has_changes=true" >> "$GITHUB_OUTPUT"
             else
-              echo "No changes since last nightly"
-              echo "has_changes=false" >> $GITHUB_OUTPUT
+              echo "No changes since last nightly ($LATEST_NIGHTLY)"
+              echo "has_changes=false" >> "$GITHUB_OUTPUT"
             fi
           fi
       - name: Extract version from backend/Cargo.toml
         if: steps.check_changes.outputs.has_changes == 'true'
         id: get_version
+        shell: bash
         run: |
           VERSION=$(grep -m1 '^version = ' backend/Cargo.toml | cut -d'"' -f2)
-          DATE=$(date +%Y%m%d)
+          DATE=$(date -u +%Y%m%d)
           NIGHTLY_VERSION="${VERSION}-nightly-${DATE}"
-          echo "nightly_version=$NIGHTLY_VERSION" >> $GITHUB_OUTPUT
+          echo "nightly_version=$NIGHTLY_VERSION" >> "$GITHUB_OUTPUT"
       - name: Set empty nightly_version when no changes
         if: steps.check_changes.outputs.has_changes != 'true'
         id: set_empty_version
-        run: echo "nightly_version=" >> $GITHUB_OUTPUT
+        shell: bash
+        run: echo "nightly_version=" >> "$GITHUB_OUTPUT"
 
-  build-and-push:
+  build-images:
     runs-on: ubuntu-latest
     needs: [determine-build-type, check-nightly-changes]
     if: |
       always() &&
       (needs.determine-build-type.outputs.is_release == 'true' ||
        (needs.determine-build-type.outputs.is_nightly == 'true' && needs.check-nightly-changes.outputs.has_changes == 'true'))
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: true
       matrix:
@@ -110,61 +115,111 @@ jobs:
             context: ./frontend
             dockerfile: ./frontend/Dockerfile
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Extract metadata (release)
-        if: needs.determine-build-type.outputs.is_release == 'true'
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/x-rays5/hng-stats-${{ matrix.component }}
-          tags: |
-            type=semver,pattern=v{{version}}
-            type=semver,pattern=v{{major}}.{{minor}}
-            type=semver,pattern=v{{major}}
-            type=raw,value=latest
-      - name: Build and push (release)
-        if: needs.determine-build-type.outputs.is_release == 'true'
-        uses: docker/build-push-action@v7
+      - name: Build and push ${{ matrix.component }} image by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=ghcr.io/x-rays5/hng-stats-${{ matrix.component }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,scope=${{ matrix.component }},mode=max
-      - name: Build and push (nightly)
-        if: needs.determine-build-type.outputs.is_nightly == 'true'
-        uses: docker/build-push-action@v7
+      - name: Export digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest="${{ steps.build.outputs.digest }}"
+          test -n "$digest"
+          mkdir -p /tmp/digests
+          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}.txt"
+          cat "/tmp/digests/digest-${{ matrix.component }}.txt"
+      - name: Upload digest artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/x-rays5/hng-stats-${{ matrix.component }}:${{ needs.check-nightly-changes.outputs.nightly_version }}
-            ghcr.io/x-rays5/hng-stats-${{ matrix.component }}:nightly
-          cache-from: type=gha,scope=${{ matrix.component }}
-          cache-to: type=gha,scope=${{ matrix.component }},mode=max
+          name: digest-${{ matrix.component }}
+          path: /tmp/digests/digest-${{ matrix.component }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-images:
+    runs-on: ubuntu-latest
+    needs: [determine-build-type, check-nightly-changes, build-images]
+    if: |
+      always() &&
+      needs.build-images.result == 'success' &&
+      (needs.determine-build-type.outputs.is_release == 'true' ||
+       (needs.determine-build-type.outputs.is_nightly == 'true' && needs.check-nightly-changes.outputs.has_changes == 'true'))
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download digest artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Apply tags only after both images built successfully
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.determine-build-type.outputs.is_release }}" = "true" ]; then
+            REF="${GITHUB_REF#refs/tags/}"
+            VERSION="${REF#v}"
+            CORE="${VERSION%%-*}"
+            IFS=. read -r MAJOR MINOR PATCH <<< "$CORE"
+            TAGS=("v${VERSION}" "v${MAJOR}.${MINOR}" "v${MAJOR}")
+            if [[ "$VERSION" != *-* ]]; then
+              TAGS+=("latest")
+            fi
+          else
+            NIGHTLY_VERSION="${{ needs.check-nightly-changes.outputs.nightly_version }}"
+            TAGS=("${NIGHTLY_VERSION}" "nightly")
+          fi
+          for component in backend frontend; do
+            digest_file="/tmp/digests/digest-${component}.txt"
+            test -f "$digest_file"
+            digest=$(tr -d '\r\n' < "$digest_file")
+            [[ "$digest" == sha256:* ]]
+            image="ghcr.io/x-rays5/hng-stats-${component}"
+            args=()
+            for tag in "${TAGS[@]}"; do
+              args+=("-t" "${image}:${tag}")
+            done
+            echo "Tagging ${image}@${digest} as ${TAGS[*]}"
+            docker buildx imagetools create "${args[@]}" "${image}@${digest}"
+            docker buildx imagetools inspect "${image}@${digest}" >/dev/null
+          done
 
   publish-release:
     runs-on: ubuntu-latest
-    needs: [determine-build-type, build-and-push]
+    needs: [determine-build-type, publish-images]
     if: needs.determine-build-type.outputs.is_release == 'true'
+    permissions:
+      contents: write
     steps:
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           body: |
             ## Docker Images
 
@@ -173,22 +228,26 @@ jobs:
             docker pull ghcr.io/x-rays5/hng-stats-backend:${{ github.ref_name }}
             docker pull ghcr.io/x-rays5/hng-stats-frontend:${{ github.ref_name }}
             ```
-            Or use `latest`.
+            Or use `latest` for stable releases.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   publish-nightly-tag:
     runs-on: ubuntu-latest
-    needs: [determine-build-type, check-nightly-changes, build-and-push]
-    if: needs.determine-build-type.outputs.is_nightly == 'true'
+    needs: [determine-build-type, check-nightly-changes, publish-images]
+    if: needs.determine-build-type.outputs.is_nightly == 'true' && needs.check-nightly-changes.outputs.has_changes == 'true'
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Create nightly tag
+        shell: bash
         env:
           NIGHTLY_VERSION: ${{ needs.check-nightly-changes.outputs.nightly_version }}
         run: |
+          set -euo pipefail
           if git rev-parse -q --verify "refs/tags/${NIGHTLY_VERSION}" >/dev/null; then
             echo "Tag ${NIGHTLY_VERSION} already exists"
             exit 0
