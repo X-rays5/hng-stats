@@ -13,15 +13,16 @@ The workflow `.github/workflows/build-and-release.yml` builds `linux/amd64` and
 - `ghcr.io/x-rays5/hng-stats-backend`
 - `ghcr.io/x-rays5/hng-stats-frontend`
 
-Release tags are `v1.1.1`, `v1.1`, `v1`, and `latest`; nightly builds publish
-`nightly` and `{version}-nightly-YYYYMMDD`.
+A push of a release tag like `vX.Y.Z` publishes `vX.Y.Z`, `vX.Y`, `vX`, and
+`latest` (stable releases only); nightly builds publish `nightly` and
+`{version}-nightly-YYYYMMDD`.
 
 Before deploying, confirm the workflow run is green and both architectures are
-present:
+present (substitute your chosen release tag for `vX.Y.Z`):
 
 ```bash
-docker buildx imagetools inspect ghcr.io/x-rays5/hng-stats-backend:v1.1.1
-docker buildx imagetools inspect ghcr.io/x-rays5/hng-stats-frontend:v1.1.1
+docker buildx imagetools inspect ghcr.io/x-rays5/hng-stats-backend:vX.Y.Z
+docker buildx imagetools inspect ghcr.io/x-rays5/hng-stats-frontend:vX.Y.Z
 # Nightly equivalent:
 docker buildx imagetools inspect ghcr.io/x-rays5/hng-stats-backend:nightly
 docker buildx imagetools inspect ghcr.io/x-rays5/hng-stats-frontend:nightly
@@ -32,8 +33,8 @@ GHCR packages are publicly pullable without credentials (or configure registry
 credentials on the host):
 
 ```bash
-docker pull ghcr.io/x-rays5/hng-stats-backend:v1.1.1
-docker pull ghcr.io/x-rays5/hng-stats-frontend:v1.1.1
+docker pull ghcr.io/x-rays5/hng-stats-backend:vX.Y.Z
+docker pull ghcr.io/x-rays5/hng-stats-frontend:vX.Y.Z
 ```
 
 CI on `main` / `feat/rust-backend` runs Rust fmt/clippy/tests, frontend
