@@ -106,6 +106,8 @@ jobs:
       packages: write
     strategy:
       fail-fast: true
+      # Build one component/platform at a time to avoid parallel QEMU/Rust load.
+      max-parallel: 1
       matrix:
         include:
           - component: backend
@@ -124,30 +126,56 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push ${{ matrix.component }} image by digest
-        id: build
+      - name: Build and push ${{ matrix.component }} image by digest (amd64)
+        id: build_amd64
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           outputs: type=image,name=ghcr.io/x-rays5/hng-stats-${{ matrix.component }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.component }}
-          cache-to: type=gha,scope=${{ matrix.component }},mode=max
-      - name: Export digest
+          cache-from: type=gha,scope=${{ matrix.component }}-amd64
+          cache-to: type=gha,scope=${{ matrix.component }}-amd64,mode=max
+      - name: Export amd64 digest
         shell: bash
         run: |
           set -euo pipefail
-          digest="${{ steps.build.outputs.digest }}"
+          digest="${{ steps.build_amd64.outputs.digest }}"
           test -n "$digest"
           mkdir -p /tmp/digests
-          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}.txt"
-          cat "/tmp/digests/digest-${{ matrix.component }}.txt"
-      - name: Upload digest artifact
+          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}-amd64.txt"
+          cat "/tmp/digests/digest-${{ matrix.component }}-amd64.txt"
+      - name: Upload amd64 digest artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: digest-${{ matrix.component }}
-          path: /tmp/digests/digest-${{ matrix.component }}.txt
+          name: digest-${{ matrix.component }}-amd64
+          path: /tmp/digests/digest-${{ matrix.component }}-amd64.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Build and push ${{ matrix.component }} image by digest (arm64)
+        id: build_arm64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/arm64
+          outputs: type=image,name=ghcr.io/x-rays5/hng-stats-${{ matrix.component }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.component }}-arm64
+          cache-to: type=gha,scope=${{ matrix.component }}-arm64,mode=max
+      - name: Export arm64 digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest="${{ steps.build_arm64.outputs.digest }}"
+          test -n "$digest"
+          mkdir -p /tmp/digests
+          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}-arm64.txt"
+          cat "/tmp/digests/digest-${{ matrix.component }}-arm64.txt"
+      - name: Upload arm64 digest artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: digest-${{ matrix.component }}-arm64
+          path: /tmp/digests/digest-${{ matrix.component }}-arm64.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -194,18 +222,22 @@ jobs:
             TAGS=("${NIGHTLY_VERSION}" "nightly")
           fi
           for component in backend frontend; do
-            digest_file="/tmp/digests/digest-${component}.txt"
-            test -f "$digest_file"
-            digest=$(tr -d '\r\n' < "$digest_file")
-            [[ "$digest" == sha256:* ]]
+            amd64_file="/tmp/digests/digest-${component}-amd64.txt"
+            arm64_file="/tmp/digests/digest-${component}-arm64.txt"
+            test -f "$amd64_file"
+            test -f "$arm64_file"
+            amd64_digest=$(tr -d '\r\n' < "$amd64_file")
+            arm64_digest=$(tr -d '\r\n' < "$arm64_file")
+            [[ "$amd64_digest" == sha256:* ]]
+            [[ "$arm64_digest" == sha256:* ]]
             image="ghcr.io/x-rays5/hng-stats-${component}"
             args=()
             for tag in "${TAGS[@]}"; do
               args+=("-t" "${image}:${tag}")
             done
-            echo "Tagging ${image}@${digest} as ${TAGS[*]}"
-            docker buildx imagetools create "${args[@]}" "${image}@${digest}"
-            docker buildx imagetools inspect "${image}@${digest}" >/dev/null
+            echo "Publishing ${TAGS[*]} for ${image} (amd64=${amd64_digest}, arm64=${arm64_digest})"
+            docker buildx imagetools create "${args[@]}" "${image}@${amd64_digest}" "${image}@${arm64_digest}"
+            docker buildx imagetools inspect "${image}:${TAGS[0]}" >/dev/null
           done
 
   publish-release:
