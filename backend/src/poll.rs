@@ -78,6 +78,7 @@ async fn run_poll_inner(state: &AppState) -> anyhow::Result<Snapshot> {
         discovery,
         cache: state.cache.clone(),
         http_client: state.http_client.clone(),
+        cloudflare_api_token: state.config.cloudflare_api_token.clone(),
         captured_at,
         session: Some(state.hng_session.clone()),
     };

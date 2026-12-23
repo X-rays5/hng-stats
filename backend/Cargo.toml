@@ -8,6 +8,7 @@ anyhow = "1"
 axum = "0.8"
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
+cloudflare = { version = "0.14", default-features = false, features = ["rustls-tls"] }
 diesel = { version = "2.4", features = ["postgres", "chrono", "serde_json"] }
 diesel-async = { version = "0.10", features = ["postgres", "deadpool", "migrations"] }
 diesel_migrations = { version = "2.4", features = ["postgres"] }

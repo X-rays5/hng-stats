@@ -529,6 +529,7 @@ pub struct CollectOptions {
     pub discovery: SettingsDiscovery,
     pub cache: Arc<Cache>,
     pub http_client: Arc<reqwest::Client>,
+    pub cloudflare_api_token: Option<String>,
     pub captured_at: i64,
     pub session: Option<Arc<tokio::sync::Mutex<Option<HngSession>>>>,
 }
@@ -669,7 +670,13 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         let chat_samples =
             join_all(opts.discovery.irc_servers.iter().map(probe_tcp_reachable)).await;
         servers.extend(chat_samples);
-        enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
+        enrich_server_samples(
+            &mut servers,
+            opts.cache.clone(),
+            opts.http_client.clone(),
+            opts.cloudflare_api_token.as_deref(),
+        )
+        .await;
         snapshot.servers = servers;
         return snapshot;
     }
@@ -714,7 +721,13 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         let chat_samples =
             join_all(opts.discovery.irc_servers.iter().map(probe_tcp_reachable)).await;
         servers.extend(chat_samples);
-        enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
+        enrich_server_samples(
+            &mut servers,
+            opts.cache.clone(),
+            opts.http_client.clone(),
+            opts.cloudflare_api_token.as_deref(),
+        )
+        .await;
         snapshot.servers = servers;
         return snapshot;
     };
@@ -760,8 +773,13 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                 let chat_samples =
                     join_all(opts.discovery.irc_servers.iter().map(probe_tcp_reachable)).await;
                 servers.extend(chat_samples);
-                enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone())
-                    .await;
+                enrich_server_samples(
+                    &mut servers,
+                    opts.cache.clone(),
+                    opts.http_client.clone(),
+                    opts.cloudflare_api_token.as_deref(),
+                )
+                .await;
                 snapshot.servers = servers;
                 return snapshot;
             }
@@ -935,7 +953,13 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
     } else {
         session.client.close();
     }
-    enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
+    enrich_server_samples(
+        &mut servers,
+        opts.cache.clone(),
+        opts.http_client.clone(),
+        opts.cloudflare_api_token.as_deref(),
+    )
+    .await;
     snapshot.servers = servers;
     snapshot
 }
@@ -1205,6 +1229,7 @@ mod tests {
             discovery,
             cache: Arc::new(Cache::disabled()),
             http_client: Arc::new(client),
+            cloudflare_api_token: config.cloudflare_api_token.clone(),
             captured_at: chrono::Utc::now().timestamp_millis(),
             session: None,
         })

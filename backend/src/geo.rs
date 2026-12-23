@@ -1,4 +1,11 @@
 use anyhow::{Result, anyhow};
+use cloudflare::framework::Environment;
+use cloudflare::framework::auth::Credentials;
+use cloudflare::framework::client::ClientConfig;
+use cloudflare::framework::client::async_api::Client as CloudflareClient;
+use cloudflare::framework::endpoint::Method;
+use cloudflare::framework::endpoint::spec::EndpointSpec;
+use cloudflare::framework::response::{ApiResult, ApiSuccess};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -113,10 +120,48 @@ struct IpApiResult {
     query: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct CloudflareRadarResult {
+    ip: Option<CloudflareRadarIp>,
+}
+
+impl ApiResult for CloudflareRadarResult {}
+
+#[derive(Debug, Deserialize)]
+struct CloudflareRadarIp {
+    #[serde(rename = "asnOrgName")]
+    asn_org_name: Option<String>,
+    location: Option<String>,
+    #[serde(rename = "locationName")]
+    location_name: Option<String>,
+}
+
+struct CloudflareRadarIpEndpoint<'a> {
+    ip: &'a str,
+}
+
+impl EndpointSpec for CloudflareRadarIpEndpoint<'_> {
+    type JsonResponse = CloudflareRadarResult;
+    type ResponseType = ApiSuccess<Self::JsonResponse>;
+
+    fn method(&self) -> Method {
+        Method::GET
+    }
+
+    fn path(&self) -> String {
+        "radar/entities/ip".to_string()
+    }
+
+    fn query(&self) -> Option<String> {
+        Some(format!("ip={}", urlencoding_encode(self.ip)))
+    }
+}
+
 pub async fn enrich_server_samples(
     samples: &mut [ServerStatusSample],
     cache: Arc<Cache>,
     client: Arc<reqwest::Client>,
+    cloudflare_api_token: Option<&str>,
 ) {
     let hosts: Vec<String> = samples
         .iter()
@@ -147,7 +192,7 @@ pub async fn enrich_server_samples(
     if unique_ips.is_empty() {
         return;
     }
-    let geo = lookup_geo_batch(&unique_ips, cache, &client).await;
+    let geo = lookup_geo_batch(&unique_ips, cache, &client, cloudflare_api_token).await;
     for sample in samples.iter_mut() {
         if let Some(ip) = &sample.ip {
             if let Some(info) = geo.get(ip) {
@@ -159,10 +204,86 @@ pub async fn enrich_server_samples(
     }
 }
 
+async fn lookup_geo_cloudflare(
+    ip: String,
+    cache: Arc<Cache>,
+    client: &CloudflareClient,
+) -> (String, Option<GeoInfo>) {
+    let info = client
+        .request(&CloudflareRadarIpEndpoint { ip: &ip })
+        .await
+        .ok()
+        .and_then(|success| {
+            success.result.ip.map(|ip_info| GeoInfo {
+                country: ip_info.location_name,
+                country_code: ip_info.location,
+                city: None,
+                isp: ip_info.asn_org_name,
+            })
+        });
+    if let Some(info) = &info {
+        cache
+            .put_json(&format!("hng:geo:v1:{ip}"), info, GEO_TTL_SECONDS)
+            .await;
+    }
+    (ip, info)
+}
+
+async fn lookup_geo_ipwhois(
+    ip: String,
+    cache: Arc<Cache>,
+    client: reqwest::Client,
+) -> (String, Option<GeoInfo>) {
+    let info = tokio::time::timeout(Duration::from_secs(4), async {
+        let res = client
+            .get(format!("https://ipwho.is/{}", urlencoding_encode(&ip)))
+            .header("user-agent", "hng-stats/0.1")
+            .send()
+            .await
+            .ok()?;
+        if !res.status().is_success() {
+            return None;
+        }
+        let data: serde_json::Value = res.json().await.ok()?;
+        if data.get("success").and_then(|v| v.as_bool()) != Some(true) {
+            return None;
+        }
+        Some(GeoInfo {
+            country: data
+                .get("country")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            country_code: data
+                .get("country_code")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            city: data
+                .get("city")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            isp: data
+                .get("connection")
+                .and_then(|c| c.get("isp"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        })
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some(info) = &info {
+        cache
+            .put_json(&format!("hng:geo:v1:{ip}"), info, GEO_TTL_SECONDS)
+            .await;
+    }
+    (ip, info)
+}
+
 async fn lookup_geo_batch(
     ips: &[String],
     cache: Arc<Cache>,
     client: &reqwest::Client,
+    cloudflare_api_token: Option<&str>,
 ) -> HashMap<String, GeoInfo> {
     let mut result = HashMap::new();
     let mut uncached = Vec::new();
@@ -177,12 +298,74 @@ async fn lookup_geo_batch(
         return result;
     }
     let to_fetch: Vec<String> = uncached.into_iter().take(100).collect();
+    let mut missed = Vec::new();
+    if let Some(token) = cloudflare_api_token.filter(|token| !token.trim().is_empty()) {
+        let cloudflare_client = CloudflareClient::new(
+            Credentials::UserAuthToken {
+                token: token.to_string(),
+            },
+            ClientConfig {
+                http_timeout: Duration::from_secs(4),
+                ..Default::default()
+            },
+            Environment::Production,
+        );
+        match cloudflare_client {
+            Ok(client) => {
+                let lookups = join_all(
+                    to_fetch
+                        .into_iter()
+                        .map(|ip| lookup_geo_cloudflare(ip, cache.clone(), &client)),
+                )
+                .await;
+                for (ip, info) in lookups {
+                    match info {
+                        Some(info) => {
+                            result.insert(ip, info);
+                        }
+                        None => missed.push(ip),
+                    }
+                }
+            }
+            Err(err) => {
+                warn!(error = %err, "failed to initialize Cloudflare API client");
+                missed = to_fetch;
+            }
+        }
+    } else {
+        missed = to_fetch;
+    }
+    if missed.is_empty() {
+        return result;
+    }
+    let lookups = join_all(
+        missed
+            .into_iter()
+            .map(|ip| lookup_geo_ipwhois(ip, cache.clone(), client.clone())),
+    )
+    .await;
+    let mut missed = Vec::new();
+    for (ip, info) in lookups {
+        match info {
+            Some(info) => {
+                result.insert(ip, info);
+            }
+            None => missed.push(ip),
+        }
+    }
+    if missed.is_empty() {
+        return result;
+    }
+
     let fetched = tokio::time::timeout(GEO_TIMEOUT, async {
+        // ip-api.com's free batch endpoint is HTTP-only (HTTPS requires a paid plan).
+        // This is only a last-resort fallback for public server IPs that Cloudflare Radar
+        // and ipwho.is could not resolve; results are cached in Valkey.
         let res = client
             .post("http://ip-api.com/batch?fields=status,country,countryCode,city,isp,query")
             .header("content-type", "application/json")
             .header("user-agent", "hng-stats/0.1")
-            .json(&to_fetch)
+            .json(&missed)
             .send()
             .await
             .map_err(|e| anyhow!("geo request failed: {e}"))?;
@@ -197,7 +380,7 @@ async fn lookup_geo_batch(
     })
     .await;
 
-    let batch_items = match fetched {
+    match fetched {
         Ok(Ok(items)) => {
             for item in items {
                 if item.status.as_deref() == Some("success") {
@@ -215,74 +398,9 @@ async fn lookup_geo_batch(
                     }
                 }
             }
-            true
         }
-        Ok(Err(err)) => {
-            warn!(error = %err, "ip-api batch lookup failed; trying fallback if small batch");
-            false
-        }
-        Err(_) => {
-            warn!("ip-api batch lookup timed out; trying fallback if small batch");
-            false
-        }
-    };
-
-    if !batch_items && to_fetch.len() <= 8 {
-        let fallback: Vec<(String, Option<GeoInfo>)> = join_all(to_fetch.into_iter().map(|ip| {
-            let client = client.clone();
-            let cache = cache.clone();
-            async move {
-                let info = tokio::time::timeout(Duration::from_secs(4), async {
-                    let res = client
-                        .get(format!("https://ipwho.is/{}", urlencoding_encode(&ip)))
-                        .header("user-agent", "hng-stats/0.1")
-                        .send()
-                        .await
-                        .ok()?;
-                    if !res.status().is_success() {
-                        return None;
-                    }
-                    let data: serde_json::Value = res.json().await.ok()?;
-                    if data.get("success").and_then(|v| v.as_bool()) != Some(true) {
-                        return None;
-                    }
-                    Some(GeoInfo {
-                        country: data
-                            .get("country")
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string),
-                        country_code: data
-                            .get("country_code")
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string),
-                        city: data
-                            .get("city")
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string),
-                        isp: data
-                            .get("connection")
-                            .and_then(|c| c.get("isp"))
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string),
-                    })
-                })
-                .await
-                .ok()
-                .flatten();
-                if let Some(info) = &info {
-                    cache
-                        .put_json(&format!("hng:geo:v1:{ip}"), info, GEO_TTL_SECONDS)
-                        .await;
-                }
-                (ip, info)
-            }
-        }))
-        .await;
-        for (ip, info) in fallback {
-            if let Some(info) = info {
-                result.insert(ip, info);
-            }
-        }
+        Ok(Err(err)) => warn!(error = %err, "ip-api fallback lookup failed"),
+        Err(_) => warn!("ip-api fallback lookup timed out"),
     }
     result
 }

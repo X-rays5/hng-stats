@@ -11,6 +11,7 @@ pub struct Config {
     pub hng_user: String,
     pub hng_pass: String,
     pub refresh_token: String,
+    pub cloudflare_api_token: Option<String>,
     pub settings_url: String,
     pub game_servers: Option<String>,
     pub irc_server: Option<String>,
@@ -78,6 +79,7 @@ impl Config {
             hng_user: non_empty("HNG_USER").unwrap_or_default(),
             hng_pass,
             refresh_token: non_empty("REFRESH_TOKEN").unwrap_or_default(),
+            cloudflare_api_token: non_empty("CLOUDFLARE_API_TOKEN"),
             settings_url,
             game_servers: non_empty("GAME_SERVERS"),
             irc_server: non_empty("IRC_SERVER"),
@@ -154,6 +156,10 @@ impl std::fmt::Debug for Config {
             .field("hng_user", &self.hng_user)
             .field("hng_pass", &"<redacted>")
             .field("refresh_token", &"<redacted>")
+            .field(
+                "cloudflare_api_token",
+                &self.cloudflare_api_token.as_ref().map(|_| "<redacted>"),
+            )
             .field("settings_url", &self.settings_url)
             .field("game_servers", &self.game_servers)
             .field("irc_server", &self.irc_server)

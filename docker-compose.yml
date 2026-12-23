@@ -53,6 +53,7 @@ services:
       HNG_USER: ${HNG_USER:?set HNG_USER}
       HNG_PASS: ${HNG_PASS:?set HNG_PASS}
       REFRESH_TOKEN: ${REFRESH_TOKEN:?set REFRESH_TOKEN}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       SETTINGS_URL: ${SETTINGS_URL:-http://game.hng-group.com/settings.js}
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
       RUST_LOG: ${RUST_LOG:-info}

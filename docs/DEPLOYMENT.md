@@ -46,8 +46,9 @@ Prerequisites:
 - Docker Engine with Compose v2 and multi-arch support
 - DNS control for the public hostname
 - A TLS reverse proxy or load balancer (optional but recommended)
-- Outbound HTTPS access to the H&G settings/game services, `ip-api.com`, and
-  `ipwho.is`
+- Outbound HTTPS access to the H&G settings/game services and `ipwho.is`, plus
+  `api.cloudflare.com` when Cloudflare Radar is configured, with outbound HTTP
+  access to `ip-api.com` as a final fallback
 - A burner H&G account (`HNG_USER` / `HNG_PASS`)
 
 Steps:
@@ -62,6 +63,8 @@ Steps:
 
    Required values: `POSTGRES_PASSWORD`, `HNG_APP_PASSWORD`, `HNG_USER`,
    `HNG_PASS`, `REFRESH_TOKEN`. Set `ALLOWED_ORIGIN` to the public HTTPS origin.
+   Optional: set `CLOUDFLARE_API_TOKEN` (custom token with `Radar Read`) to use
+   Cloudflare Radar as the primary geo/ISP lookup source.
 
 3. Start the stack with the published images (no local rebuild):
 

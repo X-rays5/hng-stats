@@ -35,7 +35,7 @@ Every 5 minutes (configurable with `POLL_CRON`):
 - **Chat service:** total chat connections, channel count, and per-faction online counts from the active war's faction channels. `playersInWar` is derived from those faction war-channel counts because `QueryServerInfo.playersInWar` is no longer populated.
 - **Action servers:** hosting centers via `SubscribeHostingCenterInfoView` + `MonitorLoadRequest` (free/busy/reserved slots, missions, players, queue/waiting aggregates deduplicated across hosting centers, sessions, auto-generated missions, currency averages/medians, army resources).
 - **File mirrors and web services:** HTTP status, latency, and history.
-- **Geo/ISP enrichment:** DNS-over-HTTPS + `ip-api.com/batch` (fallback `ipwho.is`) cached in Valkey.
+- **Geo/ISP enrichment:** DNS-over-HTTPS + Cloudflare Radar API when `CLOUDFLARE_API_TOKEN` is set (primary), then `ipwho.is` over HTTPS, with `ip-api.com/batch` over HTTP as a last-resort fallback; results cached in Valkey.
 - **Waiting queue fix:** `MonitorLoadResponse.waitingTimes` repeats queue entries per hosting center; the backend deduplicates queue dimensions and sums the max count per group instead of double-counting across centers.
 - **Persistent game session:** the backend keeps the authenticated game TCP session open between polls, answers server keepalives, unsubscribes view subscriptions after each poll, and only re-authenticates if the session is lost or the war catalogue request fails.
 - **War map:** static battlefield positions, capitals, and supplyline connections are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war when needed, subscribes to `subscribewarmapview`, and includes live `battlefieldstatus` control, `supplylinestatus` ownership, and active battle markers in the latest snapshot (`warMap`).
@@ -86,6 +86,7 @@ See `.env.example` for all variables. Important ones:
 - `DATABASE_URL` / `MIGRATE_DATABASE_URL` - runtime app role / migration owner role.
 - `VALKEY_URL` - Valkey connection string.
 - `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN` - burner game account + refresh bearer token.
+- `CLOUDFLARE_API_TOKEN` - optional Cloudflare API token with `Radar Read` permission; preferred geo/ISP lookup source.
 - `POLL_CRON`, `FETCH_ON_STARTUP`, `POLLER_ENABLED` - polling schedule/behavior.
 - `SAMPLE_RETENTION_DAYS` - retention for compact 5-minute telemetry tables (`0` = unlimited, default).
 - `RAW_SNAPSHOT_RETENTION_DAYS` - retention for raw full JSON snapshots (`0` = unlimited, default `30`; latest snapshot is always kept).
