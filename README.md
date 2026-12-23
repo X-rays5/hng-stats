@@ -1,6 +1,6 @@
 # HNG // STATS
 
-Live telemetry dashboard for the Heroes & Generals community revival server. See who is online, how the war is going, where battles are starting, what matchmaking and the action servers are doing, how the player economy looks, and which infrastructure endpoints are healthy - all in one place.
+Live telemetry dashboard for the Heroes & Generals community revival server Sunrise. See how many players are online, how the war is going, what matchmaking and the action servers are doing, how the player economy looks, and which infrastructure endpoints are healthy.
 
 ![HNG // STATS dashboard overview](docs/screenshots/overview.png)
 
