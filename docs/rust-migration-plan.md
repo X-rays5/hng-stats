@@ -147,6 +147,7 @@ Protocol hazards to encode deliberately:
 - `/api/refresh` while a poll is in flight returns `409 {"error":"Refresh already in progress"}` (or joins the in-flight result deterministically; choose one and test).
 - **Idempotency:** unique/conflict handling on `captured_at`; `monitor_samples` uses `ON CONFLICT (captured_at) DO UPDATE`/retry-safe upsert, not blind replace.
 - **Commit ordering:** perform the DB transaction first; only after commit update Valkey latest/status cache, bump poll generation, and publish SSE event. Do not hide DB insert failures behind a cache update.
+- **Failure backoff & jitter:** add startup jitter and exponential backoff for repeated gateway/global failures so dead services aren't hammered every 5 minutes indefinitely; still store error snapshots and return to normal 5-minute cadence after recovery. Cap concurrent H&G TCP connections and avoid retry storms. Expose backoff/jitter constants via config with safe defaults.
 - **Migrations lock:** acquire an advisory lock around startup migrations (or run a dedicated migration job), especially for multiple replicas. Document one-time data migrations (waiting reset, playersInWar backfill) with no-op/reversible down policy. Use `-- no-transaction` metadata where `CREATE INDEX CONCURRENTLY`/partition DDL requires it.
 - **Configurable poller:** `POLLER_ENABLED` so read-only replicas can disable polling if desired; default compose runs one backend but locks make multi-replica safe.
 
@@ -209,6 +210,7 @@ Schema/type notes:
 - Send heartbeat comment every 15–30s
 - Publish on **both** successful and failed polls so dashboards surface error snapshots; after DB commit
 - `broadcast` `Lagged` means slow client: emit resync event / continue, do not close stream
+- **Failure backoff & jitter:** startup jitter + exponential backoff on repeated H&G/gateway failures; cap concurrent H&G sockets; preserve error snapshots and normal cadence after recovery
 - **Cancellation:** SSE streams select on `CancellationToken`/watch channel; graceful shutdown stops scheduler, cancels SSE within ~10–15s, kills child backup process if running, then exits
 - Per-route middleware: exclude `/api/events` from global timeout/compression; set `Cache-Control: no-cache` and `X-Accel-Buffering: no`; never return `204` (EventSource stops reconnecting)
 - Frontend:
@@ -247,10 +249,12 @@ Behavior:
 - Validate dump with `pg_restore --list`; on failure remove the temp file and log the error
 - Retention only matches `hng-stats-*.dump` and never deletes the newest valid dump; check free space before running
 - Child process killed/waited on shutdown; `backup-once` CLI exits non-zero on failure
-- Runtime image installs PostgreSQL 19 `pg_dump`/`pg_restore` via PGDG repo or matching client package
+- Runtime image installs PostgreSQL 19 `pg_dump`/`pg_restore` matching client package (verify `pg_dump --version` in CI; use `postgres:19-alpine` client/sidecar fallback if Alpine package lags)
 - Volume ownership must permit non-root backend UID write access (entrypoint or image directory ownership or compose UID)
 - Valkey not backed up (rebuildable cache)
 - CI restore smoke test: restore dump into scratch DB and verify schema/row counts
+- **Security / offsite options:** local volume backups share the host with Postgres and are an accepted risk unless optional encryption (`age`/GPG) + S3-compatible offsite upload (`BACKUP_S3_*`) is enabled; document offsite configuration and key handling. Run periodic restore drills/manual verification, not just CI checks.
+- **Disk protection:** check free space before backup and expose backup failure/volume usage via alerts/logs so disk-full doesn't silently stop backups.
 
 ## API surface
 
@@ -274,6 +278,7 @@ Error/caching parity:
 - `tower-http` compression/tracing/CORS/timeouts on regular routes only (per-route layers), not SSE
 - Graceful shutdown on SIGTERM; bounded drain
 - Optional Prometheus metrics: poll duration/failures, SSE clients, cache hit rate
+- **Alerting:** optional webhook/alert sink (Discord/ntfy/etc.) for failed polls, repeated poll failures, stale data, backup failures, and low backup volume disk space; healthchecks alone do not notify anyone
 - Golden contract tests using real Worker JSON fixtures: empty DB, populated snapshot with monitor/servers, history with/without monitor_samples, trends, invalid range, refresh 403/409/502, details camelCase
 
 ## Frontend plan
@@ -401,7 +406,12 @@ volumes:
 Hardening:
 
 - Postgres and Valkey not exposed publicly; internal network only
-- Secrets from `.env`/Docker secrets, never hardcoded; `.dockerignore` excludes `.env`, `.dev.vars`, `target`, backups, `node_modules`
+- **Least-privilege Postgres roles:** use separate `hng_migrate` (owner/DDL, migrations) and `hng_app` (runtime DML/read) roles where practical; run migrations via owner role at startup or one-shot migration job, app runtime uses DML role
+- Secrets from `.env`/Docker secrets/SOPS/secret manager, never hardcoded; `.dockerignore` excludes `.env`, `.dev.vars`, `target`, backups, `node_modules`
+- Consider Postgres TLS if DB is ever outside the compose network; Valkey auth if ever published; document secrets rotation procedure
+- **Log rotation:** configure Docker `json-file` logging `max-size`/`max-file` for all services so logs can't fill host disk; ship/alert on poll/backup failures and stale data
+- **Production TLS / reverse proxy:** compose frontend only serves HTTP `8080`; production requires TLS termination at Caddy/Traefik/external nginx/Cloudflare Tunnel with SSE-safe buffering/timeouts, security headers/HSTS, and upstream DNS re-resolution; document in `DEPLOYMENT.md`
+- **Cron timezone:** enforce/document UTC for `POLL_CRON` and `BACKUP_CRON` (`TZ=UTC` in containers) so backup/poll schedules don't shift with server timezone
 - Backend/frontend non-root; `/backups` writable by backend UID
 - Runtime image: `ca-certificates`, `libpq5`, matching Postgres 19 `pg_dump`/`pg_restore`; exec-form `CMD ["/usr/local/bin/hng-stats"]`
 - **Alpine base images** (all images Alpine where practical):
@@ -437,7 +447,14 @@ BACKUP_CRON=0 0 3 * * *
 BACKUP_DIR=/backups
 BACKUP_RETENTION_DAYS=7
 PROMETHEUS_ENABLED=false
+ALERT_WEBHOOK_URL=
+BACKUP_ENCRYPTION_KEY=
+BACKUP_S3_ENDPOINT=
+BACKUP_S3_BUCKET=
+BACKUP_S3_ACCESS_KEY=
+BACKUP_S3_SECRET_KEY=
 VITE_API_BASE=
+TZ=UTC
 ```
 
 ## GitHub Actions
@@ -454,9 +471,12 @@ On PRs and pushes including `feat/rust-backend` and `main`:
 - Backup smoke: run `backup-once`, restore dump into scratch DB, verify schema/row counts + retention cleanup with synthetic old files
 - Additional tests: range validation, cache/generation behavior, SSE/pubsub fallback, advisory lock single-flight, waiting dedupe, protobuf fixture differential tests, and migration from a fresh schema baseline
 - Frontend: `npm ci`, typecheck, build (no Cloudflare plugins)
-- Docker build validation for both images, no push
-- Required `cargo audit` (or explicit allowlist)
-- Optional SBOM/provenance validation
+- Docker build validation for both images, no push (validates Alpine/musl + `pg_dump --version` 19)
+- **Compose end-to-end smoke test:** start stack, run migrations/poll, verify frontend loads, tab routes work, `/api/events` SSE event received, manual refresh works
+- **Failure-injection tests:** Valkey down (API still serves), Postgres down (readiness fails cleanly), H&G unreachable (error snapshot + UI banner)
+- Frontend browser smoke test (Playwright or equivalent) for tabs/SSE/refresh if practical
+- Required `cargo audit` (or explicit allowlist) + `cargo deny`/Dependabot/Renovate policy
+- Add `rust-toolchain.toml`; pin production image digests; optional SBOM/provenance validation
 
 ### `diesel-test.yml`
 
@@ -534,14 +554,17 @@ Process:
    - Two-image digest-then-tag release flow, nightly + concurrency guard
 
 9. **Phase 9 — Data migration + cutover**
+   - Export D1 backup **before** touching Cloudflare, even if starting Postgres fresh; keep export archived
    - Decide D1 history import vs fresh start; implement importer/parity check if importing
-   - Deploy compose stack, verify parity, smoke restore
-   - Switch domain/proxy; retire Cloudflare Worker config/scripts
+   - Deploy compose stack behind production TLS/reverse proxy, verify parity, smoke restore
+   - Keep Worker available until Rust stack handles live polling + history for at least 24h; then switch domain/proxy and retire Cloudflare config/scripts
+   - Rollback plan: switch reverse proxy/DNS back to Cloudflare; document API additive/backward-compatible rolling updates so frontend/backend images can update independently
 
-10. **Phase 10 — Hardening**
-    - Soak/load test, restore test, backup free-space test
-    - Optional metrics dashboards, image scans, provenance
-    - Update docs/runbook
+10. **Phase 10 — Hardening & operations**
+    - Soak/load test, restore drill, backup free-space test
+    - Configure alerting webhook + Docker log rotation; verify disk usage
+    - Optional metrics dashboards, image scans, SBOM/provenance, Dependabot/Renovate, rust-toolchain.toml
+    - Update docs/runbook/DEPLOYMENT.md with TLS, backup/restore, role setup, secret rotation, cutover/rollback
 
 ## Open decisions
 
@@ -551,5 +574,7 @@ Process:
 - Pin exact Valkey major/version at implementation time; verify `postgres:19-alpine` tag and data-dir layout
 - Build `linux/amd64` only or also `linux/arm64`
 - Keep Cloudflare deployment running until parity is verified
-- Local backup volume only vs optional offsite S3-compatible upload
+- Local backup volume only vs optional encrypted offsite S3-compatible upload
+- TLS terminator choice: Caddy vs Traefik vs external nginx vs Cloudflare Tunnel
+- Separate Postgres migrate/app roles now or single role initially
 - Refresh endpoint: confirm removal of `?token=` query auth (keeps bearer only)
