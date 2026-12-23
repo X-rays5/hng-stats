@@ -10,7 +10,6 @@ services:
       TZ: UTC
     volumes:
       - postgres_data:/var/lib/postgresql
-      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hng_migrate -d hng_stats"]
       interval: 10s

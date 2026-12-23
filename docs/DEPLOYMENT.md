@@ -72,10 +72,10 @@ Steps:
    docker compose ps
    ```
 
-   The `postgres` init script creates `hng_migrate` (schema owner) and `hng_app`
-   (runtime DML). The backend applies embedded Diesel migrations using
-   `MIGRATE_DATABASE_URL`; runtime queries and backups use `DATABASE_URL`
-   (`hng_app`).
+   `hng_migrate` is the Postgres superuser/schema owner from `POSTGRES_USER`.
+   The backend applies embedded Diesel migrations using `MIGRATE_DATABASE_URL`,
+   then ensures the `hng_app` runtime role/password from `DATABASE_URL` exists
+   with DML privileges. Runtime queries and backups use `DATABASE_URL` (`hng_app`).
 
 4. Verify through the single public nginx entrypoint (`8080:80`):
 
@@ -196,8 +196,9 @@ migrations as needed. Take a fresh backup before any destructive restore.
 
 ## 5. Database roles and secret rotation
 
-Role bootstrap on a fresh volume is handled by `postgres/init/01_app_role.sh`.
-For an existing volume or post-restore database, ensure:
+The backend automatically creates/updates `hng_app` from `DATABASE_URL` and
+grants it DML privileges on every startup, so no external SQL init script is
+required. If restoring a database or diagnosing permissions manually, ensure:
 
 ```sql
 GRANT CONNECT ON DATABASE hng_stats TO hng_app;

@@ -137,12 +137,10 @@ The frontend container is the single public webserver. Backend, Postgres, and Va
 
 ### Database roles
 
-The Postgres init script creates two roles:
+The backend provisions the runtime role automatically on startup, so a Compose + `.env` deployment needs no external init script:
 
 - `hng_migrate` (schema owner, runs embedded migrations from `MIGRATE_DATABASE_URL`)
-- `hng_app` (runtime DML/read only via `DATABASE_URL`; also used by backups)
-
-If the Postgres volume already exists from an older setup, create/update roles manually or start with a fresh volume.
+- `hng_app` (runtime DML/read only via `DATABASE_URL`; created/updated by the backend with DML grants; also used by backups)
 
 See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full deployment, soak, backup/restore, secret rotation, cutover, and rollback runbook.
 
@@ -211,7 +209,7 @@ See `.env.example` for all variables. Important ones:
 ```text
 backend/                  Rust axum backend + Diesel migrations + proto + fixtures
 frontend/                 React/Vite SPA + nginx config
-postgres/init/            Postgres role bootstrap script
+postgres/                 Reserved for database-related files
 docs/rust-migration-plan.md
 docs/DEPLOYMENT.md        Deploy, soak, backup/restore, cutover/rollback runbook
 scripts/e2e-compose.sh    Compose e2e + failure-injection test

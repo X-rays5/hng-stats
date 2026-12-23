@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Double, Integer, Jsonb, Nullable, SmallInt, Text};
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
@@ -294,6 +294,100 @@ pub async fn run_migrations(migrate_database_url: String) -> Result<()> {
     })
     .await
     .map_err(|e| anyhow!("migration task join failed: {e}"))??;
+    Ok(())
+}
+
+fn quote_ident(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
+
+fn quote_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+#[derive(QueryableByName)]
+struct ExistsRow {
+    #[diesel(sql_type = diesel::sql_types::Bool)]
+    exists: bool,
+}
+
+/// Ensure the runtime role from `DATABASE_URL` exists and has DML privileges,
+/// using the migration owner connection from `MIGRATE_DATABASE_URL`.
+/// This makes a compose + `.env` deployment self-contained without an init script.
+pub async fn ensure_app_role(migrate_database_url: &str, app_database_url: &str) -> Result<()> {
+    let migrate_url = migrate_database_url.to_string();
+    let app_url = app_database_url.to_string();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        use diesel::pg::PgConnection;
+
+        let app = reqwest::Url::parse(&app_url)
+            .map_err(|_| anyhow!("DATABASE_URL is not a valid URL"))?;
+        let migrate = reqwest::Url::parse(&migrate_url)
+            .map_err(|_| anyhow!("MIGRATE_DATABASE_URL is not a valid URL"))?;
+        let app_user = app.username().to_string();
+        let app_password = app
+            .password()
+            .ok_or_else(|| anyhow!("DATABASE_URL must include a password"))?
+            .to_string();
+        let app_db = app.path().trim_start_matches('/').to_string();
+        let migrate_user = migrate.username().to_string();
+        if app_user.is_empty() || app_password.is_empty() || app_db.is_empty() {
+            bail!("DATABASE_URL must include user, password, and database");
+        }
+        if migrate_user.is_empty() {
+            bail!("MIGRATE_DATABASE_URL must include a user");
+        }
+
+        let mut conn = PgConnection::establish(&migrate_url)
+            .map_err(|e| anyhow!("failed to connect for app role provisioning: {e}"))?;
+        let exists = diesel::RunQueryDsl::get_result::<ExistsRow>(
+            diesel::sql_query("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1) AS exists")
+                .bind::<Text, _>(&app_user),
+            &mut conn,
+        )
+        .map_err(|e| anyhow!("app role lookup failed: {e}"))?;
+
+        let app_ident = quote_ident(&app_user);
+        let app_literal = quote_literal(&app_password);
+        let db_ident = quote_ident(&app_db);
+        let migrate_ident = quote_ident(&migrate_user);
+
+        let mut statements = Vec::new();
+        if exists.exists {
+            statements.push(format!(
+                "ALTER ROLE {app_ident} WITH LOGIN PASSWORD {app_literal}"
+            ));
+        } else {
+            statements.push(format!(
+                "CREATE ROLE {app_ident} LOGIN PASSWORD {app_literal}"
+            ));
+        }
+        statements.extend([
+            format!("GRANT CONNECT ON DATABASE {db_ident} TO {app_ident}"),
+            format!("GRANT USAGE ON SCHEMA public TO {app_ident}"),
+            format!(
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {app_ident}"
+            ),
+            format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {app_ident}"),
+            format!(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE {migrate_ident} IN SCHEMA public \
+                 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {app_ident}"
+            ),
+            format!(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE {migrate_ident} IN SCHEMA public \
+                 GRANT USAGE, SELECT ON SEQUENCES TO {app_ident}"
+            ),
+        ]);
+
+        for statement in statements {
+            diesel::RunQueryDsl::execute(diesel::sql_query(statement), &mut conn)
+                .map_err(|e| anyhow!("app role provisioning failed: {e}"))?;
+        }
+        info!("Application database role ensured");
+        Ok(())
+    })
+    .await
+    .map_err(|e| anyhow!("app role provisioning task join failed: {e}"))??;
     Ok(())
 }
 
@@ -1989,6 +2083,14 @@ mod tests {
         assert_eq!(sample["us_online"], 10);
         assert_eq!(sample["de_online"], 20);
         assert_eq!(sample["su_online"], 12);
+    }
+
+    #[test]
+    fn sql_quoting_escapes_identifiers_and_literals() {
+        assert_eq!(quote_ident("hng_app"), "\"hng_app\"");
+        assert_eq!(quote_ident("a\"b"), "\"a\"\"b\"");
+        assert_eq!(quote_literal("secret"), "'secret'");
+        assert_eq!(quote_literal("a'b"), "'a''b'");
     }
 
     #[test]

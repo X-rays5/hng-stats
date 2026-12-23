@@ -137,13 +137,15 @@ async fn build_state(config: Config) -> Result<AppState> {
 async fn run_server() -> Result<()> {
     let config = Config::from_env()?;
     let migrate_url = config.migrate_database_url.clone();
+    let app_url = config.database_url.clone();
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(3000);
     info!(settings_url = %config.settings_url, "Starting hng-stats backend");
 
-    db::run_migrations(migrate_url).await?;
+    db::run_migrations(migrate_url.clone()).await?;
+    db::ensure_app_role(&migrate_url, &app_url).await?;
     let state = build_state(config).await?;
     let mut scheduler = scheduler::start_scheduler(state.clone()).await?;
     scheduler::spawn_session_keepalive(state.clone());
