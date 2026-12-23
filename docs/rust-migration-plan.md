@@ -253,7 +253,7 @@ Behavior:
 - Volume ownership must permit non-root backend UID write access (entrypoint or image directory ownership or compose UID)
 - Valkey not backed up (rebuildable cache)
 - CI restore smoke test: restore dump into scratch DB and verify schema/row counts
-- **Security / offsite options:** local volume backups share the host with Postgres and are an accepted risk unless optional encryption (`age`/GPG) + S3-compatible offsite upload (`BACKUP_S3_*`) is enabled; document offsite configuration and key handling. Run periodic restore drills/manual verification, not just CI checks.
+- **Local disk only:** backups are written solely to `BACKUP_DIR` on the mounted disk/volume; an external host-level backup system can snapshot/copy that volume. No S3/offsite upload or encryption is built into the backend. Keep retention cleanup inside the backend and document the volume path for external backup tooling. Run periodic restore drills/manual verification, not just CI checks.
 - **Disk protection:** check free space before backup and expose backup failure/volume usage via alerts/logs so disk-full doesn't silently stop backups.
 
 ## API surface
@@ -448,11 +448,6 @@ BACKUP_DIR=/backups
 BACKUP_RETENTION_DAYS=7
 PROMETHEUS_ENABLED=false
 ALERT_WEBHOOK_URL=
-BACKUP_ENCRYPTION_KEY=
-BACKUP_S3_ENDPOINT=
-BACKUP_S3_BUCKET=
-BACKUP_S3_ACCESS_KEY=
-BACKUP_S3_SECRET_KEY=
 VITE_API_BASE=
 TZ=UTC
 ```
@@ -574,7 +569,7 @@ Process:
 - Pin exact Valkey major/version at implementation time; verify `postgres:19-alpine` tag and data-dir layout
 - Build `linux/amd64` only or also `linux/arm64`
 - Keep Cloudflare deployment running until parity is verified
-- Local backup volume only vs optional encrypted offsite S3-compatible upload
+- Backups are local disk/volume only; external host backup handles offsite retention (confirmed)
 - TLS terminator choice: Caddy vs Traefik vs external nginx vs Cloudflare Tunnel
 - Separate Postgres migrate/app roles now or single role initially
 - Refresh endpoint: confirm removal of `?token=` query auth (keeps bearer only)
