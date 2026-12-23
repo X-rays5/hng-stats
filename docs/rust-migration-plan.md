@@ -404,8 +404,15 @@ Hardening:
 - Secrets from `.env`/Docker secrets, never hardcoded; `.dockerignore` excludes `.env`, `.dev.vars`, `target`, backups, `node_modules`
 - Backend/frontend non-root; `/backups` writable by backend UID
 - Runtime image: `ca-certificates`, `libpq5`, matching Postgres 19 `pg_dump`/`pg_restore`; exec-form `CMD ["/usr/local/bin/hng-stats"]`
+- **Alpine base images** (all images Alpine where practical):
+  - Backend builder: `rust:1.91-alpine` (musl target) with build deps (`musl-dev`, `pkg-config`, `libpq-dev`, `protobuf-dev`/`protoc`, `gcc`/`clang`, `cargo-chef`)
+  - Backend runtime: `alpine:3.22+` minimal with only `ca-certificates`, `libpq`, and a PostgreSQL 19 `pg_dump`/`pg_restore` client (verify `pg_dump --version` in CI; if Alpine's package isn't 19 yet, use a dedicated `postgres:19-alpine` backup sidecar or explicitly vendor/copy the matching client)
+  - Use `rustls-tls` for reqwest so no OpenSSL runtime dependency is needed
+  - Frontend build: `node:alpine` (pin Node LTS compatible with Vite 8); runtime: `nginx:alpine` or unprivileged nginx Alpine image
+  - Postgres: `postgres:19-alpine`; Valkey: `valkey/valkey:8-alpine`
+  - Keep all compilers/build deps in builder stages only; run backend/frontend as non-root; use `hng-stats healthcheck` exec probe so runtime doesn't need curl/wget
 - Backend Dockerfile: cargo-chef + sccache/BuildKit/GHA cache, copy `proto/` before cook, `--locked`
-- Frontend multi-stage Node build with devDeps + nginx runtime; pin a Node LTS version compatible with Vite 8 and copy `dist/`
+- Frontend multi-stage Node build with devDeps + nginx runtime; copy `dist/`
 - Compose healthchecks for all four services; use health conditions for depends_on
 - Valkey no auth acceptable only because unpublished; document before any port exposure
 
