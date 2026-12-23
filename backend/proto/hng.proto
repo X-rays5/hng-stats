@@ -178,6 +178,16 @@ message battle {
   string activation_time_stamp = 12;
 }
 
+message war {
+  int64 id = 1;
+  string name = 2;
+  string begintime = 3;
+  string endtime = 4;
+  int64 winningfactionid = 7;
+  int32 points_needed_for_victory = 8;
+  float daycycletimescale = 13;
+}
+
 message war_catalogue {
   int64 id = 1;
   string name = 2;

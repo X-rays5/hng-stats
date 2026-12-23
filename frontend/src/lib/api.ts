@@ -293,6 +293,8 @@ export interface WarMapHistoryFrame {
 export interface WarMapHistoryResponse {
   warId: string;
   intervalMs: number;
+  firstHourIntervalMs?: number;
+  firstHourMs?: number;
   frames: WarMapHistoryFrame[];
 }
 

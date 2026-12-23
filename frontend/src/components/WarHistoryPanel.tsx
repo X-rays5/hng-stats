@@ -246,7 +246,11 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                               tag="H//06"
                               meta={
                                 warMapHistory
-                                  ? `${warMapHistory.frames.length} FRAMES // ${Math.max(1, Math.round(warMapHistory.intervalMs / 3_600_000))}H RES`
+                                  ? `${warMapHistory.frames.length} FRAMES // ${
+                                      warMapHistory.firstHourIntervalMs
+                                        ? `${Math.max(1, Math.round(warMapHistory.firstHourIntervalMs / 60_000))}M FIRST 1H // `
+                                        : ""
+                                    }${Math.max(1, Math.round(warMapHistory.intervalMs / 3_600_000))}H RES`
                                   : undefined
                               }
                             >
@@ -254,6 +258,8 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                 warId={war.warId}
                                 frames={warMapHistory?.frames ?? []}
                                 intervalMs={warMapHistory?.intervalMs ?? 60 * 60 * 1000}
+                                firstHourIntervalMs={warMapHistory?.firstHourIntervalMs}
+                                firstHourMs={warMapHistory?.firstHourMs}
                                 isLoading={warMapHistoryQuery.isLoading && !warMapHistory}
                                 error={warMapHistoryError}
                                 palette={palette}

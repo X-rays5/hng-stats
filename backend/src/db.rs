@@ -22,6 +22,51 @@ use crate::settings::{LastDiscovered, parse_server_list};
 
 pub const DIESEL_MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 pub const WAR_MAP_FRAME_INTERVAL_MS: i64 = 60 * 60 * 1000;
+pub const WAR_MAP_FIRST_HOUR_MS: i64 = 60 * 60 * 1000;
+pub const WAR_MAP_FIRST_HOUR_INTERVAL_MS: i64 = 5 * 60 * 1000;
+
+fn war_first_hour_from_metadata(war: &WarStats, captured_at: i64) -> Option<bool> {
+    let begin_ms = war.begin_time_ms?;
+    let scale = war
+        .day_cycle_time_scale
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(1.0);
+    let finished = !war.winning_faction_id.is_empty() && war.winning_faction_id != "0";
+    let reference_ms = if finished {
+        war.end_time_ms
+            .filter(|end| *end >= begin_ms)
+            .unwrap_or(captured_at)
+    } else {
+        captured_at
+    };
+    let elapsed_game_ms = (reference_ms - begin_ms).max(0) as f64 * scale;
+    Some(elapsed_game_ms < WAR_MAP_FIRST_HOUR_MS as f64)
+}
+
+fn war_map_frame_interval_ms(
+    war: Option<&WarStats>,
+    first_seen: Option<i64>,
+    captured_at: i64,
+) -> i64 {
+    if let Some(first_hour) = war.and_then(|war| war_first_hour_from_metadata(war, captured_at)) {
+        return if first_hour {
+            WAR_MAP_FIRST_HOUR_INTERVAL_MS
+        } else {
+            WAR_MAP_FRAME_INTERVAL_MS
+        };
+    }
+    let first_seen = first_seen.unwrap_or(captured_at);
+    if captured_at < first_seen.saturating_add(WAR_MAP_FIRST_HOUR_MS) {
+        WAR_MAP_FIRST_HOUR_INTERVAL_MS
+    } else {
+        WAR_MAP_FRAME_INTERVAL_MS
+    }
+}
+
+fn war_map_frame_bucket(captured_at: i64, interval_ms: i64) -> (i64, i64) {
+    let bucket_start = captured_at - captured_at.rem_euclid(interval_ms);
+    (bucket_start, bucket_start + interval_ms)
+}
 
 pub type DbPool = Pool<AsyncPgConnection>;
 pub type DbConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
@@ -321,15 +366,34 @@ struct WarMapFrameRow {
     war_map: Value,
 }
 
+#[derive(QueryableByName)]
+struct FirstSeenRow {
+    #[diesel(sql_type = Nullable<BigInt>)]
+    first_seen: Option<i64>,
+}
+
 async fn record_war_map_frame(
     conn: &mut AsyncPgConnection,
-    war_id: &str,
+    war: &WarStats,
     captured_at: i64,
     war_map: &WarMapSnapshot,
 ) -> Result<()> {
+    let war_id = war.id.as_str();
     let war_map_json = serde_json::to_string(war_map)?;
-    let bucket_start = captured_at - captured_at.rem_euclid(WAR_MAP_FRAME_INTERVAL_MS);
-    let bucket_end = bucket_start + WAR_MAP_FRAME_INTERVAL_MS;
+    let first_seen = diesel::sql_query(
+        "SELECT MIN(captured_at) AS first_seen FROM (
+             SELECT captured_at FROM war_map_frames WHERE war_id = $1
+             UNION ALL
+             SELECT captured_at FROM war_map_latest WHERE war_id = $1
+         ) frames",
+    )
+    .bind::<Text, _>(war_id)
+    .get_result::<FirstSeenRow>(conn)
+    .await
+    .map_err(|e| anyhow!("war map first seen query failed: {e}"))?
+    .first_seen;
+    let interval_ms = war_map_frame_interval_ms(Some(war), first_seen, captured_at);
+    let (bucket_start, bucket_end) = war_map_frame_bucket(captured_at, interval_ms);
     let exists = diesel::sql_query(
         "SELECT EXISTS(
             SELECT 1 FROM war_map_frames
@@ -1127,7 +1191,7 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
                 .map_err(|e| anyhow!("insert server samples failed: {e}"))?;
         }
         if let (Some(war), Some(war_map)) = (snapshot.wars.first(), snapshot.war_map.as_ref()) {
-            record_war_map_frame(&mut conn, &war.id, captured_at, war_map).await?;
+            record_war_map_frame(&mut conn, war, captured_at, war_map).await?;
         }
         Ok(())
     }
@@ -1504,6 +1568,8 @@ pub async fn get_war_map_history(pool: &DbPool, war_id: &str) -> Result<WarMapHi
     Ok(WarMapHistoryResponse {
         war_id: war_id.to_string(),
         interval_ms: WAR_MAP_FRAME_INTERVAL_MS,
+        first_hour_interval_ms: WAR_MAP_FIRST_HOUR_INTERVAL_MS,
+        first_hour_ms: WAR_MAP_FIRST_HOUR_MS,
         frames,
     })
 }
@@ -2190,6 +2256,56 @@ mod tests {
         assert_eq!(sample["us_online"], 10);
         assert_eq!(sample["de_online"], 20);
         assert_eq!(sample["su_online"], 12);
+    }
+
+    #[test]
+    fn war_map_frames_use_five_minute_buckets_for_first_hour() {
+        let first_seen = 1_000_000_000i64;
+        let five_minutes = WAR_MAP_FIRST_HOUR_INTERVAL_MS;
+        assert_eq!(
+            war_map_frame_interval_ms(None, Some(first_seen), first_seen),
+            five_minutes
+        );
+        assert_eq!(
+            war_map_frame_interval_ms(
+                None,
+                Some(first_seen),
+                first_seen + WAR_MAP_FIRST_HOUR_MS - 1
+            ),
+            five_minutes
+        );
+        assert_eq!(
+            war_map_frame_interval_ms(None, Some(first_seen), first_seen + WAR_MAP_FIRST_HOUR_MS),
+            WAR_MAP_FRAME_INTERVAL_MS
+        );
+        let (start, end) = war_map_frame_bucket(first_seen, five_minutes);
+        assert_eq!(start, first_seen - first_seen.rem_euclid(five_minutes));
+        assert_eq!(end, start + five_minutes);
+    }
+
+    #[test]
+    fn war_map_frame_interval_uses_war_duration_clock() {
+        let begin_ms = 1_000_000_000i64;
+        let war = WarStats {
+            begin_time_ms: Some(begin_ms),
+            day_cycle_time_scale: Some(4.0),
+            winning_faction_id: "0".to_string(),
+            ..Default::default()
+        };
+        // 15 real minutes at 4x game speed = 1 game-hour; still first hour just before.
+        assert_eq!(
+            war_map_frame_interval_ms(Some(&war), Some(begin_ms), begin_ms + 14 * 60 * 1000),
+            WAR_MAP_FIRST_HOUR_INTERVAL_MS
+        );
+        assert_eq!(
+            war_map_frame_interval_ms(Some(&war), Some(begin_ms), begin_ms + 15 * 60 * 1000),
+            WAR_MAP_FRAME_INTERVAL_MS
+        );
+        // Fallback to observation window when war metadata is unavailable.
+        assert_eq!(
+            war_map_frame_interval_ms(None, Some(begin_ms), begin_ms + 10 * 60 * 1000),
+            WAR_MAP_FIRST_HOUR_INTERVAL_MS
+        );
     }
 
     #[test]

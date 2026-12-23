@@ -72,6 +72,12 @@ pub struct WarStats {
     pub vehicle_count: i64,
     pub sequel_war_id: String,
     pub factions: Vec<FactionStats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub begin_time_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_time_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_cycle_time_scale: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -377,6 +383,8 @@ pub struct WarMapHistoryFrame {
 pub struct WarMapHistoryResponse {
     pub war_id: String,
     pub interval_ms: i64,
+    pub first_hour_interval_ms: i64,
+    pub first_hour_ms: i64,
     pub frames: Vec<WarMapHistoryFrame>,
 }
 

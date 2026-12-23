@@ -45,6 +45,8 @@ interface WarMapPlaybackProps {
   warId: string;
   frames: WarMapHistoryFrame[];
   intervalMs: number;
+  firstHourIntervalMs?: number;
+  firstHourMs?: number;
   isLoading: boolean;
   error: string | null;
   palette: Palette;
@@ -54,6 +56,8 @@ export function WarMapPlayback({
   warId,
   frames,
   intervalMs,
+  firstHourIntervalMs,
+  firstHourMs,
   isLoading,
   error,
   palette,
@@ -485,7 +489,10 @@ export function WarMapPlayback({
           className="h-2 min-w-[140px] flex-1 accent-[var(--accent)]"
         />
         <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          {currentIndex + 1}/{frames.length} // {Math.max(1, Math.round(intervalMs / 3_600_000))}H
+          {currentIndex + 1}/{frames.length} //{" "}
+          {firstHourIntervalMs && firstHourMs
+            ? `${Math.max(1, Math.round(firstHourIntervalMs / 60_000))}M/${Math.max(1, Math.round(firstHourMs / 3_600_000))}H`
+            : `${Math.max(1, Math.round(intervalMs / 3_600_000))}H`}
         </span>
       </div>
 

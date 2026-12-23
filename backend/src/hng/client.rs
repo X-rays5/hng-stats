@@ -601,6 +601,9 @@ fn convert_war(war: WarCatalogue) -> crate::models::WarStats {
                     .collect(),
             })
             .collect(),
+        begin_time_ms: None,
+        end_time_ms: None,
+        day_cycle_time_scale: None,
     }
 }
 

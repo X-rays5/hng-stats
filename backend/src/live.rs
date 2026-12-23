@@ -26,7 +26,7 @@ use crate::hng::client::{
 };
 use crate::hng::proto::wire::{
     Battle, Battlefieldstatus, GetMissionDetailsRequest, HostingCenterInfo, MonitorLoadRequest,
-    MonitorLoadResponse, Supplylinestatus,
+    MonitorLoadResponse, Supplylinestatus, War,
 };
 use crate::models::{
     ServerStatusSample, Snapshot, WarMapActionGame, WarMapBattleResources, WarMapBattlefield,
@@ -82,6 +82,20 @@ pub fn spawn_live_collector(state: AppState, rx: mpsc::Receiver<LiveCommand>) {
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+fn parse_zulu_ms(value: &str) -> Option<i64> {
+    let trimmed = value.trim();
+    if trimmed.starts_with("9999") {
+        return None;
+    }
+    let digits = trimmed.trim_end_matches('Z');
+    if digits.len() < 14 {
+        return None;
+    }
+    chrono::NaiveDateTime::parse_from_str(&digits[..14], "%Y%m%d%H%M%S")
+        .ok()
+        .map(|value| value.and_utc().timestamp_millis())
 }
 
 fn table_name(node: &Chunk) -> Option<String> {
@@ -232,6 +246,7 @@ struct LiveTables {
     battlefields: HashMap<i64, Battlefieldstatus>,
     supply_lines: HashMap<i64, Supplylinestatus>,
     battles: HashMap<i64, Battle>,
+    wars: HashMap<i64, War>,
 }
 
 impl LiveTables {
@@ -239,6 +254,26 @@ impl LiveTables {
         self.battlefields.clear();
         self.supply_lines.clear();
         self.battles.clear();
+        self.wars.clear();
+    }
+
+    fn active_war_id(&self) -> Option<i64> {
+        if self.wars.is_empty() {
+            return None;
+        }
+        if self.wars.len() == 1 {
+            return self.wars.keys().next().copied();
+        }
+        let unfinished: Vec<i64> = self
+            .wars
+            .values()
+            .filter(|war| war.winningfactionid == 0)
+            .map(|war| war.id)
+            .collect();
+        if !unfinished.is_empty() {
+            return unfinished.into_iter().max();
+        }
+        self.wars.keys().copied().max()
     }
 
     fn active_keys(&self) -> BTreeSet<(i64, i64)> {
@@ -282,6 +317,7 @@ struct PushEffects {
     map_changed: bool,
     hosting_changed: bool,
     resource_dirty: bool,
+    war_changed: bool,
 }
 
 fn apply_changeset(
@@ -328,6 +364,12 @@ fn apply_changeset(
                                 if let Ok(battle) = Battle::decode(bytes) {
                                     tables.battles.insert(battle.id, battle);
                                     effects.map_changed = true;
+                                }
+                            }
+                            "war" => {
+                                if let Ok(war) = War::decode(bytes) {
+                                    tables.wars.insert(war.id, war);
+                                    effects.war_changed = true;
                                 }
                             }
                             "HostingCenterInfo" => {
@@ -379,6 +421,11 @@ fn apply_changeset(
                                     effects.map_changed = true;
                                 }
                             }
+                            "war" => {
+                                if tables.wars.remove(&key).is_some() {
+                                    effects.war_changed = true;
+                                }
+                            }
                             "HostingCenterInfo" => {
                                 if hosting_centers.remove(&key).is_some() {
                                     effects.hosting_changed = true;
@@ -421,6 +468,8 @@ struct LiveCollector {
     next_monitor_refresh_at: Option<Instant>,
     alert_throttle: Option<Instant>,
     dirty: bool,
+    needs_war_refresh: bool,
+    force_next_refresh: bool,
 }
 
 impl LiveCollector {
@@ -451,6 +500,8 @@ impl LiveCollector {
             next_monitor_refresh_at: None,
             alert_throttle: None,
             dirty: false,
+            needs_war_refresh: false,
+            force_next_refresh: false,
         }
     }
 
@@ -464,9 +515,17 @@ impl LiveCollector {
                 self.handle_command(command).await;
             }
 
+            if self.needs_war_refresh {
+                self.needs_war_refresh = false;
+                info!("War change detected; scheduling immediate refresh");
+                self.force_next_refresh = true;
+                self.next_full_refresh_at = Instant::now();
+            }
+
             let now = Instant::now();
             if now >= self.next_full_refresh_at {
-                if let Err(err) = self.full_refresh(false).await {
+                let force = std::mem::take(&mut self.force_next_refresh);
+                if let Err(err) = self.full_refresh(force).await {
                     warn!(error = %err, "Live full refresh failed");
                 }
             }
@@ -506,6 +565,9 @@ impl LiveCollector {
                     _ = tokio::time::sleep(wait) => {}
                 }
             }
+        }
+        if self.snapshot.is_some() {
+            self.flush_db().await;
         }
         info!("Live collection loop stopped");
     }
@@ -591,6 +653,21 @@ impl LiveCollector {
         }
     }
 
+    fn war_table_mismatch(&self) -> bool {
+        let Some(table_war_id) = self.tables.active_war_id() else {
+            return false;
+        };
+        let Some(snapshot_war_id) = self
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.wars.first())
+            .and_then(|war| war.id.parse::<i64>().ok())
+        else {
+            return false;
+        };
+        table_war_id != snapshot_war_id
+    }
+
     async fn full_refresh(&mut self, force: bool) -> Result<Snapshot> {
         let last = self.discovery.as_ref().map(|discovery| LastDiscovered {
             game_servers: discovery.game_servers.clone(),
@@ -640,8 +717,26 @@ impl LiveCollector {
         };
         self.next_full_refresh_at = Instant::now() + retry_delay;
 
+        let previous_war_id = self
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.wars.first())
+            .map(|war| war.id.clone());
+        let next_war_id = snapshot.wars.first().map(|war| war.id.clone());
+        let war_changed =
+            previous_war_id.is_some() && next_war_id.is_some() && previous_war_id != next_war_id;
+        if war_changed {
+            info!(
+                previous_war = ?previous_war_id,
+                next_war = ?next_war_id,
+                "Primary war changed; persisting final frame of previous war"
+            );
+            self.flush_db().await;
+        }
+
         self.snapshot = Some(snapshot.clone());
         self.seed_details_from_snapshot(&snapshot);
+        self.needs_war_refresh = false;
 
         if session_alive {
             match self.subscribe_all().await {
@@ -656,10 +751,12 @@ impl LiveCollector {
             }
         }
 
-        if force || self.last_db_write.is_none() {
-            self.flush_db().await;
-        } else {
-            self.write_latest_cache_and_event("live").await;
+        if !self.needs_war_refresh {
+            if force || war_changed || self.last_db_write.is_none() {
+                self.flush_db().await;
+            } else {
+                self.write_latest_cache_and_event("live").await;
+            }
         }
 
         info!(
@@ -699,6 +796,40 @@ impl LiveCollector {
         }
     }
 
+    fn apply_war_metadata_to_snapshot(&mut self) -> bool {
+        let Some(active_war_id) = self.tables.active_war_id() else {
+            return false;
+        };
+        let Some(war_row) = self.tables.wars.get(&active_war_id) else {
+            return false;
+        };
+        let begin_time_ms = parse_zulu_ms(&war_row.begintime);
+        let end_time_ms = parse_zulu_ms(&war_row.endtime);
+        let day_cycle_time_scale =
+            if war_row.daycycletimescale.is_finite() && war_row.daycycletimescale > 0.0 {
+                Some(f64::from(war_row.daycycletimescale))
+            } else {
+                None
+            };
+        let Some(snapshot) = self.snapshot.as_mut() else {
+            return false;
+        };
+        let Some(war) = snapshot
+            .wars
+            .iter_mut()
+            .find(|war| war.id == active_war_id.to_string())
+        else {
+            return false;
+        };
+        let changed = war.begin_time_ms != begin_time_ms
+            || war.end_time_ms != end_time_ms
+            || war.day_cycle_time_scale != day_cycle_time_scale;
+        war.begin_time_ms = begin_time_ms;
+        war.end_time_ms = end_time_ms;
+        war.day_cycle_time_scale = day_cycle_time_scale;
+        changed
+    }
+
     async fn subscribe_all(&mut self) -> Result<()> {
         self.tables.reset();
         self.hosting_centers.clear();
@@ -711,14 +842,33 @@ impl LiveCollector {
             subscribe_view(session, view, &mut self.tables, &mut self.hosting_centers).await?;
             self.subscriptions.push(view);
         }
+        let active_war = self
+            .tables
+            .active_war_id()
+            .and_then(|war_id| self.tables.wars.get(&war_id));
         info!(
             battlefields = self.tables.battlefields.len(),
             supply_lines = self.tables.supply_lines.len(),
             battles = self.tables.battles.len(),
+            wars = self.tables.wars.len(),
             hosting_centers = self.hosting_centers.len(),
+            war_id = active_war.map(|war| war.id),
+            war_begin = active_war.map(|war| war.begintime.as_str()),
+            war_end = active_war.map(|war| war.endtime.as_str()),
+            war_day_cycle_scale = active_war.map(|war| war.daycycletimescale),
             "Live push subscriptions ready"
         );
 
+        if self.war_table_mismatch() {
+            info!(
+                live_war = self.tables.active_war_id(),
+                "War map subscription is for a different war; scheduling refresh"
+            );
+            self.needs_war_refresh = true;
+            return Ok(());
+        }
+
+        self.apply_war_metadata_to_snapshot();
         self.rebuild_action_servers();
         self.rebuild_war_map(false);
         Ok(())
@@ -755,6 +905,15 @@ impl LiveCollector {
     async fn apply_live_push(&mut self, chunk: Chunk) {
         let before = self.tables.active_keys();
         let effects = apply_changeset(&chunk, &mut self.tables, &mut self.hosting_centers);
+        if self.war_table_mismatch() {
+            self.needs_war_refresh = true;
+            return;
+        }
+        let metadata_changed = if effects.war_changed {
+            self.apply_war_metadata_to_snapshot()
+        } else {
+            false
+        };
         let active_changed = before != self.tables.active_keys();
 
         if effects.resource_dirty && self.session.is_some() {
@@ -771,7 +930,7 @@ impl LiveCollector {
         }
         if effects.map_changed {
             self.rebuild_war_map(true);
-        } else if effects.hosting_changed {
+        } else if effects.hosting_changed || metadata_changed {
             self.mark_dirty();
         }
     }
@@ -816,8 +975,18 @@ impl LiveCollector {
             effects.map_changed |= applied.map_changed;
             effects.hosting_changed |= applied.hosting_changed;
             effects.resource_dirty |= applied.resource_dirty;
+            effects.war_changed |= applied.war_changed;
         }
         let active_changed = before != self.tables.active_keys();
+        if self.war_table_mismatch() {
+            self.needs_war_refresh = true;
+            return Ok(());
+        }
+        let metadata_changed = if effects.war_changed {
+            self.apply_war_metadata_to_snapshot()
+        } else {
+            false
+        };
         if title != "MonitorLoadResponse" {
             bail!("Unexpected monitor load response: {title}");
         }
@@ -850,7 +1019,7 @@ impl LiveCollector {
         }
         if effects.map_changed {
             self.rebuild_war_map(true);
-        } else if monitor_changed || effects.hosting_changed {
+        } else if monitor_changed || effects.hosting_changed || metadata_changed {
             self.mark_dirty();
         }
         Ok(())
@@ -982,8 +1151,18 @@ impl LiveCollector {
             effects.map_changed |= applied.map_changed;
             effects.hosting_changed |= applied.hosting_changed;
             effects.resource_dirty |= applied.resource_dirty;
+            effects.war_changed |= applied.war_changed;
         }
         let active_changed = before != self.tables.active_keys();
+        if self.war_table_mismatch() {
+            self.needs_war_refresh = true;
+            return;
+        }
+        let metadata_changed = if effects.war_changed {
+            self.apply_war_metadata_to_snapshot()
+        } else {
+            false
+        };
 
         let mut successful_battlefield_ids: BTreeSet<String> = BTreeSet::new();
         let mut fresh_games: BTreeMap<String, WarMapActionGame> = BTreeMap::new();
@@ -1033,6 +1212,9 @@ impl LiveCollector {
         }
         self.prune_inactive_details();
         self.rebuild_war_map(effects.map_changed || effects.hosting_changed);
+        if metadata_changed && !effects.map_changed && !effects.hosting_changed {
+            self.mark_dirty();
+        }
     }
 
     fn prune_inactive_details(&mut self) {
@@ -1454,6 +1636,64 @@ mod tests {
         );
         assert!(effects.map_changed);
         assert!(tables.battlefields.is_empty());
+    }
+
+    #[test]
+    fn parses_war_zulu_timestamps() {
+        let parsed = parse_zulu_ms("20261222210827Z").expect("zulu timestamp");
+        assert_eq!(
+            parsed,
+            chrono::DateTime::parse_from_rfc3339("2026-12-22T21:08:27Z")
+                .expect("rfc3339")
+                .timestamp_millis()
+        );
+        assert!(parse_zulu_ms("99991231225959Z").is_none());
+        assert!(parse_zulu_ms("bad").is_none());
+    }
+
+    #[test]
+    fn tracks_active_war_from_war_table() {
+        let mut tables = LiveTables::default();
+        let mut hosting = HashMap::new();
+        let war_one = War {
+            id: 1,
+            name: "one".to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let war_two = War {
+            id: 2,
+            name: "two".to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        apply_changeset(
+            &set_chunk("war", vec![war_one, war_two]),
+            &mut tables,
+            &mut hosting,
+        );
+        assert_eq!(tables.active_war_id(), Some(2));
+        let finished = War {
+            id: 2,
+            name: "two".to_string(),
+            winningfactionid: 1,
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let next = War {
+            id: 3,
+            name: "three".to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        apply_changeset(
+            &set_chunk("war", vec![finished, next]),
+            &mut tables,
+            &mut hosting,
+        );
+        assert_eq!(tables.active_war_id(), Some(3));
+        apply_changeset(&delete_chunk("war", vec![3]), &mut tables, &mut hosting);
+        assert_eq!(tables.active_war_id(), Some(1));
     }
 
     #[test]
