@@ -591,6 +591,9 @@ Process:
 
 ## Open decisions
 
-- Expose only frontend port `8080:80` (recommended) or another host port
-- Keep Cloudflare deployment running until parity is verified (recommended)
-- Verify current upstream image tags (`postgres:alpine`, `valkey/valkey:latest`/Alpine) and Postgres 18+ data-dir layout at implementation time
+- Frontend host port `8080:80` confirmed; Cloudflare shutdown is handled separately by the owner when ready
+
+## Implementation-time verification (not user decisions)
+
+- Verify current upstream image tags (`postgres:alpine`, `valkey/valkey:latest`/Alpine variant) exist, are multi-arch, and match the latest upstream releases at implementation time
+- Verify Postgres latest official image data-directory/volume mount point (Postgres 18+ images use `/var/lib/postgresql` layout rather than `/var/lib/postgresql/data`) and matching `pg_dump` client major in backend Alpine runtime
