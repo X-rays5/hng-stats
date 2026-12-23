@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -18,12 +18,13 @@ interface WarHistoryPanelProps {
 }
 
 export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps) {
-  const [expandedWarId, setExpandedWarId] = useState<string | null>(null);
+  const [activeWarId, setActiveWarId] = useState<string | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const closeTimer = useRef<number | null>(null);
   const warsQuery = useWars();
   const wars = warsQuery.data?.wars ?? [];
 
-  const expandedWar = wars.find((war) => war.warId === expandedWarId) ?? null;
-  const warHistoryQuery = useWarHistory(expandedWarId);
+  const warHistoryQuery = useWarHistory(activeWarId);
   const warHistory = warHistoryQuery.data;
   const { notify, dismiss } = useNotifications();
 
@@ -72,8 +73,35 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
   const commandPointsSeries = series("CpTotal");
   const citySeries = series("MajorCities");
 
+  useEffect(
+    () => () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
   const toggleWar = (warId: string) => {
-    setExpandedWarId((current) => (current === warId ? null : warId));
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    if (activeWarId === warId && isOpen) {
+      setIsOpen(false);
+      closeTimer.current = window.setTimeout(() => {
+        setActiveWarId(null);
+        closeTimer.current = null;
+      }, 320);
+      return;
+    }
+    if (activeWarId === warId) {
+      window.requestAnimationFrame(() => setIsOpen(true));
+      return;
+    }
+    setActiveWarId(warId);
+    setIsOpen(false);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setIsOpen(true));
+    });
   };
 
   return (
@@ -116,17 +144,19 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
               </thead>
               <tbody>
                 {wars.map((war) => {
-                  const isExpanded = war.warId === expandedWarId;
+                  const isActive = war.warId === activeWarId;
+                  const isExpanded = isActive && isOpen;
                   const isCurrent = war.warId === currentWarId;
                   return (
                     <WarHistoryRow
                       key={war.warId}
                       war={war}
                       isExpanded={isExpanded}
+                      showDetail={isActive}
                       isCurrent={isCurrent}
                       onToggle={() => toggleWar(war.warId)}
                       expandedContent={
-                        isExpanded ? (
+                        isActive ? (
                           <div className="space-y-4 border-t-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 sm:p-5">
                             <div className="flex flex-wrap items-end justify-between gap-2">
                               <div>
@@ -228,12 +258,13 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
 interface WarHistoryRowProps {
   war: WarHistorySummary;
   isExpanded: boolean;
+  showDetail: boolean;
   isCurrent: boolean;
   onToggle: () => void;
   expandedContent: React.ReactNode;
 }
 
-function WarHistoryRow({ war, isExpanded, isCurrent, onToggle, expandedContent }: WarHistoryRowProps) {
+function WarHistoryRow({ war, isExpanded, showDetail, isCurrent, onToggle, expandedContent }: WarHistoryRowProps) {
   return (
     <>
       <tr
@@ -270,10 +301,17 @@ function WarHistoryRow({ war, isExpanded, isCurrent, onToggle, expandedContent }
           <span className="brut-tag">{isCurrent ? "CURRENT" : "HISTORIC"}</span>
         </td>
       </tr>
-      {isExpanded ? (
+      {showDetail ? (
         <tr>
           <td colSpan={6} className="p-0">
-            {expandedContent}
+            <div
+              className={cn(
+                "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
+                isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+              )}
+            >
+              <div className="overflow-hidden">{expandedContent}</div>
+            </div>
           </td>
         </tr>
       ) : null}
