@@ -39,11 +39,13 @@ const MAP_SIZE = MAP_DATA.mapSize;
 const MAX_COVERAGE_EDGE = 80;
 const BATTLE_MARKER_COLOR = "#ff4d00";
 const LIVE_ACTION_COLOR = "#00e5ff";
+const SKIRMISH_COLOR = "#ffd400";
 
 const PLAYBACK_BATTLEFIELDS = MAP_DATA.battlefields.filter(
   (battlefield) => battlefield.x < MAP_SIZE * 0.72 && battlefield.y < MAP_SIZE * 0.6,
 );
 const BATTLEFIELDS_BY_ID = new Map(MAP_DATA.battlefields.map((battlefield) => [battlefield.id, battlefield]));
+const CONNECTIONS_BY_ID = new Map((MAP_DATA.connections ?? []).map((connection) => [connection.id, connection]));
 const CAPITAL_IDS = new Set(MAP_DATA.capitals.map((capital) => capital.battlefieldId));
 
 function pointDistance(a: StaticBattlefield, b: StaticBattlefield): number {
@@ -136,29 +138,77 @@ export function WarMapPlayback({
     return owners;
   }, [frameMap]);
 
-  const connectionPaths = useMemo(() => {
-    const lineOwners = new Map(
-      (frameMap?.supplyLines ?? []).map((line) => [line.supplyLineId, line.factionTemplateId]),
-    );
-    const byFaction = new Map<number, string[]>();
-    for (const connection of MAP_DATA.connections ?? []) {
+  const skirmishRows = useMemo(() => {
+    const rows: {
+      id: string;
+      supplyLineId: string;
+      x: number;
+      y: number;
+    }[] = [];
+    for (const skirmish of frameMap?.skirmishes ?? []) {
+      const connection = CONNECTIONS_BY_ID.get(skirmish.supplyLineId);
+      if (!connection) continue;
       const from = BATTLEFIELDS_BY_ID.get(connection.from);
       const to = BATTLEFIELDS_BY_ID.get(connection.to);
       if (!from || !to) continue;
       if (from.x >= MAP_SIZE * 0.72 || from.y >= MAP_SIZE * 0.6) continue;
       if (to.x >= MAP_SIZE * 0.72 || to.y >= MAP_SIZE * 0.6) continue;
-      const owner =
-        lineOwners.get(connection.id) ??
-        ownerByBattlefield.get(connection.from) ??
-        ownerByBattlefield.get(connection.to) ??
-        0;
-      const fragment = `M${from.x} ${from.y}L${to.x} ${to.y}`;
-      const fragments = byFaction.get(owner);
-      if (fragments) fragments.push(fragment);
-      else byFaction.set(owner, [fragment]);
+      const rawPosition = Number.isFinite(skirmish.position) ? skirmish.position : 0.5;
+      const position = Math.min(1, Math.max(0, rawPosition));
+      rows.push({
+        id: `${skirmish.supplyLineId}:${skirmish.battleId ?? position}`,
+        supplyLineId: skirmish.supplyLineId,
+        x: from.x + (to.x - from.x) * position,
+        y: from.y + (to.y - from.y) * position,
+      });
     }
-    return [...byFaction.entries()].map(([owner, fragments]) => ({ owner, path: fragments.join("") }));
-  }, [frameMap, ownerByBattlefield]);
+    return rows;
+  }, [frameMap]);
+
+  const connectionPaths = useMemo(() => {
+    const lineOwners = new Map(
+      (frameMap?.supplyLines ?? []).map((line) => [line.supplyLineId, line.factionTemplateId]),
+    );
+    const hasSupplyLineStatus = (frameMap?.supplyLines?.length ?? 0) > 0;
+    const skirmishLineIds = new Set(skirmishRows.map((row) => row.supplyLineId));
+    const playable = new Set(PLAYBACK_BATTLEFIELDS.map((battlefield) => battlefield.id));
+    const groups = new Map<
+      string,
+      { state: "owned" | "skirmish" | "contested"; owner: number; fragments: string[] }
+    >();
+    for (const connection of MAP_DATA.connections ?? []) {
+      if (!playable.has(connection.from) || !playable.has(connection.to)) continue;
+      const from = BATTLEFIELDS_BY_ID.get(connection.from);
+      const to = BATTLEFIELDS_BY_ID.get(connection.to);
+      if (!from || !to) continue;
+      let state: "owned" | "skirmish" | "contested" = "owned";
+      let owner = 0;
+      if (skirmishLineIds.has(connection.id)) {
+        state = "skirmish";
+      } else if (lineOwners.has(connection.id)) {
+        owner = lineOwners.get(connection.id) ?? 0;
+      } else if (hasSupplyLineStatus) {
+        state = "contested";
+      } else {
+        owner =
+          ownerByBattlefield.get(connection.from) ??
+          ownerByBattlefield.get(connection.to) ??
+          0;
+      }
+      const key = `${state}:${state === "owned" ? owner : 0}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { state, owner, fragments: [] };
+        groups.set(key, group);
+      }
+      group.fragments.push(`M${from.x} ${from.y}L${to.x} ${to.y}`);
+    }
+    return [...groups.values()].map((group) => ({
+      state: group.state,
+      owner: group.owner,
+      path: group.fragments.join(""),
+    }));
+  }, [frameMap, ownerByBattlefield, skirmishRows]);
 
   const activeBattles = useMemo(
     () => new Set(frameMap?.activeBattles ?? []),
@@ -222,17 +272,34 @@ export function WarMapPlayback({
           </g>
           <image href="/warmap-water.webp" x={0} y={0} width={MAP_SIZE} height={MAP_SIZE} preserveAspectRatio="none" />
           <g>
-            {connectionPaths.map((connection) => (
-              <path
-                key={`playback-connection-${connection.owner}`}
-                d={connection.path}
-                fill="none"
-                stroke={factionColor(palette, connection.owner)}
-                strokeOpacity={connection.owner === 0 ? 0.3 : 0.55}
-                strokeWidth={2}
-                strokeLinecap="round"
-              />
-            ))}
+            {connectionPaths.map((connection) => {
+              const isSkirmish = connection.state === "skirmish";
+              const isContested = connection.state === "contested";
+              const stroke = isSkirmish
+                ? SKIRMISH_COLOR
+                : isContested
+                  ? palette.neutralSoft
+                  : factionColor(palette, connection.owner);
+              const strokeOpacity = isSkirmish
+                ? 0.95
+                : isContested
+                  ? 0.4
+                  : connection.owner === 0
+                    ? 0.3
+                    : 0.55;
+              return (
+                <path
+                  key={`playback-connection-${connection.state}-${connection.owner}`}
+                  d={connection.path}
+                  fill="none"
+                  stroke={stroke}
+                  strokeOpacity={strokeOpacity}
+                  strokeWidth={isSkirmish ? 2.7 : isContested ? 1.7 : 2}
+                  strokeLinecap="round"
+                  strokeDasharray={isContested ? "5 4" : undefined}
+                />
+              );
+            })}
           </g>
           <g>
             {PLAYBACK_BATTLEFIELDS.map((battlefield) => {
@@ -311,6 +378,23 @@ export function WarMapPlayback({
               />
             );
           })}
+          {skirmishRows.map((skirmish) => (
+            <g key={`playback-skirmish-${skirmish.id}`} transform={`translate(${skirmish.x} ${skirmish.y})`}>
+              <circle r={11} fill={SKIRMISH_COLOR} opacity={0.25} />
+              <path
+                d="M -5.5 -5.5 L 5.5 5.5 M 5.5 -5.5 L -5.5 5.5"
+                stroke="#0b0b0b"
+                strokeWidth={4.5}
+                strokeLinecap="round"
+              />
+              <path
+                d="M -5.5 -5.5 L 5.5 5.5 M 5.5 -5.5 L -5.5 5.5"
+                stroke={SKIRMISH_COLOR}
+                strokeWidth={2.4}
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
         </svg>
         <div className="pointer-events-none absolute top-2 right-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-1 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
           {formatDateTime(frame.capturedAt)}

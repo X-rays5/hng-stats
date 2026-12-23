@@ -8,7 +8,7 @@ Live telemetry dashboard for the Heroes & Generals community revival server Sunr
 
 - **Live overview** - total online players, players in war, war signups, matchmaking queue, in-match/in-launcher counts, and peak players for the selected period.
 - **War command center** - faction standings, victory points, capitals held, casualties, win rates, and war army totals.
-- **Interactive war map** - every battlefield city and supplyline connection drawn from the client map layout, live territory control, capitals, battle and action-game markers, zoom/pan/hover details, and fullscreen mode for the map plus sidebar.
+- **Interactive war map** - every battlefield city and supplyline connection drawn from the client map layout, live territory control, capitals, battle, skirmish, and action-game markers, zoom/pan/hover details, and fullscreen mode for the map plus sidebar.
 - **War history and playback** - per-war evolution charts and permanent hourly war-map playback, including the first and last frame of every recorded war.
 - **Matchmaking and activity** - sessions, queue and wait times, action-server capacity and utilisation, action-game activity, server-created missions, and monitor wars.
 - **Player economy** - average and median gold, credits, and warfunds balances with history.

@@ -192,10 +192,18 @@ export interface WarMapSupplyLine {
   factionTemplateId: number;
 }
 
+export interface WarMapSkirmish {
+  battleId?: string;
+  supplyLineId: string;
+  position: number;
+  excludedFactionTemplateId?: number;
+}
+
 export interface WarMapSnapshot {
   battlefields: WarMapBattlefield[];
   supplyLines?: WarMapSupplyLine[];
   activeBattles: string[];
+  skirmishes?: WarMapSkirmish[];
   actionGames: WarMapActionGame[];
 }
 

@@ -16,7 +16,8 @@ use crate::hng::client::{
 use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
     MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot,
-    WarMapActionGame, WarMapBattlefield, WarMapSnapshot, WarMapSupplyLine, WarStats,
+    WarMapActionGame, WarMapBattlefield, WarMapSkirmish, WarMapSnapshot, WarMapSupplyLine,
+    WarStats,
 };
 use crate::net::BufferedTcp;
 use crate::settings::{SettingsDiscovery, address_to_string};
@@ -1046,10 +1047,31 @@ fn convert_war_map(
         .collect();
     active_battles.sort();
     active_battles.dedup();
+    let skirmishes = map
+        .skirmishes
+        .into_iter()
+        .map(|skirmish| {
+            let excluded_faction_template_id = if skirmish.excluded_faction_id == "0" {
+                0
+            } else {
+                faction_templates
+                    .get(skirmish.excluded_faction_id.as_str())
+                    .copied()
+                    .unwrap_or(0)
+            };
+            WarMapSkirmish {
+                battle_id: skirmish.battle_id,
+                supply_line_id: skirmish.supply_line_id,
+                position: skirmish.position as f64,
+                excluded_faction_template_id,
+            }
+        })
+        .collect();
     WarMapSnapshot {
         battlefields,
         supply_lines,
         active_battles,
+        skirmishes,
         action_games,
     }
 }

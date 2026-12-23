@@ -61,10 +61,19 @@ pub struct ActiveBattleData {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct SkirmishData {
+    pub battle_id: String,
+    pub supply_line_id: String,
+    pub position: f32,
+    pub excluded_faction_id: String,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct WarMapData {
     pub battlefield_statuses: Vec<BattlefieldStatusData>,
     pub supply_line_statuses: Vec<SupplyLineStatusData>,
     pub active_battles: Vec<ActiveBattleData>,
+    pub skirmishes: Vec<SkirmishData>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -381,6 +390,7 @@ impl HngClient {
         let mut statuses: HashMap<String, String> = HashMap::new();
         let mut supply_lines: HashMap<String, String> = HashMap::new();
         let mut battles: HashMap<String, String> = HashMap::new();
+        let mut skirmishes: HashMap<String, SkirmishData> = HashMap::new();
 
         loop {
             let chunk = self.conn.read_chunk(deadline).await?;
@@ -415,8 +425,32 @@ impl HngClient {
                 collect_table_entries(&chunk, "battle", &mut battle_entries);
                 for bytes in battle_entries {
                     if let Ok(battle) = Battle::decode(bytes.as_slice()) {
-                        if battle.map_entity_type_id == 1 {
-                            battles.insert(battle.id.to_string(), battle.map_entity_id.to_string());
+                        match battle.map_entity_type_id {
+                            1 => {
+                                battles.insert(
+                                    battle.id.to_string(),
+                                    battle.map_entity_id.to_string(),
+                                );
+                            }
+                            3 => {
+                                // Type 3 battles are skirmishes on supply lines; the entity id is
+                                // the supply line id and position is the 0..1 point along the line.
+                                let position = if battle.position.is_finite() {
+                                    battle.position.clamp(0.0, 1.0)
+                                } else {
+                                    0.5
+                                };
+                                skirmishes.insert(
+                                    battle.id.to_string(),
+                                    SkirmishData {
+                                        battle_id: battle.id.to_string(),
+                                        supply_line_id: battle.map_entity_id.to_string(),
+                                        position,
+                                        excluded_faction_id: battle.excluded_faction_id.to_string(),
+                                    },
+                                );
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -466,10 +500,17 @@ impl HngClient {
             })
             .collect();
         active_battles.sort_by(|a, b| a.battle_id.cmp(&b.battle_id));
+        let mut skirmishes: Vec<SkirmishData> = skirmishes.into_values().collect();
+        skirmishes.sort_by(|a, b| {
+            a.supply_line_id
+                .cmp(&b.supply_line_id)
+                .then_with(|| a.battle_id.cmp(&b.battle_id))
+        });
         Ok(WarMapData {
             battlefield_statuses,
             supply_line_statuses,
             active_battles,
+            skirmishes,
         })
     }
 

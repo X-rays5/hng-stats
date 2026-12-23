@@ -44,6 +44,9 @@ const MIN_VIEW_SIZE = 360;
 const MAX_COVERAGE_EDGE = 80;
 const BATTLE_MARKER_COLOR = "#ff4d00";
 const LIVE_ACTION_COLOR = "#00e5ff";
+const SKIRMISH_COLOR = "#ffd400";
+
+type ConnectionState = "owned" | "skirmish" | "contested";
 
 interface MapView {
   x: number;
@@ -174,6 +177,50 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [],
   );
 
+  const connectionsById = useMemo(
+    () => new Map((MAP_DATA.connections ?? []).map((connection) => [connection.id, connection])),
+    [],
+  );
+
+  const skirmishRows = useMemo(() => {
+    const liveIds = new Set(mapBattlefields.map((battlefield) => battlefield.id));
+    const rows = [];
+    for (const skirmish of warMap?.skirmishes ?? []) {
+      const connection = connectionsById.get(skirmish.supplyLineId);
+      if (!connection || !liveIds.has(connection.from) || !liveIds.has(connection.to)) continue;
+      const from = battlefieldsById.get(connection.from);
+      const to = battlefieldsById.get(connection.to);
+      if (!from || !to) continue;
+      const rawPosition = Number.isFinite(skirmish.position) ? skirmish.position : 0.5;
+      const position = clamp(rawPosition, 0, 1);
+      rows.push({
+        id: `${skirmish.supplyLineId}:${skirmish.battleId ?? position}`,
+        supplyLineId: skirmish.supplyLineId,
+        position,
+        excludedFactionTemplateId: skirmish.excludedFactionTemplateId ?? 0,
+        from,
+        to,
+        x: from.x + (to.x - from.x) * position,
+        y: from.y + (to.y - from.y) * position,
+      });
+    }
+    return rows.sort((a, b) => a.supplyLineId.localeCompare(b.supplyLineId));
+  }, [battlefieldsById, connectionsById, mapBattlefields, warMap]);
+
+  const skirmishLineIds = useMemo(
+    () => new Set(skirmishRows.map((skirmish) => skirmish.supplyLineId)),
+    [skirmishRows],
+  );
+
+  const skirmishByBattlefieldId = useMemo(() => {
+    const map = new Map<string, { otherName: string }>();
+    for (const skirmish of skirmishRows) {
+      map.set(skirmish.from.id, { otherName: skirmish.to.name });
+      map.set(skirmish.to.id, { otherName: skirmish.from.name });
+    }
+    return map;
+  }, [skirmishRows]);
+
   const ownerByBattlefield = useMemo(() => {
     const owners = new Map<string, number>();
     if (war) {
@@ -196,27 +243,44 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     const lineOwners = new Map(
       (warMap?.supplyLines ?? []).map((line) => [line.supplyLineId, line.factionTemplateId]),
     );
-    const byFaction = new Map<number, string[]>();
+    const hasSupplyLineStatus = (warMap?.supplyLines?.length ?? 0) > 0;
+    const groups = new Map<
+      string,
+      { state: ConnectionState; owner: number; fragments: string[] }
+    >();
     for (const connection of MAP_DATA.connections ?? []) {
       if (!liveIds.has(connection.from) || !liveIds.has(connection.to)) continue;
       const from = battlefieldsById.get(connection.from);
       const to = battlefieldsById.get(connection.to);
       if (!from || !to) continue;
-      const owner =
-        lineOwners.get(connection.id) ??
-        ownerByBattlefield.get(connection.from) ??
-        ownerByBattlefield.get(connection.to) ??
-        0;
-      const fragment = `M${from.x} ${from.y}L${to.x} ${to.y}`;
-      const fragments = byFaction.get(owner);
-      if (fragments) fragments.push(fragment);
-      else byFaction.set(owner, [fragment]);
+      let state: ConnectionState = "owned";
+      let owner = 0;
+      if (skirmishLineIds.has(connection.id)) {
+        state = "skirmish";
+      } else if (lineOwners.has(connection.id)) {
+        owner = lineOwners.get(connection.id) ?? 0;
+      } else if (hasSupplyLineStatus) {
+        state = "contested";
+      } else {
+        owner =
+          ownerByBattlefield.get(connection.from) ??
+          ownerByBattlefield.get(connection.to) ??
+          0;
+      }
+      const key = `${state}:${state === "owned" ? owner : 0}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { state, owner, fragments: [] };
+        groups.set(key, group);
+      }
+      group.fragments.push(`M${from.x} ${from.y}L${to.x} ${to.y}`);
     }
-    return [...byFaction.entries()].map(([owner, fragments]) => ({
-      owner,
-      path: fragments.join(""),
+    return [...groups.values()].map((group) => ({
+      state: group.state,
+      owner: group.owner,
+      path: group.fragments.join(""),
     }));
-  }, [battlefieldsById, mapBattlefields, ownerByBattlefield, warMap]);
+  }, [battlefieldsById, mapBattlefields, ownerByBattlefield, skirmishLineIds, warMap]);
 
   const activeBattles = useMemo(() => new Set(warMap?.activeBattles ?? []), [warMap]);
 
@@ -496,6 +560,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const hoveredOwner = hoveredBattlefield ? (ownerByBattlefield.get(hoveredBattlefield.id) ?? 0) : 0;
   const hoveredInBattle = hoveredBattlefield ? activeBattles.has(hoveredBattlefield.id) : false;
   const hoveredActionGame = hoveredBattlefield ? actionGames.get(hoveredBattlefield.id) : undefined;
+  const hoveredSkirmish = hoveredBattlefield
+    ? skirmishByBattlefieldId.get(hoveredBattlefield.id)
+    : undefined;
   const hoveredStyle = hoveredBattlefield
     ? {
         left: `clamp(110px, ${((hoveredBattlefield.x - view.x) / view.width) * 100}%, calc(100% - 110px))`,
@@ -575,6 +642,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   <span style={{ color: LIVE_ACTION_COLOR }}>{formatNumber(liveActionRows.length)}</span>
                 </span>
                 <span>BATTLES STARTING: {formatNumber(startingBattleRows.length)}</span>
+                <span>
+                  SKIRMISHES:{" "}
+                  <span style={{ color: SKIRMISH_COLOR }}>
+                    {formatNumber(skirmishRows.length)}
+                  </span>
+                </span>
                 {war?.pointsNeededForVictory ? (
                   <span>{formatNumber(war.pointsNeededForVictory)} VP TARGET</span>
                 ) : null}
@@ -652,17 +725,38 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 preserveAspectRatio="none"
               />
               <g className="pointer-events-none">
-                {connectionPaths.map((connection) => (
-                  <path
-                    key={`connection-${connection.owner}`}
-                    d={connection.path}
-                    fill="none"
-                    stroke={factionColor(connection.owner)}
-                    strokeOpacity={connection.owner === 0 ? 0.3 : 0.55}
-                    strokeWidth={2 * markerScale}
-                    strokeLinecap="round"
-                  />
-                ))}
+                {connectionPaths.map((connection) => {
+                  const isSkirmish = connection.state === "skirmish";
+                  const isContested = connection.state === "contested";
+                  const stroke = isSkirmish
+                    ? SKIRMISH_COLOR
+                    : isContested
+                      ? factionColor(0)
+                      : factionColor(connection.owner);
+                  const strokeOpacity = isSkirmish
+                    ? 0.95
+                    : isContested
+                      ? 0.4
+                      : connection.owner === 0
+                        ? 0.3
+                        : 0.55;
+                  return (
+                    <path
+                      key={`connection-${connection.state}-${connection.owner}`}
+                      d={connection.path}
+                      fill="none"
+                      stroke={stroke}
+                      strokeOpacity={strokeOpacity}
+                      strokeWidth={(isSkirmish ? 2.7 : isContested ? 1.7 : 2) * markerScale}
+                      strokeLinecap="round"
+                      strokeDasharray={
+                        isContested
+                          ? `${5 * markerScale} ${4 * markerScale}`
+                          : undefined
+                      }
+                    />
+                  );
+                })}
               </g>
               <g className="pointer-events-none">
                 {mapBattlefields.map((battlefield) => {
@@ -816,6 +910,34 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               })}
 
               <g className="pointer-events-none">
+                {skirmishRows.map((skirmish) => (
+                  <g
+                    key={`skirmish-${skirmish.id}`}
+                    transform={`translate(${skirmish.x} ${skirmish.y})`}
+                  >
+                    <circle
+                      r={12.5 * markerScale}
+                      fill={SKIRMISH_COLOR}
+                      filter="url(#warmap-battle-glow-filter)"
+                      className="warmap-battle-glow"
+                    />
+                    <path
+                      d={`M ${-5.8 * markerScale} ${-5.8 * markerScale} L ${5.8 * markerScale} ${5.8 * markerScale} M ${5.8 * markerScale} ${-5.8 * markerScale} L ${-5.8 * markerScale} ${5.8 * markerScale}`}
+                      stroke="#0b0b0b"
+                      strokeWidth={4.8 * markerScale}
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={`M ${-5.8 * markerScale} ${-5.8 * markerScale} L ${5.8 * markerScale} ${5.8 * markerScale} M ${5.8 * markerScale} ${-5.8 * markerScale} L ${-5.8 * markerScale} ${5.8 * markerScale}`}
+                      stroke={SKIRMISH_COLOR}
+                      strokeWidth={2.5 * markerScale}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                ))}
+              </g>
+
+              <g className="pointer-events-none">
                 {MAP_DATA.capitals.map((capital) => {
                   const battlefield = battlefieldsById.get(capital.battlefieldId);
                   if (!battlefield) return null;
@@ -920,6 +1042,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     BATTLE RUNNING
                   </div>
                 ) : null}
+                {hoveredSkirmish ? (
+                  <div
+                    className="mt-1 font-mono text-[9px] font-black uppercase tracking-wider"
+                    style={{ color: SKIRMISH_COLOR }}
+                  >
+                    SKIRMISH // {hoveredSkirmish.otherName}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -948,6 +1078,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               <span className="flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
                 <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#00e5ff]" />
                 BATTLES RUNNING
+              </span>
+              <span className="flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
+                <span style={{ color: SKIRMISH_COLOR }}>✕</span>
+                SKIRMISHES
               </span>
             </div>
           </div>
