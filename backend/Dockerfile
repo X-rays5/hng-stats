@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked && \
     cp target/release/hng-stats /usr/local/bin/hng-stats
 
-FROM alpine:3.22 AS runtime
+FROM alpine:latest AS runtime
 RUN apk add --no-cache ca-certificates libpq postgresql-client && \
     addgroup -S hng && adduser -S -G hng hng && \
     mkdir -p /backups && chown -R hng:hng /backups
