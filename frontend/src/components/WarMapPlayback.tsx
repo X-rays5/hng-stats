@@ -317,6 +317,23 @@ export function WarMapPlayback({
               );
             })}
           </g>
+          {skirmishRows.map((skirmish) => (
+            <g key={`playback-skirmish-${skirmish.id}`} transform={`translate(${skirmish.x} ${skirmish.y})`}>
+              <circle r={5.5} fill={SKIRMISH_COLOR} opacity={0.25} />
+              <path
+                d="M -2.75 -2.75 L 2.75 2.75 M 2.75 -2.75 L -2.75 2.75"
+                stroke="#0b0b0b"
+                strokeWidth={2.4}
+                strokeLinecap="round"
+              />
+              <path
+                d="M -2.75 -2.75 L 2.75 2.75 M 2.75 -2.75 L -2.75 2.75"
+                stroke={SKIRMISH_COLOR}
+                strokeWidth={1.2}
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
           {MAP_DATA.capitals.map((capital) => {
             const battlefield = BATTLEFIELDS_BY_ID.get(capital.battlefieldId);
             if (!battlefield) return null;
@@ -378,23 +395,6 @@ export function WarMapPlayback({
               />
             );
           })}
-          {skirmishRows.map((skirmish) => (
-            <g key={`playback-skirmish-${skirmish.id}`} transform={`translate(${skirmish.x} ${skirmish.y})`}>
-              <circle r={11} fill={SKIRMISH_COLOR} opacity={0.25} />
-              <path
-                d="M -5.5 -5.5 L 5.5 5.5 M 5.5 -5.5 L -5.5 5.5"
-                stroke="#0b0b0b"
-                strokeWidth={4.5}
-                strokeLinecap="round"
-              />
-              <path
-                d="M -5.5 -5.5 L 5.5 5.5 M 5.5 -5.5 L -5.5 5.5"
-                stroke={SKIRMISH_COLOR}
-                strokeWidth={2.4}
-                strokeLinecap="round"
-              />
-            </g>
-          ))}
         </svg>
         <div className="pointer-events-none absolute top-2 right-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-1 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
           {formatDateTime(frame.capturedAt)}

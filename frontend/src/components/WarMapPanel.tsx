@@ -777,6 +777,34 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 })}
               </g>
 
+              <g className="pointer-events-none">
+                {skirmishRows.map((skirmish) => (
+                  <g
+                    key={`skirmish-${skirmish.id}`}
+                    transform={`translate(${skirmish.x} ${skirmish.y})`}
+                  >
+                    <circle
+                      r={6.25 * markerScale}
+                      fill={SKIRMISH_COLOR}
+                      filter="url(#warmap-battle-glow-filter)"
+                      className="warmap-battle-glow"
+                    />
+                    <path
+                      d={`M ${-2.9 * markerScale} ${-2.9 * markerScale} L ${2.9 * markerScale} ${2.9 * markerScale} M ${2.9 * markerScale} ${-2.9 * markerScale} L ${-2.9 * markerScale} ${2.9 * markerScale}`}
+                      stroke="#0b0b0b"
+                      strokeWidth={2.4 * markerScale}
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={`M ${-2.9 * markerScale} ${-2.9 * markerScale} L ${2.9 * markerScale} ${2.9 * markerScale} M ${2.9 * markerScale} ${-2.9 * markerScale} L ${-2.9 * markerScale} ${2.9 * markerScale}`}
+                      stroke={SKIRMISH_COLOR}
+                      strokeWidth={1.25 * markerScale}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                ))}
+              </g>
+
               {MAP_DATA.capitals.map((capital) => {
                 const battlefield = battlefieldsById.get(capital.battlefieldId);
                 if (!battlefield) return null;
@@ -908,34 +936,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </g>
                 );
               })}
-
-              <g className="pointer-events-none">
-                {skirmishRows.map((skirmish) => (
-                  <g
-                    key={`skirmish-${skirmish.id}`}
-                    transform={`translate(${skirmish.x} ${skirmish.y})`}
-                  >
-                    <circle
-                      r={12.5 * markerScale}
-                      fill={SKIRMISH_COLOR}
-                      filter="url(#warmap-battle-glow-filter)"
-                      className="warmap-battle-glow"
-                    />
-                    <path
-                      d={`M ${-5.8 * markerScale} ${-5.8 * markerScale} L ${5.8 * markerScale} ${5.8 * markerScale} M ${5.8 * markerScale} ${-5.8 * markerScale} L ${-5.8 * markerScale} ${5.8 * markerScale}`}
-                      stroke="#0b0b0b"
-                      strokeWidth={4.8 * markerScale}
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d={`M ${-5.8 * markerScale} ${-5.8 * markerScale} L ${5.8 * markerScale} ${5.8 * markerScale} M ${5.8 * markerScale} ${-5.8 * markerScale} L ${-5.8 * markerScale} ${5.8 * markerScale}`}
-                      stroke={SKIRMISH_COLOR}
-                      strokeWidth={2.5 * markerScale}
-                      strokeLinecap="round"
-                    />
-                  </g>
-                ))}
-              </g>
 
               <g className="pointer-events-none">
                 {MAP_DATA.capitals.map((capital) => {
