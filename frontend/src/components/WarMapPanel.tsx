@@ -733,24 +733,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         opacity={0.9}
                       />
                     ) : null}
-                    <text
-                      x={battlefield.x}
-                      y={battlefield.y - (hovered ? 20 : 17) * markerScale}
-                      textAnchor="middle"
-                      className="select-none"
-                      fill="#ffffff"
-                      stroke="#000000"
-                      strokeWidth={3.5 * markerScale}
-                      paintOrder="stroke"
-                      style={{
-                        fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
-                        fontSize: 19 * markerScale,
-                        fontWeight: 800,
-                        letterSpacing: "-0.03em",
-                      }}
-                    >
-                      {capital.name}
-                    </text>
                   </g>
                 );
               })}
@@ -832,6 +814,35 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </g>
                 );
               })}
+
+              <g className="pointer-events-none">
+                {MAP_DATA.capitals.map((capital) => {
+                  const battlefield = battlefieldsById.get(capital.battlefieldId);
+                  if (!battlefield) return null;
+                  const hovered = hoveredId === capital.battlefieldId;
+                  return (
+                    <text
+                      key={`capital-label-${capital.battlefieldId}`}
+                      x={battlefield.x}
+                      y={battlefield.y - (hovered ? 20 : 17) * markerScale}
+                      textAnchor="middle"
+                      className="select-none"
+                      fill="#ffffff"
+                      stroke="#000000"
+                      strokeWidth={3.5 * markerScale}
+                      paintOrder="stroke"
+                      style={{
+                        fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+                        fontSize: 19 * markerScale,
+                        fontWeight: 800,
+                        letterSpacing: "-0.03em",
+                      }}
+                    >
+                      {capital.name}
+                    </text>
+                  );
+                })}
+              </g>
             </svg>
 
             <div className="absolute top-3 right-3 flex items-center gap-1">
