@@ -16,7 +16,7 @@ use crate::hng::client::{
 use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
     MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot,
-    WarMapActionGame, WarMapBattlefield, WarMapSnapshot, WarStats,
+    WarMapActionGame, WarMapBattlefield, WarMapSnapshot, WarMapSupplyLine, WarStats,
 };
 use crate::net::BufferedTcp;
 use crate::settings::{SettingsDiscovery, address_to_string};
@@ -997,6 +997,24 @@ fn convert_war_map(
             }
         })
         .collect();
+    let supply_lines = map
+        .supply_line_statuses
+        .into_iter()
+        .map(|status| {
+            let faction_template_id = if status.faction_id == "0" {
+                0
+            } else {
+                faction_templates
+                    .get(status.faction_id.as_str())
+                    .copied()
+                    .unwrap_or(0)
+            };
+            WarMapSupplyLine {
+                supply_line_id: status.supply_line_id,
+                faction_template_id,
+            }
+        })
+        .collect();
     let mut active_battles: Vec<String> = map
         .active_battles
         .into_iter()
@@ -1006,6 +1024,7 @@ fn convert_war_map(
     active_battles.dedup();
     WarMapSnapshot {
         battlefields,
+        supply_lines,
         active_battles,
         action_games,
     }

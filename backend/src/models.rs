@@ -241,10 +241,19 @@ pub struct WarMapActionGame {
     pub ending: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapSupplyLine {
+    pub supply_line_id: String,
+    pub faction_template_id: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WarMapSnapshot {
     pub battlefields: Vec<WarMapBattlefield>,
+    #[serde(default)]
+    pub supply_lines: Vec<WarMapSupplyLine>,
     pub active_battles: Vec<String>,
     pub action_games: Vec<WarMapActionGame>,
 }

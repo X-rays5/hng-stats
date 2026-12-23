@@ -140,6 +140,13 @@ message battlefieldstatus {
   int64 defencesetupid = 6;
 }
 
+message supplylinestatus {
+  sfixed64 id = 1;
+  int64 warid = 2;
+  int64 factionid = 3;
+  int64 supplylineid = 4;
+}
+
 message battle {
   sfixed64 id = 1;
   int64 warid = 2;

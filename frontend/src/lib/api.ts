@@ -187,8 +187,14 @@ export interface WarMapActionGame {
   ending: boolean;
 }
 
+export interface WarMapSupplyLine {
+  supplyLineId: string;
+  factionTemplateId: number;
+}
+
 export interface WarMapSnapshot {
   battlefields: WarMapBattlefield[];
+  supplyLines?: WarMapSupplyLine[];
   activeBattles: string[];
   actionGames: WarMapActionGame[];
 }
