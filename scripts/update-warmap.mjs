@@ -32,6 +32,18 @@ const CAPITAL_FIELDS = {
   4: { name: "victoryPoints", type: "int32" },
 };
 
+const ACCESSPOINT_FIELDS = {
+  1: { name: "id", type: "int64" },
+  3: { name: "template", type: "int64" },
+  4: { name: "battlefield", type: "int64" },
+};
+
+const SUPPLYLINE_FIELDS = {
+  1: { name: "id", type: "int64" },
+  3: { name: "accesspoint1Id", type: "int64" },
+  4: { name: "accesspoint2Id", type: "int64" },
+};
+
 function usage(message) {
   if (message) console.error(`error: ${message}`);
   console.error(
@@ -217,6 +229,8 @@ function roundCoord(value) {
 function buildWarMap(sourceDir) {
   const battlefieldsRaw = readTable(sourceDir, "battlefield", "battlefield", BATTLEFIELD_FIELDS);
   const capitalsRaw = readTable(sourceDir, "capital", "capital", CAPITAL_FIELDS);
+  const accesspointsRaw = readTable(sourceDir, "accesspoint", "accesspoint", ACCESSPOINT_FIELDS);
+  const supplylinesRaw = readTable(sourceDir, "supplyline", "supplyline", SUPPLYLINE_FIELDS);
 
   // Preserve the original layout order used by the existing frontend data file.
   const orderedBattlefields = [...battlefieldsRaw].reverse();
@@ -243,7 +257,23 @@ function buildWarMap(sourceDir) {
     };
   });
 
-  return { mapSize: MAP_SIZE, battlefields, capitals };
+  const accesspointBattlefield = new Map(
+    accesspointsRaw.map((accesspoint) => [accesspoint.id.toString(), accesspoint.battlefield.toString()]),
+  );
+  const connections = [];
+  for (const supplyline of supplylinesRaw) {
+    const from = accesspointBattlefield.get(supplyline.accesspoint1Id.toString());
+    const to = accesspointBattlefield.get(supplyline.accesspoint2Id.toString());
+    if (!from || !to || from === to) continue;
+    if (!battlefieldNames.has(from) || !battlefieldNames.has(to)) continue;
+    connections.push({
+      id: supplyline.id.toString(),
+      from,
+      to,
+    });
+  }
+
+  return { mapSize: MAP_SIZE, battlefields, capitals, connections };
 }
 
 function main() {
@@ -262,7 +292,7 @@ function main() {
       process.exit(1);
     }
     console.log(
-      `war map is up to date: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals`,
+      `war map is up to date: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals, ${generated.connections.length} connections`,
     );
     return;
   }
@@ -270,7 +300,7 @@ function main() {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, generatedText, "utf8");
   console.log(
-    `updated ${out}: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals`,
+    `updated ${out}: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals, ${generated.connections.length} connections`,
   );
 }
 
