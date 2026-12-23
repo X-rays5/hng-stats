@@ -11,6 +11,7 @@ interface StatusBannerProps {
 
 export function StatusBanner({ latest, latestError }: StatusBannerProps) {
   const now = useNow(1000);
+  const stale = Boolean(latest && now - latest.capturedAt > 15 * 60 * 1000);
   const { notify, dismiss } = useNotifications();
 
   useEffect(() => {
@@ -31,11 +32,11 @@ export function StatusBanner({ latest, latestError }: StatusBannerProps) {
         message: latest.irc.error,
         variant: "warning",
       };
-    } else if (latest && now - latest.capturedAt > 15 * 60 * 1000) {
+    } else if (latest && stale) {
       notification = {
         key: "latest-status",
         title: "STALE DATA",
-        message: `Last snapshot was ${formatRelative(latest.capturedAt, now)}. Cron may not be running.`,
+        message: `Last snapshot was ${formatRelative(latest.capturedAt, Date.now())}. Cron may not be running.`,
         variant: "warning",
       };
     }
@@ -45,7 +46,7 @@ export function StatusBanner({ latest, latestError }: StatusBannerProps) {
     } else {
       dismiss("latest-status");
     }
-  }, [dismiss, latest, latestError, notify, now]);
+  }, [dismiss, latest, latestError, notify, stale]);
 
   return null;
 }

@@ -185,7 +185,7 @@ export function StatusView({ status, isLoading, error, hours, onHoursChange, pal
   const [filter, setFilter] = useState<Category>("all");
   const trendsQuery = useStatusTrends(hours, refetchInterval);
   const trends = trendsQuery.data;
-  const now = useNow(1000);
+  const now = useNow(15_000);
   const { notify, dismiss } = useNotifications();
 
   useEffect(() => {
