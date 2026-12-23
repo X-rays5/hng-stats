@@ -95,7 +95,7 @@ jobs:
         run: echo "nightly_version=" >> "$GITHUB_OUTPUT"
 
   build-images:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     needs: [determine-build-type, check-nightly-changes]
     if: |
       always() &&
@@ -106,19 +106,34 @@ jobs:
       packages: write
     strategy:
       fail-fast: true
-      # Build one component/platform at a time to avoid parallel QEMU/Rust load.
-      max-parallel: 1
       matrix:
         include:
           - component: backend
+            arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+            context: ./backend
+            dockerfile: ./backend/Dockerfile
+          - component: backend
+            arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
             context: ./backend
             dockerfile: ./backend/Dockerfile
           - component: frontend
+            arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+            context: ./frontend
+            dockerfile: ./frontend/Dockerfile
+          - component: frontend
+            arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
             context: ./frontend
             dockerfile: ./frontend/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -126,56 +141,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push ${{ matrix.component }} image by digest (amd64)
-        id: build_amd64
+      - name: Build and push ${{ matrix.component }} image by digest (${{ matrix.arch }})
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           outputs: type=image,name=ghcr.io/x-rays5/hng-stats-${{ matrix.component }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.component }}-amd64
-          cache-to: type=gha,scope=${{ matrix.component }}-amd64,mode=max
-      - name: Export amd64 digest
+          cache-from: type=gha,scope=${{ matrix.component }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.component }}-${{ matrix.arch }},mode=max
+      - name: Export ${{ matrix.arch }} digest
         shell: bash
         run: |
           set -euo pipefail
-          digest="${{ steps.build_amd64.outputs.digest }}"
+          digest="${{ steps.build.outputs.digest }}"
           test -n "$digest"
           mkdir -p /tmp/digests
-          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}-amd64.txt"
-          cat "/tmp/digests/digest-${{ matrix.component }}-amd64.txt"
-      - name: Upload amd64 digest artifact
+          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}-${{ matrix.arch }}.txt"
+          cat "/tmp/digests/digest-${{ matrix.component }}-${{ matrix.arch }}.txt"
+      - name: Upload ${{ matrix.arch }} digest artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: digest-${{ matrix.component }}-amd64
-          path: /tmp/digests/digest-${{ matrix.component }}-amd64.txt
-          if-no-files-found: error
-          retention-days: 1
-      - name: Build and push ${{ matrix.component }} image by digest (arm64)
-        id: build_arm64
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/arm64
-          outputs: type=image,name=ghcr.io/x-rays5/hng-stats-${{ matrix.component }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.component }}-arm64
-          cache-to: type=gha,scope=${{ matrix.component }}-arm64,mode=max
-      - name: Export arm64 digest
-        shell: bash
-        run: |
-          set -euo pipefail
-          digest="${{ steps.build_arm64.outputs.digest }}"
-          test -n "$digest"
-          mkdir -p /tmp/digests
-          echo "$digest" > "/tmp/digests/digest-${{ matrix.component }}-arm64.txt"
-          cat "/tmp/digests/digest-${{ matrix.component }}-arm64.txt"
-      - name: Upload arm64 digest artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: digest-${{ matrix.component }}-arm64
-          path: /tmp/digests/digest-${{ matrix.component }}-arm64.txt
+          name: digest-${{ matrix.component }}-${{ matrix.arch }}
+          path: /tmp/digests/digest-${{ matrix.component }}-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 1
 
