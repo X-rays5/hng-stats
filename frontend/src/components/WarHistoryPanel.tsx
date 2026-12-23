@@ -5,7 +5,8 @@ import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useNotifications } from "@/components/NotificationCenter";
 import { ChartCard } from "@/components/ChartCard";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
-import { useWarHistory, useWars } from "@/hooks/useStats";
+import { WarMapPlayback } from "@/components/WarMapPlayback";
+import { useWarHistory, useWarMapHistory, useWars } from "@/hooks/useStats";
 import type { WarHistorySummary } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -26,6 +27,8 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
 
   const warHistoryQuery = useWarHistory(activeWarId);
   const warHistory = warHistoryQuery.data;
+  const warMapHistoryQuery = useWarMapHistory(activeWarId);
+  const warMapHistory = warMapHistoryQuery.data;
   const { notify, dismiss } = useNotifications();
 
   const warsError = warsQuery.error instanceof Error ? warsQuery.error.message : warsQuery.error ? String(warsQuery.error) : null;
@@ -34,6 +37,12 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
       ? warHistoryQuery.error.message
       : warHistoryQuery.error
         ? String(warHistoryQuery.error)
+        : null;
+  const warMapHistoryError =
+    warMapHistoryQuery.error instanceof Error
+      ? warMapHistoryQuery.error.message
+      : warMapHistoryQuery.error
+        ? String(warMapHistoryQuery.error)
         : null;
 
   useEffect(() => {
@@ -231,6 +240,25 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                 </ChartCard>
                               </div>
                             )}
+
+                            <ChartCard
+                              title="War Map Evolution"
+                              tag="H//06"
+                              meta={
+                                warMapHistory
+                                  ? `${warMapHistory.frames.length} FRAMES // ${Math.max(1, Math.round(warMapHistory.intervalMs / 3_600_000))}H RES`
+                                  : undefined
+                              }
+                            >
+                              <WarMapPlayback
+                                warId={war.warId}
+                                frames={warMapHistory?.frames ?? []}
+                                intervalMs={warMapHistory?.intervalMs ?? 60 * 60 * 1000}
+                                isLoading={warMapHistoryQuery.isLoading && !warMapHistory}
+                                error={warMapHistoryError}
+                                palette={palette}
+                              />
+                            </ChartCard>
                           </div>
                         ) : null
                       }

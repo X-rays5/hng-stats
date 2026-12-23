@@ -8,6 +8,7 @@ import {
   fetchStatusLatest,
   fetchStatusTrends,
   fetchWarHistory,
+  fetchWarMapHistory,
   fetchWars,
   type TimeRange,
 } from "@/lib/api";
@@ -60,6 +61,16 @@ export function useWarHistory(warId: string | null, refetchInterval = DEFAULT_RE
   return useQuery({
     queryKey: ["war-history", warId],
     queryFn: () => fetchWarHistory(warId as string),
+    enabled: Boolean(warId),
+    refetchInterval,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useWarMapHistory(warId: string | null, refetchInterval = DEFAULT_REFETCH_MS) {
+  return useQuery({
+    queryKey: ["war-map-history", warId],
+    queryFn: () => fetchWarMapHistory(warId as string),
     enabled: Boolean(warId),
     refetchInterval,
     refetchOnWindowFocus: false,

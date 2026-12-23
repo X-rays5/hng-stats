@@ -256,6 +256,17 @@ export interface WarHistoryResponse {
   rows: HistoryRow[];
 }
 
+export interface WarMapHistoryFrame {
+  capturedAt: number;
+  warMap: WarMapSnapshot;
+}
+
+export interface WarMapHistoryResponse {
+  warId: string;
+  intervalMs: number;
+  frames: WarMapHistoryFrame[];
+}
+
 export interface ServerSampleRow {
   id?: number;
   capturedAt: number;
@@ -390,6 +401,10 @@ export function fetchWars(): Promise<WarHistoryListResponse> {
 
 export function fetchWarHistory(warId: string): Promise<WarHistoryResponse> {
   return getJson<WarHistoryResponse>(`/api/wars/history?warId=${encodeURIComponent(warId)}`);
+}
+
+export function fetchWarMapHistory(warId: string): Promise<WarMapHistoryResponse> {
+  return getJson<WarMapHistoryResponse>(`/api/wars/map-history?warId=${encodeURIComponent(warId)}`);
 }
 
 export function fetchStatusLatest(): Promise<StatusLatest> {
