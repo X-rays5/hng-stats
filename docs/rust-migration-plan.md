@@ -48,6 +48,8 @@ hng-stats/
 │  ├─ vite.config.ts        # plain React + Tailwind + dev proxy
 │  └─ src/
 ├─ docs/
+├─ postgres/
+│  └─ init/                 # creates hng_migrate + hng_app roles/db bootstrap
 ├─ docker-compose.yml
 ├─ .env.example
 ├─ .github/workflows/
@@ -131,10 +133,11 @@ Protocol hazards to encode deliberately:
 - Waiting queue dedupe: key includes all queue dimensions except hosting center name/count; use `f32::to_bits()` for float fields in the key (normalize `-0.0`/NaN); take max `count` per group; sum `max(0,count)`; weight wait average with `max(1,count)`.
 - Keep `id != "0" || pingServiceConnect` filter and `address = hc.pingServiceConnect` verbatim.
 - Preserve chat self adjustments and counting semantics: subtract the poller's own chat connection from `totalUsers`, subtract poller self-nicks from faction channel counts, keep first-successful-join `gotCounts` behavior, and retain `rawUsers - 1` handling.
-- Preserve `settings.js` behavior:
+- **Configurable settings URL (confirmed requirement):** all discovery is driven by `SETTINGS_URL` (default `http://game.hng-group.com/settings.js`); no hardcoded target elsewhere.
+  - `SETTINGS_URL` is configurable per deployment and validated as http/https URL; probe sample address uses the configured URL
   - `GAME_SERVERS` and `IRC_SERVER` env overrides
-  - fallback chain env -> discovered -> last-known-good DB -> hardcoded defaults
-  - multiline regex, tileserver/account + extra hng-group.com host extraction (restrict to http/https and consider host allowlist)
+  - fallback chain env -> discovered from `SETTINGS_URL` -> last-known-good DB for that settings URL -> safe defaults only when using the default settings URL; for custom `SETTINGS_URL`, do not silently fall back to hardcoded hng-group endpoints (require env overrides or fail with recorded error)
+  - multiline regex, tileserver/account + extra host extraction from settings.js; restrict extracted hosts to http/https and derive allowed host domain from configured `SETTINGS_URL`/env allowlist rather than hardcoded `hng-group.com` where possible
   - identical `address` formats: `host:port` for files, URL for web, raw `pingServiceConnect` for action
 - Geo lookup is best-effort and configurable; optional disable for tests/rate limits. `ip-api.com/batch` response items keyed by `query` (order not guaranteed); fallback `ipwho.is` for small batches.
 - For HTTP probes using GET (`account`), drop/cancel the response body without reading it; keep shared `reqwest` client pooling/timeouts.
@@ -188,9 +191,7 @@ Schema/type notes:
   - ensure integral numbers serialize like JS (not `398.0`) where exact parity matters
   - prefer typed `QueryableByName` structs with snake_case SQL columns + serde camelCase DTOs over untyped row maps for the wide history queries
   - avoid blocking runtime: use `diesel-async` pool + query timeouts
-- D1 cutover:
-  - if importing history, write an importer handling duplicate `captured_at`, type conversions, JSONB validation, sequence resets, and row-count/checksum parity
-  - if starting fresh, document that decision before Phase 9
+- **Cutover data decision (confirmed):** start with a fresh Postgres database (DB wipe is fine; no D1 history import). No importer is needed; keep the existing Cloudflare deployment running until Rust parity is verified, then switch over with a clean DB.
 
 ## Valkey usage
 
@@ -267,7 +268,7 @@ Maintain exact current JSON shapes:
 - `GET /api/status/latest` — empty DB returns full object with `capturedAt: null`, `overallStatus: "unknown"`, zero summary, `servers: []`
 - `GET /api/status/history?hours=…&address=…` — `{ from, to, rows }` (no `bucketMs`)
 - `GET /api/status/trends?hours=…` — all five category objects always present, sorted points, exact rounding/bucketMs, ordered HTTP statuses; `categoryOf` maps `settings` to `web` consistently in both latest status and trends
-- `POST /api/refresh` — bearer token only (query-token `?token=` removal is a documented breaking change); constant-time compare; `403 {"error":"Forbidden"}`; `409` if in-flight; `502 {error, snapshot}` on poll failure; `no-store`
+- `POST /api/refresh` — **bearer token only (confirmed)**; drop legacy `?token=` query auth (documented breaking change); constant-time compare; `403 {"error":"Forbidden"}`; `409` if in-flight; `502 {error, snapshot}` on poll failure; `no-store`
 - `GET /api/events` — SSE
 
 Error/caching parity:
@@ -337,23 +338,24 @@ Compose example:
 ```yaml
 services:
   postgres:
-    image: postgres:19-alpine
+    image: postgres:alpine # latest upstream Alpine release; verify current tag/path in CI
     environment:
-      POSTGRES_USER: hng
+      POSTGRES_USER: hng_migrate
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: hng_stats
     volumes:
       # Postgres 18+ official image layout; verify tag/path at implementation time
       - postgres_data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hng -d hng_stats"]
+      test: ["CMD-SHELL", "pg_isready -U hng_migrate -d hng_stats"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
   valkey:
-    image: valkey/valkey:8-alpine # pin exact stable tag at implementation
+    image: valkey/valkey:latest # latest upstream release; verify Alpine tag in CI
     volumes:
       - valkey_data:/data
     healthcheck:
@@ -370,12 +372,13 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
     environment:
-      DATABASE_URL: postgres://hng:${POSTGRES_PASSWORD}@postgres:5432/hng_stats
+      DATABASE_URL: postgres://hng_app:${HNG_APP_PASSWORD:?set HNG_APP_PASSWORD}@postgres:5432/hng_stats
+      MIGRATE_DATABASE_URL: postgres://hng_migrate:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/hng_stats
       VALKEY_URL: redis://valkey:6379
       HNG_USER: ${HNG_USER:?set HNG_USER}
       HNG_PASS: ${HNG_PASS:?set HNG_PASS}
       REFRESH_TOKEN: ${REFRESH_TOKEN:?set REFRESH_TOKEN}
-      SETTINGS_URL: http://game.hng-group.com/settings.js
+      SETTINGS_URL: ${SETTINGS_URL:-http://game.hng-group.com/settings.js}
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
       RUST_LOG: info
       POLL_CRON: "0 */5 * * * *"
@@ -417,20 +420,20 @@ volumes:
 Hardening:
 
 - Postgres and Valkey not exposed publicly; internal network only
-- **Least-privilege Postgres roles:** use separate `hng_migrate` (owner/DDL, migrations) and `hng_app` (runtime DML/read) roles where practical; run migrations via owner role at startup or one-shot migration job, app runtime uses DML role
+- **Least-privilege Postgres roles (confirmed):** use separate `hng_migrate` (owner/DDL, migrations) and `hng_app` (runtime DML/read) roles; init script/compose creates both roles, backend uses `MIGRATE_DATABASE_URL` only for startup migrations and `DATABASE_URL` (hng_app) for all runtime queries
 - Secrets from `.env`/Docker secrets/SOPS/secret manager, never hardcoded; `.dockerignore` excludes `.env`, `.dev.vars`, `target`, backups, `node_modules`
 - Consider Postgres TLS if DB is ever outside the compose network; Valkey auth if ever published; document secrets rotation procedure
 - **Log rotation:** configure Docker `json-file` logging `max-size`/`max-file` for all services so logs can't fill host disk; ship/alert on poll/backup failures and stale data
-- **Production TLS / reverse proxy:** the frontend nginx container is the single direct entrypoint (HTTP `8080`) serving both SPA and proxied backend API; production can optionally place Caddy/Traefik/external nginx/Cloudflare Tunnel in front for TLS with SSE-safe buffering/timeouts, security headers/HSTS, and upstream DNS re-resolution; document both direct-use and reverse-proxy setup in `DEPLOYMENT.md`
+- **Production TLS / reverse proxy:** optional and outside this repo's concern. The frontend nginx container is the single direct entrypoint (HTTP `8080`) serving both SPA and proxied backend API; users may access directly or place any TLS reverse proxy/tunnel in front themselves. Docs briefly note SSE-safe proxy settings only.
 - **Cron timezone:** enforce/document UTC for `POLL_CRON` and `BACKUP_CRON` (`TZ=UTC` in containers) so backup/poll schedules don't shift with server timezone
 - Backend/frontend non-root; `/backups` writable by backend UID
 - Runtime image: `ca-certificates`, `libpq5`, matching Postgres 19 `pg_dump`/`pg_restore`; exec-form `CMD ["/usr/local/bin/hng-stats"]`
 - **Alpine base images** (all images Alpine where practical):
   - Backend builder: `rust:1.91-alpine` (musl target) with build deps (`musl-dev`, `pkg-config`, `libpq-dev`, `protobuf-dev`/`protoc`, `gcc`/`clang`, `cargo-chef`)
-  - Backend runtime: `alpine:3.22+` minimal with only `ca-certificates`, `libpq`, and a PostgreSQL 19 `pg_dump`/`pg_restore` client (verify `pg_dump --version` in CI; if Alpine's package isn't 19 yet, use a dedicated `postgres:19-alpine` backup sidecar or explicitly vendor/copy the matching client)
+  - Backend runtime: `alpine:3.22+` minimal with only `ca-certificates`, `libpq`, and a latest PostgreSQL `pg_dump`/`pg_restore` client matching the latest server major (verify `pg_dump --version` in CI; if Alpine's package lags, use a `postgres:alpine` backup sidecar or explicitly vendor/copy the matching client)
   - Use `rustls-tls` for reqwest so no OpenSSL runtime dependency is needed
-  - Frontend build: `node:alpine` (pin Node LTS compatible with Vite 8); runtime: `nginx:alpine` or unprivileged nginx Alpine image
-  - Postgres: `postgres:19-alpine`; Valkey: `valkey/valkey:8-alpine`
+  - Frontend build: `node:alpine` (latest Node LTS compatible with Vite 8); runtime: `nginx:alpine` or unprivileged nginx Alpine image
+  - Postgres: `postgres:alpine` (latest upstream Alpine release); Valkey: `valkey/valkey:latest` (latest upstream; use Alpine variant if available)
   - Keep all compilers/build deps in builder stages only; run backend/frontend as non-root; use `hng-stats healthcheck` exec probe so runtime doesn't need curl/wget
 - Backend Dockerfile: cargo-chef + sccache/BuildKit/GHA cache, copy `proto/` before cook, `--locked`
 - Frontend multi-stage Node build with devDeps + nginx runtime; copy `dist/`
@@ -441,6 +444,7 @@ Hardening:
 
 ```env
 DATABASE_URL=
+MIGRATE_DATABASE_URL=
 VALKEY_URL=redis://valkey:6379
 HNG_USER=
 HNG_PASS=
@@ -515,7 +519,8 @@ Process:
 - `latest` must not move for prerelease/nightly tags.
 - Workflow `concurrency` with `cancel-in-progress: false` to serialize tags/nightly sharing `latest`.
 - Optional provenance/SBOM requires `id-token: write`/`attestations: write`.
-- Document GHCR package visibility/auth for compose pulls (new packages default private).
+- **Public GHCR packages (confirmed):** images are `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend`; make packages public so compose can pull without credentials.
+- **Multi-arch (confirmed):** build/push `linux/amd64,linux/arm64` for both images using Buildx/QEMU; all base images (`rust:alpine`, `node:alpine`, `nginx:alpine`, `alpine`, `postgres:alpine`, `valkey:latest`) are multi-arch; CI validates native amd64 and buildx cross-build for both.
 
 ## Implementation phases
 
@@ -559,10 +564,9 @@ Process:
    - `ci.yml`, `diesel-test.yml`, `build-and-release.yml`
    - Two-image digest-then-tag release flow, nightly + concurrency guard
 
-9. **Phase 9 — Data migration + cutover**
-   - Export D1 backup **before** touching Cloudflare, even if starting Postgres fresh; keep export archived
-   - Decide D1 history import vs fresh start; implement importer/parity check if importing
-   - Deploy compose stack behind production TLS/reverse proxy, verify parity, smoke restore
+9. **Phase 9 — Cutover (fresh DB confirmed)**
+   - Start fresh Postgres (DB wipe is fine; no D1 history import)
+   - Deploy compose stack with the single frontend nginx entrypoint, verify live polling/API/SSE and smoke restore
    - Keep Worker available until Rust stack handles live polling + history for at least 24h; then switch domain/proxy and retire Cloudflare config/scripts
    - Rollback plan: switch reverse proxy/DNS back to Cloudflare; document API additive/backward-compatible rolling updates so frontend/backend images can update independently
 
@@ -572,15 +576,21 @@ Process:
     - Optional metrics dashboards, image scans, SBOM/provenance, Dependabot/Renovate, rust-toolchain.toml
     - Update docs/runbook/DEPLOYMENT.md with TLS, backup/restore, role setup, secret rotation, cutover/rollback
 
+## Confirmed decisions
+
+- Fresh Postgres database (DB wipe fine; no D1 history import)
+- GHCR images `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend`, public
+- Single public entrypoint via frontend nginx on `8080:80`; backend internal
+- PostgreSQL and Valkey track latest upstream releases/Alpine variants; verify tags in CI
+- Multi-arch images: `linux/amd64` + `linux/arm64`
+- Multiple Postgres roles: `hng_migrate` (DDL) and `hng_app` (runtime DML)
+- Refresh endpoint bearer-only (`?token=` removed)
+- `SETTINGS_URL` fully configurable; no hardcoded upstream target/fallback leaks
+- Backups are local disk/volume only; external host backup handles offsite retention
+- TLS terminator is optional and out of scope for this repo
+
 ## Open decisions
 
-- Migrate existing D1 history or start fresh
-- Confirm GHCR image names (`hng-stats-backend`, `hng-stats-frontend`) and public visibility
-- Expose only frontend port `8080:80` (recommended)
-- Pin exact Valkey major/version at implementation time; verify `postgres:19-alpine` tag and data-dir layout
-- Build `linux/amd64` only or also `linux/arm64`
-- Keep Cloudflare deployment running until parity is verified
-- Backups are local disk/volume only; external host backup handles offsite retention (confirmed)
-- TLS terminator choice: Caddy vs Traefik vs external nginx vs Cloudflare Tunnel
-- Separate Postgres migrate/app roles now or single role initially
-- Refresh endpoint: confirm removal of `?token=` query auth (keeps bearer only)
+- Expose only frontend port `8080:80` (recommended) or another host port
+- Keep Cloudflare deployment running until parity is verified (recommended)
+- Verify current upstream image tags (`postgres:alpine`, `valkey/valkey:latest`/Alpine) and Postgres 18+ data-dir layout at implementation time
