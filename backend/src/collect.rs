@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::cache::Cache;
 use crate::chat::{IrcProbeResult, derive_irc_password, irc_channels_for_war, probe_irc_server};
@@ -422,6 +422,47 @@ pub struct CollectOptions {
     pub cache: Arc<Cache>,
     pub http_client: Arc<reqwest::Client>,
     pub captured_at: i64,
+    pub session: Option<Arc<tokio::sync::Mutex<Option<HngSession>>>>,
+}
+
+async fn login_on_up_gateways(
+    opts: &CollectOptions,
+    game_probes: &[GameProbe],
+    up_indices: &[usize],
+    servers: &mut [ServerStatusSample],
+) -> (Option<HngSession>, Option<GameServerInfo>, Option<String>) {
+    let mut session: Option<HngSession> = None;
+    let mut primary_info: Option<GameServerInfo> = None;
+    let mut login_error: Option<String> = None;
+
+    for &idx in up_indices {
+        let probe = &game_probes[idx];
+        match HngClient::connect(&probe.addr, TCP_CONNECT_TIMEOUT).await {
+            Ok(client) => match login_hng(client, &opts.username, &opts.password).await {
+                Ok(logged_in) => {
+                    info!("Authenticated new game session");
+                    session = Some(logged_in);
+                    primary_info = probe.info.clone();
+                    break;
+                }
+                Err(err) => {
+                    let message = err.to_string();
+                    login_error = Some(message.clone());
+                    if let Some(sample) = servers
+                        .iter_mut()
+                        .find(|s| s.address == probe.sample.address && s.server_type == "game")
+                    {
+                        sample.status = "degraded".to_string();
+                        sample.error = Some(message);
+                    }
+                }
+            },
+            Err(err) => {
+                login_error = Some(err.to_string());
+            }
+        }
+    }
+    (session, primary_info, login_error)
 }
 
 pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
@@ -525,35 +566,36 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         return snapshot;
     }
 
+    let existing = match opts.session.as_ref() {
+        Some(slot) => slot.lock().await.take(),
+        None => None,
+    };
+    let mut reused_session = false;
     let mut session: Option<HngSession> = None;
     let mut primary_info: Option<GameServerInfo> = None;
     let mut login_error: Option<String> = None;
 
-    for idx in up_indices {
-        let probe = &game_probes[idx];
-        match HngClient::connect(&probe.addr, TCP_CONNECT_TIMEOUT).await {
-            Ok(client) => match login_hng(client, &opts.username, &opts.password).await {
-                Ok(logged_in) => {
-                    session = Some(logged_in);
-                    primary_info = probe.info.clone();
-                    break;
-                }
-                Err(err) => {
-                    let message = err.to_string();
-                    login_error = Some(message.clone());
-                    if let Some(sample) = servers
-                        .iter_mut()
-                        .find(|s| s.address == probe.sample.address && s.server_type == "game")
-                    {
-                        sample.status = "degraded".to_string();
-                        sample.error = Some(message);
-                    }
-                }
-            },
+    if let Some(mut existing) = existing {
+        match existing.client.query_server_info(SERVER_INFO_TIMEOUT).await {
+            Ok(info) => {
+                info!("Reusing persistent game session");
+                reused_session = true;
+                primary_info = Some(info);
+                session = Some(existing);
+            }
             Err(err) => {
-                login_error = Some(err.to_string());
+                warn!(error = %err, "Persistent game session unavailable; re-authenticating");
+                existing.client.close();
             }
         }
+    }
+
+    if session.is_none() {
+        let (logged_in, info, error) =
+            login_on_up_gateways(&opts, &game_probes, &up_indices, &mut servers).await;
+        session = logged_in;
+        primary_info = info;
+        login_error = error;
     }
 
     let (Some(mut session), Some(primary_info)) = (session, primary_info) else {
@@ -573,11 +615,54 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
     snapshot.total_online = Some(primary_info.onlineplayers);
     snapshot.players_in_war = Some(primary_info.players_in_war);
 
-    match session
+    let mut war_result = session
         .client
         .query_war_catalogue(crate::hng::client::WAR_CATALOGUE_TIMEOUT)
-        .await
-    {
+        .await;
+    if war_result.is_err() && reused_session {
+        let failure = war_result
+            .as_ref()
+            .err()
+            .map(|err| err.to_string())
+            .unwrap_or_default();
+        warn!(error = %failure, "Persistent game session request failed; re-authenticating");
+        let old_session = session;
+        old_session.client.close();
+        let (relogged, relogin_info, relogin_error) =
+            login_on_up_gateways(&opts, &game_probes, &up_indices, &mut servers).await;
+        match (relogged, relogin_info) {
+            (Some(new_session), Some(new_info)) => {
+                session = new_session;
+                snapshot.server = Some(new_info.clone());
+                snapshot.total_online = Some(new_info.onlineplayers);
+                snapshot.players_in_war = Some(new_info.players_in_war);
+                war_result = session
+                    .client
+                    .query_war_catalogue(crate::hng::client::WAR_CATALOGUE_TIMEOUT)
+                    .await;
+            }
+            _ => {
+                snapshot.error = Some(match relogin_error {
+                    Some(err) => format!(
+                        "War catalogue failed after persistent session loss: {failure}; re-login failed: {err}"
+                    ),
+                    None => format!(
+                        "War catalogue failed after persistent session loss: {failure}; no game server reachable"
+                    ),
+                });
+                snapshot.ok = false;
+                let chat_samples =
+                    join_all(opts.discovery.irc_servers.iter().map(probe_tcp_reachable)).await;
+                servers.extend(chat_samples);
+                enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone())
+                    .await;
+                snapshot.servers = servers;
+                return snapshot;
+            }
+        }
+    }
+
+    match war_result {
         Ok(wars) => {
             snapshot.wars = wars;
             snapshot.ok = true;
@@ -739,7 +824,11 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
             Some("No active war catalogue; chat faction channels unknown".to_string());
     }
 
-    session.client.close();
+    if let Some(slot) = opts.session.as_ref() {
+        *slot.lock().await = Some(session);
+    } else {
+        session.client.close();
+    }
     enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
     snapshot.servers = servers;
     snapshot
@@ -971,6 +1060,7 @@ mod tests {
             cache: Arc::new(Cache::disabled()),
             http_client: Arc::new(client),
             captured_at: chrono::Utc::now().timestamp_millis(),
+            session: None,
         })
         .await;
         println!(

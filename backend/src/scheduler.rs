@@ -79,6 +79,29 @@ pub async fn start_scheduler(state: AppState) -> Result<JobScheduler> {
     Ok(scheduler)
 }
 
+pub fn spawn_session_keepalive(state: AppState) {
+    tokio::spawn(async move {
+        let shutdown = state.shutdown.clone();
+        let mut interval = tokio::time::interval(Duration::from_secs(15));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        interval.tick().await;
+        loop {
+            tokio::select! {
+                _ = shutdown.cancelled() => break,
+                _ = interval.tick() => {
+                    let mut guard = state.hng_session.lock().await;
+                    if let Some(session) = guard.as_mut() {
+                        if let Err(err) = session.client.maintain_keepalive(Duration::from_secs(2)).await {
+                            warn!(error = %err, "Persistent game session lost; will re-authenticate on next poll");
+                            *guard = None;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
 pub async fn spawn_startup_poll(state: AppState) {
     if state.config.poller_enabled && state.config.fetch_on_startup {
         tokio::spawn(async move {

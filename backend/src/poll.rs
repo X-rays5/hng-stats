@@ -79,6 +79,7 @@ async fn run_poll_inner(state: &AppState) -> anyhow::Result<Snapshot> {
         cache: state.cache.clone(),
         http_client: state.http_client.clone(),
         captured_at,
+        session: Some(state.hng_session.clone()),
     };
     let snapshot = match tokio::time::timeout(POLL_TIMEOUT, collect_snapshot(options)).await {
         Ok(snapshot) => snapshot,

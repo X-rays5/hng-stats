@@ -128,6 +128,7 @@ async fn build_state(config: Config) -> Result<AppState> {
         http_client,
         events,
         poll_guard: Arc::new(Mutex::new(())),
+        hng_session: Arc::new(Mutex::new(None)),
         shutdown,
         metrics: Arc::new(metrics::Metrics::new()),
     })
@@ -145,6 +146,7 @@ async fn run_server() -> Result<()> {
     db::run_migrations(migrate_url).await?;
     let state = build_state(config).await?;
     let mut scheduler = scheduler::start_scheduler(state.clone()).await?;
+    scheduler::spawn_session_keepalive(state.clone());
     scheduler::spawn_startup_poll(state.clone()).await;
 
     let app = api::build_router(state.clone());

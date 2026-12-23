@@ -6,6 +6,7 @@ use crate::cache::Cache;
 use crate::config::Config;
 use crate::db::DbPool;
 use crate::events::EventBus;
+use crate::hng::client::HngSession;
 use crate::metrics::Metrics;
 
 #[derive(Clone)]
@@ -16,6 +17,7 @@ pub struct AppState {
     pub http_client: Arc<reqwest::Client>,
     pub events: EventBus,
     pub poll_guard: Arc<Mutex<()>>,
+    pub hng_session: Arc<Mutex<Option<HngSession>>>,
     pub shutdown: CancellationToken,
     pub metrics: Arc<Metrics>,
 }

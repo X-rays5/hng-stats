@@ -31,6 +31,7 @@ Every 5 minutes (configurable with `POLL_CRON`):
 - **File mirrors and web services:** HTTP status, latency, and history.
 - **Geo/ISP enrichment:** DNS-over-HTTPS + `ip-api.com/batch` (fallback `ipwho.is`) cached in Valkey.
 - **Waiting queue fix:** `MonitorLoadResponse.waitingTimes` repeats queue entries per hosting center; the backend deduplicates queue dimensions and sums the max count per group instead of double-counting across centers.
+- **Persistent game session:** the backend keeps the authenticated game TCP session open between polls, answers server keepalives, unsubscribes view subscriptions after each poll, and only re-authenticates if the session is lost or the war catalogue request fails.
 - **War map:** static battlefield positions/capitals are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war when needed, subscribes to `subscribewarmapview`, and includes live `battlefieldstatus` control plus active battle markers in the latest snapshot (`warMap`).
 
 Contract notes:

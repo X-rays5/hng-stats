@@ -156,6 +156,31 @@ impl HngClient {
         }
     }
 
+    pub async fn maintain_keepalive(&mut self, idle: Duration) -> Result<()> {
+        let deadline = Instant::now() + TokioDuration::from_millis(idle.as_millis() as u64);
+        for _ in 0..128 {
+            match self.conn.read_chunk(deadline).await {
+                Ok(chunk) => {
+                    let title = chunk_title(&chunk);
+                    if title == "keepaliverequest" {
+                        let keepalive = build_request("keepalive", 0, &keepalive_payload());
+                        self.conn
+                            .write_all(&keepalive, Instant::now() + TokioDuration::from_secs(5))
+                            .await?;
+                    }
+                    continue;
+                }
+                Err(err) => {
+                    if err.to_string().contains("timed out") {
+                        return Ok(());
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn query_server_info(&mut self, timeout: Duration) -> Result<GameServerInfo> {
         let req = QueryServerInfoRequest { request_type: 0 }.encode_to_vec();
         let (title, payload) = self.request("QueryServerInfo", &req, timeout).await?;
@@ -260,7 +285,41 @@ impl HngClient {
                 break;
             }
         }
+        if let Err(err) = self
+            .unsubscribe_view("UnsubscribeHostingCenterInfoView", timeout)
+            .await
+        {
+            tracing::warn!(error = %err, "Hosting center unsubscribe failed");
+        }
         Ok(centers)
+    }
+
+    async fn unsubscribe_view(&mut self, command: &str, timeout: Duration) -> Result<()> {
+        let cmd_id = self.cmd_id.wrapping_add(1);
+        self.cmd_id = cmd_id;
+        let payload = encode_varint_field(1, 0);
+        let deadline = Instant::now() + TokioDuration::from_millis(timeout.as_millis() as u64);
+        self.conn
+            .write_all(&build_request(command, cmd_id, &payload), deadline)
+            .await?;
+        loop {
+            let chunk = self.conn.read_chunk(deadline).await?;
+            let title = chunk_title(&chunk);
+            if title == "keepaliverequest" {
+                let keepalive = build_request("keepalive", 0, &keepalive_payload());
+                self.conn.write_all(&keepalive, deadline).await?;
+                continue;
+            }
+            if title == "unsubscriberesponse" && chunk_cmd_id(&chunk) == cmd_id {
+                return Ok(());
+            }
+            if title == "HandlerErrorResponse" {
+                bail!("{command} failed");
+            }
+            if chunk_cmd_id(&chunk) == cmd_id {
+                return Ok(());
+            }
+        }
     }
 
     pub async fn join_war(&mut self, war_id: i64, timeout: Duration) -> Result<i32> {
@@ -366,6 +425,12 @@ impl HngClient {
             })
             .collect();
         battlefield_statuses.sort_by(|a, b| a.battlefield_id.cmp(&b.battlefield_id));
+        if let Err(err) = self
+            .unsubscribe_view("unsubscribewarmapview", timeout)
+            .await
+        {
+            tracing::warn!(error = %err, "War map unsubscribe failed");
+        }
         let mut active_battles: Vec<ActiveBattleData> = battles
             .into_iter()
             .map(|(battle_id, battlefield_id)| ActiveBattleData {
