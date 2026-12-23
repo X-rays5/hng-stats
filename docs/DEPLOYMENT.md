@@ -140,7 +140,7 @@ The script checks `/api/health`, `/api/ready` (database + Valkey), `/api/latest`
 - no error snapshots (`ok: false`) or missing poll intervals
 - `/api/ready` stays `200` with `database: ok` and `valkey: ok`
 - SSE reconnects automatically in a browser and updates the dashboard
-- dashboard tabs (`/overview`, `/war`, `/activity`, `/currency`, `/servers`) load
+- dashboard tabs (`/overview`, `/war`, `/advisor`, `/activity`, `/currency`, `/servers`) load
 - backup job completes and retention/list checks pass
 - host CPU/memory/disk and container logs remain healthy
 

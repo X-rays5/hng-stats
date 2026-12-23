@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
 const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
+const AdvisorView = lazy(() => import("@/components/AdvisorView").then((module) => ({ default: module.AdvisorView })));
 const ActivityView = lazy(() => import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })));
 const CurrencyView = lazy(() => import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })));
 const StatusView = lazy(() => import("@/components/StatusView").then((module) => ({ default: module.StatusView })));
@@ -21,7 +22,7 @@ function errText(err: unknown): string | null {
   return err instanceof Error ? err.message : String(err);
 }
 
-const VIEWS: View[] = ["overview", "war", "activity", "currency", "servers"];
+const VIEWS: View[] = ["overview", "war", "advisor", "activity", "currency", "servers"];
 
 function viewFromPath(pathname: string): View | null {
   const segment = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase();
@@ -207,6 +208,13 @@ export default function App() {
                 historyLoading={historyQuery.isLoading}
                 range={range}
                 onRangeChange={setRange}
+                palette={palette}
+              />
+            ) : view === "advisor" ? (
+              <AdvisorView
+                latest={latestQuery.data}
+                latestError={errText(latestQuery.error)}
+                latestLoading={latestQuery.isLoading}
                 palette={palette}
               />
             ) : view === "activity" ? (

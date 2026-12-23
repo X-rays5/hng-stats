@@ -5,7 +5,7 @@ import { useNow } from "@/hooks/useNow";
 import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
 
-export type View = "overview" | "war" | "activity" | "currency" | "servers";
+export type View = "overview" | "war" | "advisor" | "activity" | "currency" | "servers";
 
 interface HeaderProps {
   view: View;
@@ -56,6 +56,7 @@ export function Header({
               if (
                 value === "overview" ||
                 value === "war" ||
+                value === "advisor" ||
                 value === "activity" ||
                 value === "currency" ||
                 value === "servers"
@@ -67,6 +68,7 @@ export function Header({
           >
             <ToggleGroupItem value="overview">Overview</ToggleGroupItem>
             <ToggleGroupItem value="war">War</ToggleGroupItem>
+            <ToggleGroupItem value="advisor">Advisor</ToggleGroupItem>
             <ToggleGroupItem value="activity">Activity</ToggleGroupItem>
             <ToggleGroupItem value="currency">Currency</ToggleGroupItem>
             <ToggleGroupItem value="servers">Servers</ToggleGroupItem>

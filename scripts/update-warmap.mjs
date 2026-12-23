@@ -48,6 +48,8 @@ const COMMAND_NODE_TEMPLATE_FIELDS = {
   1: { name: "id", type: "int64" },
   2: { name: "name", type: "string" },
   3: { name: "factionTemplateId", type: "int64" },
+  13: { name: "victoryWarfundBonus", type: "int64" },
+  14: { name: "participationWarfundBonus", type: "int64" },
 };
 
 const COMMAND_NODE_RESOURCE_FIELDS = {
@@ -309,6 +311,8 @@ function buildArmyComposition(sourceDir) {
     byId.set(id, {
       name: template.name ?? "",
       factionTemplateId: Number(template.factionTemplateId ?? 0n),
+      victoryWarfundBonus: Number(template.victoryWarfundBonus ?? 0n),
+      participationWarfundBonus: Number(template.participationWarfundBonus ?? 0n),
       resources: [],
     });
   }
