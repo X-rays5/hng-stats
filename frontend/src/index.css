@@ -251,7 +251,7 @@ tbody tr {
 }
 
 .warmap-battle-glow {
-  animation: warmap-battle-glow 1.9s ease-in-out infinite;
+  animation: warmap-battle-glow 1.5s ease-in-out infinite;
 }
 
 @keyframes warmap-live-glow {
@@ -275,11 +275,11 @@ tbody tr {
 }
 
 .warmap-live-glow {
-  animation: warmap-live-glow 1.35s ease-in-out infinite;
+  animation: warmap-live-glow 1.5s ease-in-out infinite;
 }
 
 .warmap-live-ring {
-  animation: warmap-live-ring 1.35s ease-in-out infinite;
+  animation: warmap-live-ring 1.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
