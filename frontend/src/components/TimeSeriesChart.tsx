@@ -19,6 +19,7 @@ export interface SeriesDef {
   color: string;
   dashed?: boolean;
   suffix?: string;
+  shareKey?: string;
 }
 
 interface TimeSeriesChartProps {
@@ -47,6 +48,7 @@ interface TooltipEntry {
   dataKey?: string | number;
   value?: number | string | null;
   color?: string;
+  payload?: Record<string, number | string | null> | null;
 }
 
 function ChartTooltip(props: {
@@ -55,14 +57,25 @@ function ChartTooltip(props: {
   label?: number | string;
   series: SeriesDef[];
   palette: Palette;
+  rows: HistoryRow[];
 }) {
-  const { active, payload, label, series, palette } = props;
+  const { active, payload, label, series, palette, rows } = props;
   if (!active || !payload || payload.length === 0) return null;
   const byKey = new Map<string, number | null>();
   for (const entry of payload) {
     const key = String(entry.dataKey ?? "");
     byKey.set(key, entry.value === null || entry.value === undefined ? null : Number(entry.value));
   }
+  const labelTs = typeof label === "number" ? label : Number(label);
+  const row =
+    (Number.isFinite(labelTs) ? rows.find((candidate) => candidate.ts === labelTs) : undefined) ??
+    payload[0]?.payload ??
+    null;
+  const rowValue = (key: string | undefined): number | null => {
+    if (!key || !row) return null;
+    const value = row[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
   return (
     <div
       className="border-2 px-3 py-2 font-mono text-[11px]"
@@ -72,18 +85,26 @@ function ChartTooltip(props: {
         {typeof label === "number" ? formatTooltipTime(label) : String(label ?? "")}
       </div>
       <div className="space-y-1">
-        {series.map((s) => (
-          <div key={s.key} className="flex items-center justify-between gap-6">
-            <span className="flex items-center gap-2" style={{ color: palette.textSecondary }}>
-              <span className="inline-block h-2 w-2" style={{ backgroundColor: s.color }} />
-              {s.label}
-            </span>
-            <span className="tabular-nums" style={{ color: palette.text }}>
-              {formatAverage(byKey.get(s.key) ?? null)}
-              {s.suffix ?? ""}
-            </span>
-          </div>
-        ))}
+        {series.map((s) => {
+          const share = rowValue(s.shareKey);
+          return (
+            <div key={s.key} className="flex items-center justify-between gap-6">
+              <span className="flex items-center gap-2" style={{ color: palette.textSecondary }}>
+                <span className="inline-block h-2 w-2" style={{ backgroundColor: s.color }} />
+                {s.label}
+              </span>
+              <span className="tabular-nums" style={{ color: palette.text }}>
+                {formatAverage(byKey.get(s.key) ?? null)}
+                {s.suffix ?? ""}
+                {share !== null ? (
+                  <span className="ml-1" style={{ color: palette.textMuted }}>
+                    ({formatAverage(share)}%)
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -117,12 +138,14 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
     });
   };
   const visibleSeries = series.filter((s) => !hidden(s.key));
+  const latestRow = rows[rows.length - 1];
 
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         {series.map((s) => {
           const isHidden = hidden(s.key);
+          const latestShare = s.shareKey ? latestRow[s.shareKey] : null;
           return (
             <button
               key={s.key}
@@ -146,6 +169,11 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                 style={isHidden ? undefined : { backgroundColor: s.color }}
               />
               <span className={isHidden ? "line-through" : undefined}>{s.label}</span>
+              {typeof latestShare === "number" && Number.isFinite(latestShare) ? (
+                <span className="font-medium">
+                  {formatAverage(latestShare)}%
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -182,6 +210,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                   label={props.label}
                   series={visibleSeries}
                   palette={palette}
+                  rows={rows}
                 />
               )}
               cursor={{ stroke: palette.borderStrong, strokeWidth: 1 }}

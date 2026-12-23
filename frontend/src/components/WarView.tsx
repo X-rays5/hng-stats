@@ -140,21 +140,21 @@ export function WarView({
     suffix,
   });
 
-  const factionSeries = (suffix: string, unit?: string): SeriesDef[] =>
-    FACTIONS.map((f) =>
-      series(factionField(f.key, suffix), f.label, factionColor(palette, f.key), false, unit),
-    );
+  const factionSeries = (suffix: string, unit?: string, shareSuffix?: string): SeriesDef[] =>
+    FACTIONS.map((f) => ({
+      ...series(factionField(f.key, suffix), f.label, factionColor(palette, f.key), false, unit),
+      shareKey: shareSuffix ? factionField(f.key, shareSuffix) : undefined,
+    }));
 
-  const battlefieldsSeries = factionSeries("Battlefields");
-  const victorySeries = factionSeries("VictoryPoints");
-  const warPlayersSeries = factionSeries("WarPlayers");
+  const battlefieldsSeries = factionSeries("Battlefields", undefined, "BfShare");
+  const victorySeries = factionSeries("VictoryPoints", undefined, "VpShare");
+  const warPlayersSeries = factionSeries("WarPlayers", undefined, "WarShare");
   const monitorOnlineSeries = FACTIONS.map((f) => {
     const cap = `${f.key.charAt(0).toUpperCase()}${f.key.slice(1)}`;
     return series(`monitor${cap}Online`, f.label, factionColor(palette, f.key));
   });
   const wonSeries = factionSeries("BattlesWon");
   const lostSeries = factionSeries("BattlesLost");
-  const shareSeries = factionSeries("WarShare", "%");
   const totalCasualtiesSeries = factionSeries("Casualties");
   const infantryLostSeries = factionSeries("InfantryLost");
   const vehiclesLostSeries = factionSeries("VehiclesLost");
@@ -408,52 +408,49 @@ export function WarView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ChartCard title="War Signup Share" tag="// 01" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={shareSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
+          <ChartCard title="Faction Online" tag="// 01" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={monitorOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>
+          <ChartCard title="Faction War Signups" tag="// 02" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={warPlayersSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction Victory Points" tag="// 04" meta={pointMeta}>
+          <ChartCard title="Faction Victory Points" tag="// 03" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Battlefields Controlled" tag="// 05" meta={pointMeta}>
+          <ChartCard title="Battlefields Controlled" tag="// 04" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={battlefieldsSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Battles Won" tag="// 06" meta={pointMeta}>
+          <ChartCard title="Battles Won" tag="// 05" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Battles Lost" tag="// 07" meta={pointMeta}>
+          <ChartCard title="Battles Lost" tag="// 06" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction Total Casualties" tag="// 08" meta={pointMeta}>
+          <ChartCard title="Faction Total Casualties" tag="// 07" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={totalCasualtiesSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Infantry Lost" tag="// 09" meta={pointMeta}>
+          <ChartCard title="Infantry Lost" tag="// 08" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={infantryLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Vehicles Lost" tag="// 10" meta={pointMeta}>
+          <ChartCard title="Vehicles Lost" tag="// 09" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={vehiclesLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Tanks Lost" tag="// 11" meta={pointMeta}>
+          <ChartCard title="Tanks Lost" tag="// 10" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={tanksLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Planes Lost" tag="// 12" meta={pointMeta}>
+          <ChartCard title="Planes Lost" tag="// 11" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={planesLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points Deployed" tag="// 13" meta={pointMeta}>
+          <ChartCard title="Command Points Deployed" tag="// 12" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpTotalSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points: Infantry" tag="// 14" meta={pointMeta}>
+          <ChartCard title="Command Points: Infantry" tag="// 13" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpInfantrySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points: Armor" tag="// 15" meta={pointMeta}>
+          <ChartCard title="Command Points: Armor" tag="// 14" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpArmorSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points: Air" tag="// 16" meta={pointMeta}>
+          <ChartCard title="Command Points: Air" tag="// 15" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpAirSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
         </div>
