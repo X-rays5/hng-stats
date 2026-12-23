@@ -1,5 +1,6 @@
 import type { Palette } from "@/lib/colors";
 import type { WarMapActionGame } from "@/lib/api";
+import { UNFUN_COLOR } from "@/lib/funBattle";
 import {
   BATTLEFIELDS_BY_ID,
   BATTLE_MARKER_COLOR,
@@ -30,14 +31,16 @@ export function WarMapConnectionsLayer({
         const stroke = isSkirmish
           ? SKIRMISH_COLOR
           : isContested
-            ? factionColor(palette, 0)
-            : factionColor(palette, connection.owner);
+            ? palette.neutral
+            : connection.owner === 0
+              ? palette.neutral
+              : factionColor(palette, connection.owner);
         const strokeOpacity = isSkirmish
           ? 0.95
           : isContested
-            ? 0.4
+            ? 0.55
             : connection.owner === 0
-              ? 0.3
+              ? 0.8
               : 0.55;
         return (
           <path
@@ -97,10 +100,12 @@ export function WarMapSkirmishLayer({
   rows,
   markerScale,
   onSelect,
+  unfunIds,
 }: {
   rows: SkirmishRow[];
   markerScale: number;
   onSelect?: (skirmish: SkirmishRow) => void;
+  unfunIds?: Set<string>;
 }) {
   const interactive = Boolean(onSelect);
   return (
@@ -122,9 +127,19 @@ export function WarMapSkirmishLayer({
         >
           {interactive ? (
             <>
-              <title>{`Skirmish: ${skirmish.from.name} - ${skirmish.to.name}`}</title>
+              <title>{`Skirmish: ${skirmish.from.name} - ${skirmish.to.name}${unfunIds?.has(skirmish.id) ? " // UNFUN" : ""}`}</title>
               <circle r={14 * markerScale} fill="transparent" pointerEvents="all" />
             </>
+          ) : null}
+          {unfunIds?.has(skirmish.id) ? (
+            <circle
+              r={9.2 * markerScale}
+              fill="none"
+              stroke={UNFUN_COLOR}
+              strokeWidth={2 * markerScale}
+              strokeDasharray={`${2.2 * markerScale} ${1.4 * markerScale}`}
+              className="pointer-events-none"
+            />
           ) : null}
           <circle
             r={6.25 * markerScale}
@@ -159,6 +174,7 @@ export function WarMapCapitalsLayer({
   hoveredId,
   markerScale,
   palette,
+  unfunBattlefieldIds,
 }: {
   ownerByBattlefield: Map<string, number>;
   activeBattles: Set<string>;
@@ -166,6 +182,7 @@ export function WarMapCapitalsLayer({
   hoveredId?: string | null;
   markerScale: number;
   palette: Palette;
+  unfunBattlefieldIds?: Set<string>;
 }) {
   return (
     <>
@@ -205,6 +222,17 @@ export function WarMapCapitalsLayer({
               }
               strokeWidth={(hovered ? 3.5 : inBattle || actionGame ? 3 : 2.2) * markerScale}
             />
+            {inBattle ? (
+              <circle
+                cx={battlefield.x}
+                cy={battlefield.y}
+                r={baseRadius + 5.5 * markerScale}
+                fill="none"
+                stroke="#ffd400"
+                strokeWidth={2.6 * markerScale}
+                className="pointer-events-none"
+              />
+            ) : null}
             {actionGame ? (
               <circle
                 cx={battlefield.x}
@@ -214,6 +242,17 @@ export function WarMapCapitalsLayer({
                 stroke={LIVE_ACTION_COLOR}
                 strokeWidth={2.2 * markerScale}
                 className="warmap-live-ring"
+              />
+            ) : null}
+            {inBattle && unfunBattlefieldIds?.has(capital.battlefieldId) ? (
+              <circle
+                cx={battlefield.x}
+                cy={battlefield.y}
+                r={baseRadius + 7.5 * markerScale}
+                fill="none"
+                stroke={UNFUN_COLOR}
+                strokeWidth={2.3 * markerScale}
+                strokeDasharray={`${2.4 * markerScale} ${1.5 * markerScale}`}
               />
             ) : null}
             {hovered ? (
@@ -238,10 +277,12 @@ export function WarMapActiveBattleMarkersLayer({
   battlefields,
   hoveredId,
   markerScale,
+  unfunBattlefieldIds,
 }: {
   battlefields: StaticBattlefield[];
   hoveredId?: string | null;
   markerScale: number;
+  unfunBattlefieldIds?: Set<string>;
 }) {
   return (
     <>
@@ -266,6 +307,15 @@ export function WarMapActiveBattleMarkersLayer({
               strokeWidth={2 * markerScale}
             />
             <circle r={2.4 * markerScale} fill={hovered ? BATTLE_MARKER_COLOR : "#ffffff"} />
+            {unfunBattlefieldIds?.has(battlefield.id) ? (
+              <circle
+                r={15 * markerScale}
+                fill="none"
+                stroke={UNFUN_COLOR}
+                strokeWidth={2.2 * markerScale}
+                strokeDasharray={`${2.4 * markerScale} ${1.5 * markerScale}`}
+              />
+            ) : null}
             {hovered ? (
               <circle
                 r={13 * markerScale}
@@ -285,9 +335,11 @@ export function WarMapActiveBattleMarkersLayer({
 export function WarMapCapitalLabelsLayer({
   hoveredId,
   markerScale,
+  activeBattles,
 }: {
   hoveredId?: string | null;
   markerScale: number;
+  activeBattles?: Set<string>;
 }) {
   return (
     <g className="pointer-events-none">
@@ -295,26 +347,48 @@ export function WarMapCapitalLabelsLayer({
         const battlefield = BATTLEFIELDS_BY_ID.get(capital.battlefieldId);
         if (!battlefield) return null;
         const hovered = hoveredId === capital.battlefieldId;
+        const capitalInBattle = activeBattles?.has(capital.battlefieldId) ?? false;
         return (
-          <text
-            key={`capital-label-${capital.battlefieldId}`}
-            x={battlefield.x}
-            y={battlefield.y - (hovered ? 20 : 17) * markerScale}
-            textAnchor="middle"
-            className="select-none"
-            fill="#ffffff"
-            stroke="#000000"
-            strokeWidth={3.5 * markerScale}
-            paintOrder="stroke"
-            style={{
-              fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
-              fontSize: 19 * markerScale,
-              fontWeight: 800,
-              letterSpacing: "-0.03em",
-            }}
-          >
-            {capital.name}
-          </text>
+          <g key={`capital-label-${capital.battlefieldId}`}>
+            <text
+              x={battlefield.x}
+              y={battlefield.y - (hovered ? 20 : 17) * markerScale}
+              textAnchor="middle"
+              className="select-none"
+              fill={capitalInBattle ? "#ffd400" : "#ffffff"}
+              stroke="#000000"
+              strokeWidth={3.5 * markerScale}
+              paintOrder="stroke"
+              style={{
+                fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+                fontSize: 19 * markerScale,
+                fontWeight: 800,
+                letterSpacing: "-0.03em",
+              }}
+            >
+              {capital.name}
+            </text>
+            {capitalInBattle ? (
+              <text
+                x={battlefield.x}
+                y={battlefield.y + 27 * markerScale}
+                textAnchor="middle"
+                className="select-none"
+                fill="#ffd400"
+                stroke="#000000"
+                strokeWidth={3 * markerScale}
+                paintOrder="stroke"
+                style={{
+                  fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+                  fontSize: 11 * markerScale,
+                  fontWeight: 900,
+                  letterSpacing: "0.08em",
+                }}
+              >
+                CAPITAL BATTLE
+              </text>
+            ) : null}
+          </g>
         );
       })}
     </g>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WarMapBattleModal } from "@/components/WarMapBattleModal";
@@ -11,6 +11,13 @@ import {
   WarMapSkirmishLayer,
 } from "@/components/WarMapLayers";
 import type { Palette } from "@/lib/colors";
+import {
+  FUN_COLOR,
+  UNFUN_COLOR,
+  evaluateBattleFun,
+  funSideSummary,
+  type BattleFunStatus,
+} from "@/lib/funBattle";
 import { formatNumber } from "@/lib/format";
 import type { Snapshot, WarMapActionGame, WarMapFactionResources } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -34,7 +41,7 @@ import {
   type StaticBattlefield,
 } from "@/lib/warMap";
 
-const MIN_VIEW_SIZE = 360;
+const MIN_VIEW_SIZE = 140;
 
 interface MapView {
   x: number;
@@ -125,20 +132,48 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [mapBattlefields, warMap],
   );
 
+  const funBattleByBattlefieldId = useMemo(
+    () =>
+      new Map<string, BattleFunStatus>(
+        (warMap?.battleResources ?? []).map((battle) => [
+          battle.battlefieldId,
+          evaluateBattleFun(battle.resources, "battle"),
+        ]),
+      ),
+    [warMap],
+  );
+
+  const funBattleBySkirmishId = useMemo(
+    () =>
+      new Map<string, BattleFunStatus>(
+        skirmishRows.map((skirmish) => [
+          skirmish.id,
+          evaluateBattleFun(skirmish.resources, "skirmish"),
+        ]),
+      ),
+    [skirmishRows],
+  );
+
   const skirmishByBattlefieldId = useMemo(() => {
-    const map = new Map<string, { otherName: string; resources: WarMapFactionResources[] }>();
+    const map = new Map<
+      string,
+      { otherName: string; resources: WarMapFactionResources[]; fun?: BattleFunStatus }
+    >();
     for (const skirmish of skirmishRows) {
+      const fun = funBattleBySkirmishId.get(skirmish.id);
       map.set(skirmish.from.id, {
         otherName: skirmish.to.name,
         resources: skirmish.resources,
+        fun,
       });
       map.set(skirmish.to.id, {
         otherName: skirmish.from.name,
         resources: skirmish.resources,
+        fun,
       });
     }
     return map;
-  }, [skirmishRows]);
+  }, [funBattleBySkirmishId, skirmishRows]);
 
   const resourcesByBattlefield = useMemo(
     () =>
@@ -147,6 +182,29 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       ),
     [warMap],
   );
+
+  const unfunBattlefieldIds = useMemo(
+    () =>
+      new Set(
+        [...funBattleByBattlefieldId.entries()]
+          .filter(([, fun]) => fun.anyUnfun)
+          .map(([battlefieldId]) => battlefieldId),
+      ),
+    [funBattleByBattlefieldId],
+  );
+
+  const unfunSkirmishIds = useMemo(
+    () =>
+      new Set(
+        [...funBattleBySkirmishId.entries()]
+          .filter(([, fun]) => fun.anyUnfun)
+          .map(([skirmishId]) => skirmishId),
+      ),
+    [funBattleBySkirmishId],
+  );
+
+  const unfunBattleCount = unfunBattlefieldIds.size;
+  const unfunSkirmishCount = unfunSkirmishIds.size;
 
   const ownerByBattlefield = useMemo(
     () => buildOwnerByBattlefield(war, warMap),
@@ -214,6 +272,13 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
         .sort((a, b) => a.battlefield.name.localeCompare(b.battlefield.name)),
     [actionGames, battlefieldsById],
   );
+
+  const unfunRunningCount = liveActionRows.filter(
+    (row) => funBattleByBattlefieldId.get(row.battlefield.id)?.anyUnfun,
+  ).length;
+  const unfunStartingCount = startingBattleRows.filter(
+    (battlefield) => funBattleByBattlefieldId.get(battlefield.id)?.anyUnfun,
+  ).length;
 
   const hoverCandidates = mapBattlefields;
 
@@ -448,10 +513,51 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const hoveredResources = hoveredBattlefield
     ? (resourcesByBattlefield.get(hoveredBattlefield.id) ?? [])
     : [];
+  const hoveredBattleFun = hoveredBattlefield
+    ? funBattleByBattlefieldId.get(hoveredBattlefield.id)
+    : undefined;
+  const hoveredSkirmishFun = hoveredSkirmish?.fun;
   const selectedBattlefield = selectedBattleId ? battlefieldsById.get(selectedBattleId) : undefined;
   const selectedSkirmish = selectedSkirmishId
     ? skirmishRows.find((skirmish) => skirmish.id === selectedSkirmishId)
     : undefined;
+  const selectedBattleFun = selectedBattleId
+    ? funBattleByBattlefieldId.get(selectedBattleId)
+    : undefined;
+  const selectedSkirmishFun = selectedSkirmish
+    ? funBattleBySkirmishId.get(selectedSkirmish.id)
+    : undefined;
+
+  const renderFunStatus = (
+    fun: BattleFunStatus | undefined,
+    compact = false,
+  ): ReactNode => {
+    if (!fun) return null;
+    return (
+      <div
+        className={cn(
+          "font-mono font-bold uppercase tracking-wider",
+          compact ? "text-[8px] leading-relaxed" : "text-[9px]",
+        )}
+      >
+        <span
+          className="font-black"
+          style={{ color: fun.anyUnfun ? UNFUN_COLOR : FUN_COLOR }}
+        >
+          {fun.anyUnfun ? "UNFUN" : "FUN"} // {fun.ticketsRequired} TICKETS
+          {fun.encounter ? " // ENCOUNTER" : ""}
+        </span>
+        <span className="ml-1 text-[var(--text-secondary)]">
+          {fun.sides
+            .map(
+              (side) =>
+                `${factionShort(side.factionTemplateId)} ${funSideSummary(side)} ${side.isFun ? "OK" : "SHORT"}`,
+            )
+            .join(" // ")}
+        </span>
+      </div>
+    );
+  };
 
   const renderResources = (
     resources:
@@ -557,6 +663,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     {formatNumber(skirmishRows.length)}
                   </span>
                 </span>
+                <span>
+                  UNFUN:{" "}
+                  <span style={{ color: UNFUN_COLOR }}>
+                    {formatNumber(unfunBattleCount + unfunSkirmishCount)}
+                  </span>
+                </span>
                 {war?.pointsNeededForVictory ? (
                   <span>{formatNumber(war.pointsNeededForVictory)} VP TARGET</span>
                 ) : null}
@@ -648,6 +760,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               <WarMapSkirmishLayer
                 rows={skirmishRows}
                 markerScale={markerScale}
+                unfunIds={unfunSkirmishIds}
                 onSelect={(skirmish: SkirmishRow) => {
                   setSelectedBattleId(null);
                   setSelectedSkirmishId(skirmish.id);
@@ -660,11 +773,13 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 hoveredId={hoveredId}
                 markerScale={markerScale}
                 palette={palette}
+                unfunBattlefieldIds={unfunBattlefieldIds}
               />
               <WarMapActiveBattleMarkersLayer
                 battlefields={activeBattleRows}
                 hoveredId={hoveredId}
                 markerScale={markerScale}
+                unfunBattlefieldIds={unfunBattlefieldIds}
               />
 
               {liveActionRows.map(({ battlefield, game }) => {
@@ -711,7 +826,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 );
               })}
 
-              <WarMapCapitalLabelsLayer hoveredId={hoveredId} markerScale={markerScale} />
+              <WarMapCapitalLabelsLayer
+                hoveredId={hoveredId}
+                markerScale={markerScale}
+                activeBattles={activeBattles}
+              />
             </svg>
 
             <div className="absolute top-3 right-3 flex items-center gap-1">
@@ -789,6 +908,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     BATTLE RUNNING
                   </div>
                 ) : null}
+                {hoveredBattlefield && hoveredInBattle && CAPITAL_IDS.has(hoveredBattlefield.id) ? (
+                  <div
+                    className="mt-1 font-mono text-[9px] font-black uppercase tracking-wider"
+                    style={{ color: "#ffd400" }}
+                  >
+                    CAPITAL BATTLE
+                  </div>
+                ) : null}
                 {hoveredSkirmish ? (
                   <div className="mt-1">
                     <div
@@ -809,6 +936,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                     <span className="text-[var(--text-muted)]">BATTLE ATs:</span>
                     {renderResources(hoveredResources)}
+                  </div>
+                ) : null}
+                {hoveredBattleFun || hoveredSkirmishFun ? (
+                  <div className="mt-1 space-y-0.5 border-t border-[var(--border)] pt-1">
+                    {hoveredBattleFun ? renderFunStatus(hoveredBattleFun, true) : null}
+                    {hoveredSkirmishFun ? renderFunStatus(hoveredSkirmishFun, true) : null}
                   </div>
                 ) : null}
               </div>
@@ -844,6 +977,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 <span style={{ color: SKIRMISH_COLOR }}>✕</span>
                 SKIRMISHES
               </span>
+              <span
+                className="flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]"
+                title="UNFUN = fails Battle Director ticket criteria (hngtools FBC); dashed red ring on map"
+              >
+                <span
+                  className="inline-block h-3 w-3 rounded-full border-2 border-dashed"
+                  style={{ borderColor: UNFUN_COLOR }}
+                />
+                UNFUN
+              </span>
             </div>
           </div>
             </div>
@@ -852,8 +995,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             <div className="flex flex-col xl:absolute xl:inset-0">
               <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-1 xl:basis-0">
                 <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
-                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    // BATTLES RUNNING
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    <span>// BATTLES RUNNING</span>
+                    <span className="text-[9px] font-bold text-[var(--text-muted)]">
+                      {formatNumber(liveActionRows.length)} TOTAL
+                      {unfunRunningCount > 0 ? (
+                        <span style={{ color: UNFUN_COLOR }}>
+                          {" "}// {formatNumber(unfunRunningCount)} UNFUN
+                        </span>
+                      ) : null}
+                    </span>
                   </div>
                 </div>
                 <div className="max-h-[240px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
@@ -865,6 +1016,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     <div className="divide-y divide-[var(--border)]">
                       {liveActionRows.map(({ battlefield, game }) => {
                         const resources = resourcesByBattlefield.get(battlefield.id);
+                        const fun = funBattleByBattlefieldId.get(battlefield.id);
                         return (
                           <button
                             key={`live-row-${battlefield.id}`}
@@ -890,12 +1042,35 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                 <span className="truncate font-medium text-[11px] text-[var(--text)]">
                                   {battlefield.name}
                                 </span>
+                                {CAPITAL_IDS.has(battlefield.id) ? (
+                                  <span
+                                    className="brut-tag shrink-0"
+                                    title="Capital battle"
+                                    style={{ backgroundColor: "#ffd400", color: "#1a1400" }}
+                                  >
+                                    CAPITAL
+                                  </span>
+                                ) : null}
+                                {fun ? (
+                                  <span
+                                    className="brut-tag shrink-0"
+                                    style={{
+                                      backgroundColor: fun.anyUnfun ? UNFUN_COLOR : FUN_COLOR,
+                                      color: "#ffffff",
+                                    }}
+                                  >
+                                    {fun.anyUnfun ? "UNFUN" : "FUN"}
+                                  </span>
+                                ) : null}
                               </span>
                               {resources && resources.length > 0 ? (
                                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 font-mono text-[8px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                                   <span className="text-[var(--text-secondary)]">ATs:</span>
                                   {renderResources(resources)}
                                 </span>
+                              ) : null}
+                              {fun ? (
+                                <span className="pl-5">{renderFunStatus(fun, true)}</span>
                               ) : null}
                             </span>
                             <span
@@ -915,8 +1090,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
               <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-1 xl:basis-0">
                 <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
-                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    // BATTLES STARTING
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    <span>// BATTLES STARTING</span>
+                    <span className="text-[9px] font-bold text-[var(--text-muted)]">
+                      {formatNumber(startingBattleRows.length)} TOTAL
+                      {unfunStartingCount > 0 ? (
+                        <span style={{ color: UNFUN_COLOR }}>
+                          {" "}// {formatNumber(unfunStartingCount)} UNFUN
+                        </span>
+                      ) : null}
+                    </span>
                   </div>
                 </div>
                 <div className="max-h-[240px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
@@ -927,8 +1110,8 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   ) : (
                     <div className="divide-y divide-[var(--border)]">
                       {startingBattleRows.map((battlefield) => {
-                        const live = actionGames.has(battlefield.id);
                         const resources = resourcesByBattlefield.get(battlefield.id);
+                        const fun = funBattleByBattlefieldId.get(battlefield.id);
                         return (
                           <button
                             key={`active-row-${battlefield.id}`}
@@ -951,6 +1134,26 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                 <span className="truncate font-medium text-[11px] text-[var(--text)]">
                                   {battlefield.name}
                                 </span>
+                                {CAPITAL_IDS.has(battlefield.id) ? (
+                                  <span
+                                    className="brut-tag shrink-0"
+                                    title="Capital battle"
+                                    style={{ backgroundColor: "#ffd400", color: "#1a1400" }}
+                                  >
+                                    CAPITAL
+                                  </span>
+                                ) : null}
+                                {fun ? (
+                                  <span
+                                    className="brut-tag shrink-0"
+                                    style={{
+                                      backgroundColor: fun.anyUnfun ? UNFUN_COLOR : FUN_COLOR,
+                                      color: "#ffffff",
+                                    }}
+                                  >
+                                    {fun.anyUnfun ? "UNFUN" : "FUN"}
+                                  </span>
+                                ) : null}
                               </span>
                               {resources && resources.length > 0 ? (
                                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[18px] font-mono text-[8px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -958,15 +1161,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                   {renderResources(resources)}
                                 </span>
                               ) : null}
-                            </span>
-                            <span
-                              className={cn(
-                                "shrink-0 font-mono text-[8px] font-black uppercase tracking-wider",
-                                live ? "" : "text-[#ff4d00]",
-                              )}
-                              style={live ? { color: LIVE_ACTION_COLOR } : undefined}
-                            >
-                              {live ? "RUNNING" : "STARTING"}
+                              {fun ? (
+                                <span className="pl-[18px]">{renderFunStatus(fun, true)}</span>
+                              ) : null}
                             </span>
                           </button>
                         );
@@ -976,59 +1173,90 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 </div>
               </div>
 
-              <div className="flex min-h-0 flex-col xl:flex-1 xl:basis-0">
+              <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-1 xl:basis-0">
                 <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
-                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                    // CAPITALS
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    <span>// SKIRMISHES</span>
+                    <span className="text-[9px] font-bold text-[var(--text-muted)]">
+                      {formatNumber(skirmishRows.length)} TOTAL
+                      {unfunSkirmishCount > 0 ? (
+                        <span style={{ color: UNFUN_COLOR }}> // {formatNumber(unfunSkirmishCount)} UNFUN</span>
+                      ) : null}
+                    </span>
                   </div>
                 </div>
                 <div className="max-h-[240px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
-                  <div className="divide-y divide-[var(--border)]">
-                    {capitalRows.map((capital) => (
-                      <button
-                        key={capital.battlefieldId}
-                        type="button"
-                        onMouseEnter={() => setHoveredId(capital.battlefieldId)}
-                        onMouseLeave={() =>
-                          setHoveredId((current) => (current === capital.battlefieldId ? null : current))
-                        }
-                        onClick={() => {
-                          focusOn(capital.x, capital.y);
-                          if (capital.inBattle) {
-                            setSelectedSkirmishId(null);
-                            setSelectedBattleId(capital.battlefieldId);
-                          }
-                        }}
-                        className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[var(--surface-muted)]"
-                        title={capital.inBattle ? `Battle resources: ${capital.name}` : `Zoom to ${capital.name}`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            className="inline-block h-3 w-3 shrink-0 border-2 border-[var(--border-hard)]"
-                            style={{ backgroundColor: factionColor(capital.owner) }}
-                          />
-                          <span className="truncate font-medium text-[12px] text-[var(--text)]">{capital.name}</span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {capital.actionGame ? (
-                            <span
-                              className="brut-tag"
-                              style={{ backgroundColor: LIVE_ACTION_COLOR, color: "#001014" }}
+                  {skirmishRows.length === 0 ? (
+                    <div className="px-4 py-3 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      NO SKIRMISHES
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {[...skirmishRows]
+                        .sort((a, b) => {
+                          const aUnfun = funBattleBySkirmishId.get(a.id)?.anyUnfun ? 0 : 1;
+                          const bUnfun = funBattleBySkirmishId.get(b.id)?.anyUnfun ? 0 : 1;
+                          return (
+                            aUnfun - bUnfun ||
+                            a.from.name.localeCompare(b.from.name) ||
+                            a.to.name.localeCompare(b.to.name)
+                          );
+                        })
+                        .map((skirmish) => {
+                          const fun = funBattleBySkirmishId.get(skirmish.id);
+                          return (
+                            <button
+                              key={`skirmish-row-${skirmish.id}`}
+                              type="button"
+                              onMouseEnter={() => setHoveredId(skirmish.from.id)}
+                              onMouseLeave={() =>
+                                setHoveredId((current) =>
+                                  current === skirmish.from.id ? null : current,
+                                )
+                              }
+                              onClick={() => {
+                                focusOn(skirmish.x, skirmish.y, 620);
+                                setSelectedBattleId(null);
+                                setSelectedSkirmishId(skirmish.id);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
+                              title={`Skirmish: ${skirmish.from.name} - ${skirmish.to.name}`}
                             >
-                              RUNNING
-                            </span>
-                          ) : capital.inBattle ? (
-                            <span className="brut-tag">STARTING</span>
-                          ) : null}
-                          <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            {factionShort(capital.owner)}
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
+                              <span className="flex min-w-0 flex-col gap-0.5">
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className="inline-flex h-3 w-3 shrink-0 items-center justify-center font-mono text-[10px] font-black leading-none"
+                                    style={{ color: SKIRMISH_COLOR }}
+                                  >
+                                    ✕
+                                  </span>
+                                  <span className="truncate font-medium text-[11px] text-[var(--text)]">
+                                    {skirmish.from.name} - {skirmish.to.name}
+                                  </span>
+                                  {fun ? (
+                                    <span
+                                      className="brut-tag shrink-0"
+                                      style={{
+                                        backgroundColor: fun.anyUnfun ? UNFUN_COLOR : FUN_COLOR,
+                                        color: "#ffffff",
+                                      }}
+                                    >
+                                      {fun.anyUnfun ? "UNFUN" : "FUN"}
+                                    </span>
+                                  ) : null}
+                                </span>
+                                {fun ? (
+                                  <span className="pl-5">{renderFunStatus(fun, true)}</span>
+                                ) : null}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               </div>
+
             </div>
           </div>
         </div>
@@ -1040,6 +1268,8 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
           owner={ownerByBattlefield.get(selectedBattlefield.id) ?? 0}
           actionGame={actionGames.get(selectedBattlefield.id)}
           resources={resourcesByBattlefield.get(selectedBattlefield.id)}
+          funStatus={selectedBattleFun}
+          isCapital={CAPITAL_IDS.has(selectedBattlefield.id)}
           palette={palette}
           onClose={() => setSelectedBattleId(null)}
         />
@@ -1052,6 +1282,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             excludedFactionTemplateId: selectedSkirmish.excludedFactionTemplateId,
           }}
           resources={selectedSkirmish.resources}
+          funStatus={selectedSkirmishFun}
           palette={palette}
           onClose={() => setSelectedSkirmishId(null)}
         />

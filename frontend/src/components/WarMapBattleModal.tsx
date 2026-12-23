@@ -3,6 +3,12 @@ import { X } from "lucide-react";
 import type { Palette } from "@/lib/colors";
 import type { WarMapActionGame, WarMapFactionResources } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import {
+  FUN_COLOR,
+  UNFUN_COLOR,
+  funSideSummary,
+  type BattleFunStatus,
+} from "@/lib/funBattle";
 import { cn } from "@/lib/utils";
 import { getFactionResourceBreakdowns } from "@/lib/warResources";
 
@@ -19,6 +25,8 @@ interface WarMapBattleModalProps {
   actionGame?: WarMapActionGame;
   skirmish?: SkirmishModalInfo;
   resources?: WarMapFactionResources[];
+  funStatus?: BattleFunStatus;
+  isCapital?: boolean;
   palette: Palette;
   onClose: () => void;
 }
@@ -53,6 +61,8 @@ export function WarMapBattleModal({
   actionGame,
   skirmish,
   resources,
+  funStatus,
+  isCapital = false,
   palette,
   onClose,
 }: WarMapBattleModalProps) {
@@ -95,16 +105,24 @@ export function WarMapBattleModal({
                 >
                   SKIRMISH
                 </span>
-              ) : actionGame ? (
+              ) : isCapital ? (
+                <span
+                  className="brut-tag"
+                  style={{ backgroundColor: "#ffd400", color: "#1a1400" }}
+                >
+                  CAPITAL BATTLE
+                </span>
+              ) : null}
+              {!isSkirmish && actionGame ? (
                 <span
                   className="brut-tag"
                   style={{ backgroundColor: "#00e5ff", color: "#001014" }}
                 >
                   {actionGame.ending ? "BATTLE ENDING" : "BATTLE RUNNING"}
                 </span>
-              ) : (
+              ) : !isSkirmish ? (
                 <span className="brut-tag">BATTLE STARTING</span>
-              )}
+              ) : null}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
               {isSkirmish ? (
@@ -136,6 +154,26 @@ export function WarMapBattleModal({
                 </>
               )}
             </div>
+            {funStatus ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--border)] pt-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.06em]">
+                <span
+                  className="font-black"
+                  style={{ color: funStatus.anyUnfun ? UNFUN_COLOR : FUN_COLOR }}
+                >
+                  {funStatus.anyUnfun ? "UNFUN BATTLE" : "FUN BATTLE"} // {funStatus.ticketsRequired} TICKETS
+                  {funStatus.encounter ? " // ENCOUNTER" : ""}
+                </span>
+                {funStatus.sides.map((side) => (
+                  <span
+                    key={side.factionTemplateId}
+                    style={{ color: side.isFun ? FUN_COLOR : UNFUN_COLOR }}
+                  >
+                    {factionShort(side.factionTemplateId)} {funSideSummary(side)}{" "}
+                    {side.isFun ? "OK" : "SHORT"}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
           <button
             type="button"
