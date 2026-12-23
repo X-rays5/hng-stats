@@ -302,6 +302,7 @@ export function WarView({
                     <th className="px-4 py-2.5 font-medium">Victory pts</th>
                     <th className="px-4 py-2.5 font-medium">Battlefields</th>
                     <th className="px-4 py-2.5 font-medium">Win rate</th>
+                    <th className="px-4 py-2.5 font-medium">Battles played</th>
                     <th className="px-4 py-2.5 font-medium">Command points (inf / arm / air)</th>
                     <th className="px-4 py-2.5 font-medium">Losses (inf / veh / tanks / planes)</th>
                   </tr>
@@ -310,8 +311,11 @@ export function WarView({
                   {liveFactions.map(({ meta, stats }) => {
                     const statsValue = stats;
                     const share = sharePct(statsValue?.playerCount, war.playerCount);
+                    const battlesPlayed = statsValue
+                      ? statsValue.battlesWon + statsValue.battlesLost
+                      : null;
                     const winRate = statsValue
-                      ? sharePct(statsValue.battlesWon, statsValue.battlesWon + statsValue.battlesLost)
+                      ? sharePct(statsValue.battlesWon, battlesPlayed ?? 0)
                       : null;
                     return (
                       <tr
@@ -333,6 +337,7 @@ export function WarView({
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.victoryPoints)}</td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.battlefieldsControlled)}</td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{winRate !== null ? `${winRate}%` : "-"}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(battlesPlayed)}</td>
                         <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
                           {formatNumber(statsValue?.commandPointsInfantry)} / {formatNumber(statsValue?.commandPointsArmor)} / {formatNumber(statsValue?.commandPointsAir)}
                         </td>
