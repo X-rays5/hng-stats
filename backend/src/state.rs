@@ -1,0 +1,19 @@
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+use crate::cache::Cache;
+use crate::config::Config;
+use crate::db::DbPool;
+use crate::events::EventBus;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: DbPool,
+    pub cache: Arc<Cache>,
+    pub config: Arc<Config>,
+    pub http_client: Arc<reqwest::Client>,
+    pub events: EventBus,
+    pub poll_guard: Arc<Mutex<()>>,
+    pub shutdown: CancellationToken,
+}

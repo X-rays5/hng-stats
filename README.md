@@ -1,340 +1,175 @@
 # HNG // STATS
 
-Heroes & Generals telemetry dashboard deployed as **one Cloudflare Worker** with static assets:
+Heroes & Generals telemetry dashboard for the community revival server.
 
-- **Cloudflare Vite plugin v2** (`@cloudflare/vite-plugin`) builds the React frontend and Worker together into one Build Output.
-- **`cf` CLI** (`cf dev`, `cf build`, `cf deploy`) handles development and deployment.
-- **Worker** polls game, chat, and service endpoints every **5 minutes** via Cron Trigger.
-- **D1** stores time-series snapshots and per-server status history.
-- **React + Vite + Tailwind v4 + shadcn/ui-style Radix components + Recharts** frontend is served by the same Worker.
-- Server endpoints and IRC server are discovered dynamically from `http://game.hng-group.com/settings.js`.
+- **Backend:** Rust + axum + tokio + Diesel async + PostgreSQL 19 + Valkey
+- **Frontend:** React + Vite + Tailwind v4 + shadcn-style Radix components + Recharts
+- **Live updates:** Server-Sent Events (SSE) at `/api/events`
+- **Serving:** one public nginx webserver container serves the SPA and proxies `/api/*` to the internal backend
+- **Deployment:** Docker Compose, one public port (`8080:80`)
+- **CI/CD:** GitHub Actions with multi-arch images, semantic-version releases, and nightly builds
 
-There is no separate Pages project: `/api/*` runs the Worker, and everything else is served as static assets from the same Worker (`notFoundHandling: "single-page-application"`).
+## Services
+
+```text
+frontend  -> nginx :80 (published as 8080:80) -> SPA + /api reverse proxy
+backend   -> axum :3000 (internal only)      -> collector + API + SSE + scheduler + backups
+postgres  -> postgres:alpine (internal only)
+valkey    -> valkey/valkey:latest (internal only)
+```
+
+Users can point their browser at `http://host:8080` directly, or place any TLS reverse proxy/tunnel in front. When using an external proxy, disable response buffering for `/api/events` and allow long-lived connections.
 
 ## What it collects
 
-Every 5 minutes:
+Every 5 minutes (configurable with `POLL_CRON`):
 
-- Game server `QueryServerInfo`: total online players, version, server time. The server's `playersInWar` field is always 0, so players in war are derived from the summed faction war-channel chat counts instead.
-- War catalogue: active war(s), all faction stats (war signups/roster, victory points, battlefields, battles won/lost, losses, deployed command points, owned major cities, faction bonus, etc.). Signup counts are shown separately from live online counts.
-- Chat service: channel count and per-faction online counts from the faction war channels:
-  - `#unitedstates<warId>`
-  - `#germany<warId>`
-  - `#soviet<warId>`
-- All endpoint categories:
-  - **Game gateways** from `flash_dynhttp` / `web_entrance` (TCP + `QueryServerInfo`)
-  - **Chat server** from `ircserver` (protocol auth + channel counts)
-  - **File download mirrors** from `unique_file_servers` (`fs1`–`fs6`, HTTP HEAD of the locale file)
-  - **Web services**: `settings.js`, `tileserver`, `account_url`, plus any extra `hng-group.com` hostnames found in `settings.js`
-  - **Action servers**: retrieved dynamically from the game protocol via `SubscribeHostingCenterInfoView` (IP + hosting center name) and `MonitorLoadRequest` (free/busy/reserved slots, running missions, players per hosting center)
-- Monitor load extras from `MonitorLoadRequest`: concurrent sessions vs action/lobby sessions, matchmaking queue size, waiting-time aggregates, active/total skirmish and assault missions, per-faction monitor online counts, army resources per faction, auto-generated mission counts, and currency averages/medians. Stored in the `monitor_samples` table (one row per poll) and merged into `/api/history`.
-- Waiting-time entries are repeated per hosting center in `MonitorLoadResponse`, so waiting players are deduplicated across centers (max count per queue group) instead of summing every center row.
-- Server locations: hostnames resolved via DNS-over-HTTPS, IP geolocation + ISP via `ip-api.com/batch` (cached in KV for 30 days; DNS cached 24h)
-- Per-server probes include status (`up` / `degraded` / `down`), latency, version, usage, country, IP, HTTP status, and error.
-- Status history is aggregated by `/api/status/trends` into uptime and average-latency buckets by category, plus per-server uptime/latency summaries and HTTP status counts.
+- **Settings discovery:** `SETTINGS_URL` (default `http://game.hng-group.com/settings.js`; change it for other deployments) discovers game gateways, chat server, file mirrors (`fs1`–`fs6`), tileserver, account service, and extra service hostnames. `GAME_SERVERS` and `IRC_SERVER` env vars override discovery.
+- **Game gateways:** `QueryServerInfo` (online players, version, server time) and war catalogue (factions, victory points, battlefields, signups/roster, losses, command points, owned capitals, bonus).
+- **Chat service:** total chat connections, channel count, and per-faction online counts from the active war's faction channels. `playersInWar` is derived from those faction war-channel counts because `QueryServerInfo.playersInWar` is no longer populated.
+- **Action servers:** hosting centers via `SubscribeHostingCenterInfoView` + `MonitorLoadRequest` (free/busy/reserved slots, missions, players, queue/waiting aggregates deduplicated across hosting centers, sessions, auto-generated missions, currency averages/medians, army resources).
+- **File mirrors and web services:** HTTP status, latency, and history.
+- **Geo/ISP enrichment:** DNS-over-HTTPS + `ip-api.com/batch` (fallback `ipwho.is`) cached in Valkey.
+- **Waiting queue fix:** `MonitorLoadResponse.waitingTimes` repeats queue entries per hosting center; the backend deduplicates queue dimensions and sums the max count per group instead of double-counting across centers.
 
-Self adjustments:
+Contract notes:
 
-- `onlineplayers` is queried before login so it excludes the poller's own game session.
-- IRC total users subtracts 1 for the poller's IRC connection.
-- Faction IRC channel counts subtract the poller's own nick(s).
+- **Total online** = `QueryServerInfo.onlineplayers` (logged-in game clients).
+- **Players in war** = online players in faction war channels (derived from chat channel counts).
+- **War signups** = war catalogue `playerCount` (signed-up/roster participants, not necessarily online).
+- **Chat connections** = total chat service connections; stored in the API but no longer shown as a dashboard stat.
 
-No player names or IRC nick lists are stored; only aggregate counts and server/game stats.
+No player names or account data are stored — only aggregate counts and server/game stats.
 
-## Project layout
+## Features
 
-```text
-hng-stats/
-├─ cloudflare.config.ts       # Worker config (bindings, triggers, assets behavior)
-├─ vite.config.ts             # React + Tailwind + Cloudflare Vite plugin
-├─ package.json               # Single root project (frontend + Worker + tests)
-├─ tsconfig.json              # Frontend/type config
-├─ tsconfig.worker.json       # Worker type config
-├─ index.html
-├─ public/favicon.ico         # site favicon + header logo (hng.ico)
-├─ src/                       # React frontend
-│  ├─ App.tsx
-│  ├─ main.tsx
-│  ├─ index.css
-│  ├─ hooks/useStats.ts
-│  ├─ lib/{api,colors,format,stats,utils}.ts
-│  └─ components/
-│     ├─ ui/...               # shadcn/ui-style Radix components
-│     ├─ Header.tsx
-│     ├─ Dashboard.tsx        # Overview tab
-│     ├─ WarView.tsx          # War & factions tab
-│     ├─ ActivityView.tsx     # Activity & matchmaking tab
-│     ├─ StatusView.tsx       # Servers tab (status + network telemetry)
-│     ├─ StatCard.tsx
-│     ├─ StatGrid.tsx
-│     ├─ ChartCard.tsx
-│     ├─ TimeSeriesChart.tsx
-│     ├─ RangeToggle.tsx
-│     └─ StatusBanner.tsx
-└─ worker/                    # Worker backend
-   ├─ index.ts                # fetch + scheduled handlers, API routes
-   ├─ collect.ts              # poll orchestration, self adjustments, snapshot
-   ├─ hng.ts                  # QueryServerInfo, login2, war catalogue
-   ├─ irc.ts                  # IRC auth, JOIN, NAMES, 251/254 handling
-   ├─ settings.ts             # settings.js dynamic server discovery
-   ├─ chunk.ts                # H&G chunk framing
-   ├─ proto.ts                # protobuf varint/field encoding/decoding
-   ├─ crypto.ts               # SHA-1, HMAC-SHA-1, base64, latin1 helpers
-   ├─ reader.ts               # buffered byte/line reader
-   ├─ transport.ts            # cloudflare:sockets TCP adapter
-   ├─ db.ts                   # D1 insert/query/downsample, status queries
-   ├─ cache.ts                # KV latest/status cache helpers
-   ├─ geo.ts                  # DNS-over-HTTPS + ip-api batch country lookup (KV cached)
-   ├─ types.ts
-   ├─ util.ts
-   ├─ migrations/0001_init.sql
-   ├─ migrations/0002_server_monitor_categories.sql
-   ├─ migrations/0003_monitor_stats.sql
-   ├─ migrations/0004_server_isp.sql
-   ├─ migrations/0005_reset_waiting_stats.sql
-   ├─ migrations/0006_backfill_players_in_war.sql
-   └─ test/
-      ├─ unit.ts
-      ├─ integration.ts       # live poll over Node TCP adapter
-      └─ node-tcp.ts
-```
-
-`cloudflare.config.ts` uses `cf/config` bindings:
-
-- `DB`: D1 binding (`hng-stats`)
-- `CACHE`: KV namespace binding (`hng-stats-cache`) — caches `/api/latest` and `/api/status/latest`
-- `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN`: secrets (`bindings.secret()`)
-- `ALLOWED_ORIGIN`, `SETTINGS_URL`: text vars
-- Trigger: `triggers.scheduled({ schedule: "*/5 * * * *" })`
-- Assets: SPA fallback + `runWorkerFirst: ["/api/*"]`
-- Smart Placement: `placement: { mode: "smart" }`
-- Workers Cache: `cache: { enabled: true, crossVersionCache: true }`
-- Observability:
-  - Workers Logs enabled, `headSamplingRate: 1`, `invocationLogs: true`, `persist: true` (dashboard logs)
-  - Workers Traces enabled, `headSamplingRate: 1`, `persist: true`
-  - Workers Issues enabled
-  - Query strings redacted from logs/traces (`redactQueryString: true`)
-
-## Local development
-
-Node.js latest LTS is required. Install root dependencies:
-
-```powershell
-cd D:\repos\hng-stats
-npm install
-```
-
-Create `.dev.vars` in the project root (gitignored, not committed):
-
-```ini
-HNG_USER="burner_username"
-HNG_PASS="burner_password"
-REFRESH_TOKEN="local-test-token"
-```
-
-Note: quote values containing special characters such as `#` — unquoted `#` starts a dotenv comment.
-
-Authored local secrets are declared as `bindings.secret()` in `cloudflare.config.ts` and loaded by `cf dev` from `.dev.vars`.
-
-Initialize the local D1 database:
-
-```powershell
-npm run db:migrate:local
-```
-
-`db:migrate:local` uses the placeholder database ID in `cloudflare.config.ts` (`11111111-1111-4111-8111-111111111111`) against the local simulation only. Replace the ID in `cloudflare.config.ts` for production.
-
-Start the dev server (Vite frontend + Worker in the Workers runtime, same origin):
-
-```powershell
-npm run dev
-```
-
-Open `http://localhost:5173/`. The frontend calls same-origin `/api/*`, so no API base URL configuration is needed.
-
-The UI is split into four tabs so each area stays readable:
-
-- **Overview**: live KPIs + active players, faction online, faction war participants, battlefields controlled.
-- **War**: faction snapshot table, share/bonus/casualties/command-points/capitals charts, army resources.
-- **Activity**: sessions, queue, waiting times, action capacity/utilisation, missions, auto-generated missions, currency, monitor wars.
-- **Servers**: single status table with category filters (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, HTTP status history, and gateway version/clock drift. The UI labels the chat service as "Chat" throughout.
-
-Test the API:
-
-```powershell
-Invoke-RestMethod http://localhost:5173/api/health
-Invoke-RestMethod -Method Post http://localhost:5173/api/refresh `
-  -Headers @{ Authorization = "Bearer local-test-token" }
-Invoke-RestMethod http://localhost:5173/api/latest
-Invoke-RestMethod "http://localhost:5173/api/history?hours=24"
-Invoke-RestMethod http://localhost:5173/api/status/latest
-Invoke-RestMethod "http://localhost:5173/api/status/history?hours=24"
-Invoke-RestMethod "http://localhost:5173/api/status/trends?hours=24"
-```
-
-Tests:
-
-```powershell
-npm run typecheck
-npm run test:unit
-$env:HNG_USER="burner_username"; $env:HNG_PASS="burner_password"
-npm run test:integration
-```
-
-Build / preview / deploy dry run:
-
-```powershell
-npm run build
-npx vite preview
-npx cf deploy --dry-run
-```
-
-`npm run build` runs type-checking and `cf build`, producing structured Build Output in `.cloudflare/output/`.
-
-## Deployment
-
-### 1. Authenticate
-
-```powershell
-cd D:\repos\hng-stats
-npx cf auth login
-```
-
-### 2. Create D1 database and apply migration
-
-```powershell
-npx cf d1 create --name hng-stats
-```
-
-Copy the returned database ID into `cloudflare.config.ts` and replace:
-
-```ts
-DB: bindings.d1({
-  name: "hng-stats",
-  id: "<YOUR_DATABASE_ID>",
-}),
-```
-
-Apply the migration:
-
-```powershell
-npx cf d1 migrations apply <YOUR_DATABASE_ID> --dir worker/migrations
-```
-
-`cf d1 migrations apply` targets the remote database by default; pass `--local` for local only.
-
-### 3. Create KV namespace for cache
-
-```powershell
-npx cf kv namespaces create --title hng-stats-cache
-```
-
-Copy the returned namespace ID into `cloudflare.config.ts` and replace:
-
-```ts
-CACHE: bindings.kv({
-  id: "<YOUR_KV_NAMESPACE_ID>",
-}),
-```
-
-Local development works with the placeholder ID already in `cloudflare.config.ts`.
-
-### 4. Deploy Worker + frontend together
-
-First deploy with secrets (dotenv format, same keys as `.dev.vars`):
-
-```powershell
-npx cf deploy --secrets-file .dev.vars
-```
-
-Or set secrets individually with `npx cf workers secrets update HNG_USER` etc., then:
-
-```powershell
-npm run deploy
-```
-
-`npm run deploy` runs type-checking and `cf deploy`, which builds the Vite project and deploys the Worker with static assets. The cron trigger `*/5 * * * *` is part of `cloudflare.config.ts` and runs automatically.
-
-For Workers Builds CI, use Deploy command `npm run deploy:ci` to apply new production D1 migrations automatically before deploying production. Use Preview command `npm run preview:ci` to apply migrations to the separate preview D1 database and deploy the Preview. D1 migrations are additive/idempotent: already-applied files are tracked in `d1_migrations`.
-
-Previews are isolated from production via `defineConfig(({ isPreview }) => ...)` in `cloudflare.config.ts`:
-
-| Resource | Production | Preview |
-|---|---|---|
-| D1 | `hng-stats` (`d6284fb2-7138-4280-96a9-c763dfbddaaa`) | `hng-stats-preview` (`eb0e5b83-8e56-4b1b-b31a-feb5acd9b405`) |
-| KV | `hng-stats-cache` (`7f553452b2104b32a3def91990695d15`) | `hng-stats-cache-preview` (`58e1909555e245758f18d2fd2bb4f9ea`) |
-
-Previews do not define the cron trigger. Preview runtime secrets must be configured separately in the dashboard under Previews Base Settings → Variables and Secrets.
-
-Production account: use the `waaapbaap` burner (war=0 allows joining all three faction channels without mutating game state).
-
-### Worker settings configured in `cloudflare.config.ts`
-
-- Observability / Workers Logs: enabled, 100% sampling, invocation logs enabled, persisted to Cloudflare dashboard
-- Workers Traces: enabled, 100% sampling, persisted
-- Workers Issues: enabled
-- Smart Placement: `mode: "smart"` (runs the Worker closer to the game/IRC backends where beneficial)
-- Workers Cache: enabled with `crossVersionCache: true`; API responses already set `Cache-Control`
-- Query strings redacted in logs/traces
-
-**Build cache** is a separate Workers Builds setting (for Git-connected builds): after connecting the repo under Workers & Pages → Settings → Build, enable **Settings → Build → Build cache** in the dashboard. It is not part of `cloudflare.config.ts` when deploying via CLI.
-
-### Optional dashboard verification after deploy
-
-- Workers & Pages → `hng-stats` → Observability: logs/traces should appear for fetch + cron invocations.
-- Settings → General: Smart Placement enabled.
-- Workers Logs: invocation logs present; query strings redacted.
-- Issues: available for failed invocations/5xx/uncaught exceptions.
-- If using Workers Builds (Git integration): Settings → Build → Build cache enabled.
+- **Overview** tab: live KPIs, active players, faction online (war channels), faction war signups, battlefields.
+- **War** tab: faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, army resources grouped by category (General excluded as non-deployable), war army totals.
+- **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, per-currency gold/credit/warfund balance charts, monitor wars.
+- **Servers** tab: single filterable status table (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, ISP, HTTP status history, gateway versions/clock offsets.
+- **UX:** URL tab routes (`/overview`, `/war`, `/activity`, `/servers`), system theme detection + manual override, SSE live invalidation with polling fallback, lazy-loaded tabs/Recharts, error boundary.
 
 ## API
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/health` | GET | Health check |
-| `/api/latest` | GET | Latest full snapshot JSON or `null` (KV cached, falls back to D1) |
-| `/api/history?hours=24` | GET | Downsampled numeric time series; supports `from`/`to` epoch ms; max 720 hours |
-| `/api/status/latest` | GET | Latest per-server status, overall status and summary counts (KV cached, falls back to D1) |
+| `/api/health` | GET | Liveness check |
+| `/api/ready` | GET | Readiness: Postgres hard requirement, Valkey reported as degraded if unavailable |
+| `/api/latest` | GET | Latest snapshot JSON or `null` (Valkey cached, falls back to Postgres) |
+| `/api/history?hours=24` | GET | Downsampled numeric history; supports `from`/`to` epoch ms, max 720 hours |
+| `/api/status/latest` | GET | Latest per-server status, overall status, summary counts |
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
-| `/api/status/trends?hours=24` | GET | Aggregated uptime/latency buckets by category and per-server uptime, latency and HTTP status summaries |
-| `/api/refresh` | POST | Protected by `Authorization: Bearer <REFRESH_TOKEN>` or `?token=`; runs a poll immediately |
+| `/api/status/trends?hours=24` | GET | Aggregated uptime/latency buckets by category + per-server summaries/HTTP status counts |
+| `/api/events` | GET | SSE stream (`stats-updated` events; heartbeat) |
+| `/api/refresh` | POST | Manual poll; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`) |
 
-## Design
+`?token=` query auth was removed intentionally. Manual refresh while another poll is running returns `409`.
 
-Vercel-style dashboard structure combined with elevated brutalism:
+## Local development
 
-- Monochrome Vercel-style surfaces: pure white light mode, black + dark grey dark mode, `border-radius: 0` everywhere
-- Thick 2px borders + close-contrast monochrome offset shadows (light gray on white, dark gray on charcoal), instant-invert buttons/toggles
-- Monochrome contrast accent: near-black `#18181b` (light) / muted zinc `#a1a1aa` (dark)
-- Exposed stat grid with visible cell rules; mono `// tag` labels; heavy uppercase headings
-- Inter Variable UI + JetBrains Mono labels/numbers
-- Faction chart colors: US blue, Germany amber, Soviet Union red
-- Recharts line charts with square active dots, gridlines, hard-bordered flat tooltips
-- Dark theme: black canvas, dark grey cards, dark grey borders and near-surface shadows
-- Theme follows system `prefers-color-scheme` by default; manual toggle stores an explicit override
-- shadcn/ui-style components on Radix primitives
+Prerequisites: Rust toolchain (edition 2024), Node LTS + npm, Docker Compose (recommended for Postgres/Valkey).
 
-## Storage / quotas
+```powershell
+# frontend
+cd frontend
+npm ci
+npm run dev        # proxies /api to http://localhost:3000
 
-At 5-minute polling:
+# backend
+cd backend
+cp ../.env.example ../.env   # fill in values
+cargo run
+```
 
-- 288 sample rows/day, ~8,640 / 30 days (+ 288 monitor_samples rows/day)
-- ~34 server status rows/poll → ~9,800 rows/day
-- D1 free tier: 100k writes/day, 5M reads/day — far more than needed
-- KV cache: `/api/latest` and `/api/status/latest` are cached under `hng-stats:latest:v1` / `hng-stats:status:latest:v1` with a 600s TTL.
-  - Warmed after every poll (including error snapshots), ~576 writes/day — under the KV free 1,000 writes/day limit.
-  - Reads return `X-Cache: HIT` when served from KV, otherwise `MISS` (or `BYPASS` when no KV binding is present) and fall back to D1 then populate KV.
-  - History endpoints continue to query D1 directly (SQL time ranges/downsampling).
+Backend tests:
 
-## Failure behavior
+```powershell
+cd backend
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+# live protocol smoke test (requires HNG_USER/HNG_PASS in env):
+cargo test live_collect_smoke -- --ignored --nocapture
+```
 
-- Every discovered game gateway and IRC server is probed each poll.
-- If one game gateway is down/degraded, login fails over to the next reachable gateway.
-- If `settings.js` is down, the last successful server list from D1 is reused, then env overrides, then hardcoded defaults.
-- If all game servers are down, an error snapshot with per-server statuses is stored and the cron retries in 5 minutes.
-- If the chat service is down, game/war stats are still stored and the dashboard shows a chat degraded warning.
-- The dashboard shows a warning/error banner for failed polls or stale data (>15 minutes).
+Frontend checks:
 
+```powershell
+cd frontend
+npm run typecheck
+npm run build
+```
 
+## Docker Compose deployment
 
+1. Copy `.env.example` to `.env` and fill in required values (`POSTGRES_PASSWORD`, `HNG_APP_PASSWORD`, `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN`).
+2. Optional: set `SETTINGS_URL` for a non-default server, `BACKUP_ENABLED`, `BACKUP_CRON`, `ALERT_WEBHOOK_URL`, etc.
+3. Start:
 
+```bash
+docker compose up -d --build
+```
+
+4. Open `http://localhost:8080` (or put a TLS reverse proxy in front).
+
+The frontend container is the single public webserver. Backend, Postgres, and Valkey are internal to the compose network.
+
+### Database roles
+
+The Postgres init script creates two roles:
+
+- `hng_migrate` (schema owner, runs embedded migrations from `MIGRATE_DATABASE_URL`)
+- `hng_app` (runtime DML/read only via `DATABASE_URL`; also used by backups)
+
+If the Postgres volume already exists from an older setup, create/update roles manually or start with a fresh volume.
+
+### Backups
+
+Backups are **local disk only**, written into the `backup_data` volume mounted at `/backups`:
+
+```env
+BACKUP_ENABLED=true
+BACKUP_CRON=0 0 3 * * *
+BACKUP_RETENTION_DAYS=7
+```
+
+- Uses `pg_dump --format=custom --no-owner --no-privileges`
+- Atomic temp file + rename, mode `0600`, validated with `pg_restore --list`
+- Advisory lock prevents overlapping/fleet-wide duplicate backups
+- Retention pruning only touches `hng-stats-*.dump` and keeps the newest dump
+- Manual run: `docker compose exec backend hng-stats backup-once`
+- External host-level tooling is responsible for copying/snapshotting the `backup_data` volume offsite; no S3/offsite upload is built into the backend.
+- Valkey is cache only and is not backed up.
+
+## Configuration
+
+See `.env.example` for all variables. Important ones:
+
+- `SETTINGS_URL` — configurable settings.js URL; custom URLs do not silently fall back to hardcoded hng-group endpoints.
+- `DATABASE_URL` / `MIGRATE_DATABASE_URL` — runtime app role / migration owner role.
+- `VALKEY_URL` — Valkey connection string.
+- `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN` — burner game account + refresh bearer token.
+- `POLL_CRON`, `FETCH_ON_STARTUP`, `POLLER_ENABLED` — polling schedule/behavior.
+- `BACKUP_*` — local disk backup job.
+- `ALERT_WEBHOOK_URL` — optional alert webhook for failed polls/backups.
+- `ALLOWED_ORIGIN`, `RUST_LOG`, `PORT` (default `3000`), `TZ=UTC`.
+
+## CI/CD
+
+- `.github/workflows/ci.yml` — Rust fmt/clippy/tests, frontend typecheck/build, Docker build validation, compose config validation.
+- `.github/workflows/diesel-test.yml` — Postgres service migration run → revert → re-run.
+- `.github/workflows/build-and-release.yml` — on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with tags `v1.1.1`, `v1.1`, `v1`, `latest`, and creates a GitHub Release. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD` when commits exist since the last nightly.
+- GHCR packages are intended to be public. Container images are built on Alpine bases.
+
+## Project layout
+
+```text
+backend/                  Rust axum backend + Diesel migrations + proto + fixtures
+frontend/                 React/Vite SPA + nginx config
+postgres/init/            Postgres role bootstrap script
+docs/rust-migration-plan.md
+docker-compose.yml
+.github/workflows/
+```
+
+Cloudflare Worker/D1/KV config has been removed; Cloudflare deployment remains available in git history.

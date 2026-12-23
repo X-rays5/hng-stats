@@ -1,0 +1,167 @@
+import { useMemo } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ChartCard } from "@/components/ChartCard";
+import { RangeToggle } from "@/components/RangeToggle";
+import { StatCard } from "@/components/StatCard";
+import { StatGrid } from "@/components/StatGrid";
+import { StatusBanner } from "@/components/StatusBanner";
+import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import type { HistoryResponse, Snapshot } from "@/lib/api";
+import type { Palette } from "@/lib/colors";
+import { formatAverage, formatNumber } from "@/lib/format";
+import { deriveHistoryRow, factionColor, factionField, FACTIONS } from "@/lib/stats";
+
+interface DashboardProps {
+  latest: Snapshot | null | undefined;
+  latestError: string | null | undefined;
+  latestLoading: boolean;
+  history: HistoryResponse | undefined;
+  historyLoading: boolean;
+  hours: number;
+  onHoursChange: (hours: number) => void;
+  palette: Palette;
+}
+
+export function Dashboard({
+  latest,
+  latestError,
+  latestLoading,
+  history,
+  historyLoading,
+  hours,
+  onHoursChange,
+  palette,
+}: DashboardProps) {
+  const war = latest?.wars?.[0] ?? null;
+  const monitor = latest?.monitor ?? null;
+  const rows = history?.rows ?? [];
+  const chartRows = useMemo(
+    () =>
+      rows.map((row) => {
+        const derived = deriveHistoryRow(row);
+        const total = row.totalOnline;
+        const factionTotal = (row.usOnline ?? 0) + (row.deOnline ?? 0) + (row.suOnline ?? 0);
+        return {
+          ...derived,
+          noFactionOnline: total === null || total === undefined ? null : Math.max(0, total - factionTotal),
+        };
+      }),
+    [rows],
+  );
+  const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
+
+  const series = (key: string, label: string, color: string, dashed = false, suffix?: string): SeriesDef => ({
+    key,
+    label,
+    color,
+    dashed,
+    suffix,
+  });
+
+  const activeSeries = [
+    series("totalOnline", "Total online", palette.accent),
+    series("playersInWar", "Players in war", palette.neutral, true),
+  ];
+  const factionOnlineSeries = [
+    ...FACTIONS.map((f) => series(factionField(f.key, "Online"), f.label, factionColor(palette, f.key))),
+    series("noFactionOnline", "No faction", palette.text),
+  ];
+  const factionWarSeries = FACTIONS.map((f) =>
+    series(factionField(f.key, "WarPlayers"), f.label, factionColor(palette, f.key)),
+  );
+  const battlefieldSeries = FACTIONS.map((f) =>
+    series(factionField(f.key, "Battlefields"), f.label, factionColor(palette, f.key)),
+  );
+
+  const waitingText =
+    monitor?.waiting.avgWait !== null && monitor?.waiting.avgWait !== undefined
+      ? `${formatAverage(monitor.waiting.avgWait)}s avg wait`
+      : "matchmaking wait unavailable";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="brut-tag">// OVERVIEW // 5 MIN POLL</span>
+        <RangeToggle hours={hours} onChange={onHoursChange} />
+      </div>
+
+      <StatusBanner latest={latest} latestError={latestError} />
+
+      {latestLoading && !latest ? (
+        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="bg-[var(--surface)] p-5">
+              <Skeleton className="h-[76px] border-0 bg-[var(--surface-muted)]" />
+            </div>
+          ))}
+        </StatGrid>
+      ) : latest ? (
+        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          <StatCard
+            label="Total online"
+            value={formatNumber(latest.totalOnline)}
+            sublabel={`server ${latest.server?.version ?? "-"}`}
+            markColor={palette.accent}
+          />
+          <StatCard
+            label="Players in war"
+            value={formatNumber(latest.playersInWar)}
+            sublabel="online in faction war channels"
+            markColor={palette.neutral}
+          />
+          <StatCard
+            label="War signups"
+            value={formatNumber(war?.playerCount)}
+            sublabel={`${formatNumber(war?.battlefieldCount)} battlefields`}
+            markColor={palette.text}
+          />
+          <StatCard
+            label="Matchmaking queue"
+            value={formatNumber(monitor?.waiting.count)}
+            sublabel={waitingText}
+            markColor={palette.warning}
+          />
+          <StatCard
+            label="Action sessions"
+            value={formatNumber(monitor?.actionSessions)}
+            sublabel={`${formatNumber(monitor?.lobbySessions)} lobby sessions`}
+            markColor={palette.success}
+          />
+          <StatCard
+            label="Action capacity"
+            value={formatNumber(monitor?.hosting.runningServers)}
+            sublabel={`${formatNumber(monitor?.hosting.free)} free / ${formatNumber(monitor?.hosting.busy)} busy`}
+            markColor={palette.neutralSoft}
+          />
+        </StatGrid>
+      ) : (
+        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
+          WAITING FOR FIRST POLL
+        </div>
+      )}
+
+      {historyLoading && !history ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className={i === 0 ? "h-[360px] xl:col-span-2" : "h-[360px]"} />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
+            <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeHours={hours} height={280} />
+          </ChartCard>
+          <ChartCard title="Faction Online (War Channels)" tag="// 02" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>
+            <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+          <ChartCard title="Battlefields Controlled" tag="// 04" meta={pointMeta} className="xl:col-span-2">
+            <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeHours={hours} />
+          </ChartCard>
+        </div>
+      )}
+    </div>
+  );
+}

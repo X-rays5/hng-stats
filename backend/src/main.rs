@@ -1,0 +1,213 @@
+#![allow(
+    dead_code,
+    unused_imports,
+    unused_mut,
+    unused_assignments,
+    clippy::collapsible_if,
+    clippy::unnecessary_cast,
+    clippy::manual_range_contains,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::never_loop,
+    clippy::items_after_test_module
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
+
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow};
+use tokio::net::TcpListener;
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+use tracing::info;
+use tracing_subscriber::FmtSubscriber;
+
+mod api;
+mod cache;
+mod chat;
+mod collect;
+mod config;
+mod db;
+mod events;
+mod geo;
+mod hng;
+mod models;
+mod net;
+mod poll;
+mod scheduler;
+mod settings;
+mod state;
+
+use cache::Cache;
+use config::Config;
+use events::EventBus;
+use state::AppState;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    let command = args.get(1).map(String::as_str);
+
+    if command == Some("healthcheck") {
+        return exit_from(run_healthcheck().await);
+    }
+
+    let env_result = dotenvy::dotenv_override();
+    init_tracing();
+    if let Err(err) = env_result {
+        tracing::debug!(error = %err, "No .env loaded; using process environment");
+    }
+
+    let result = match command {
+        Some("backup-once") => run_backup_once().await,
+        _ => run_server().await,
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            tracing::error!(error = %err, "Fatal error");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn exit_from(result: Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn init_tracing() {
+    let subscriber = FmtSubscriber::builder()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .finish();
+    if let Err(err) = tracing::subscriber::set_global_default(subscriber) {
+        eprintln!("Failed to set tracing subscriber: {err}");
+    }
+}
+
+async fn build_http_client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent("hng-stats/0.1")
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .context("failed to build HTTP client")
+}
+
+async fn build_state(config: Config) -> Result<AppState> {
+    let pool = db::create_pool(&config.database_url)?;
+    let cache = Arc::new(Cache::new(config.valkey_url.clone()));
+    let http_client = Arc::new(build_http_client().await?);
+    let config = Arc::new(config);
+    let events = EventBus::new();
+    let shutdown = CancellationToken::new();
+    events::spawn_valkey_subscriber(config.valkey_url.clone(), events.clone(), shutdown.clone());
+    Ok(AppState {
+        pool,
+        cache,
+        config,
+        http_client,
+        events,
+        poll_guard: Arc::new(Mutex::new(())),
+        shutdown,
+    })
+}
+
+async fn run_server() -> Result<()> {
+    let config = Config::from_env()?;
+    let migrate_url = config.migrate_database_url.clone();
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    info!(settings_url = %config.settings_url, "Starting hng-stats backend");
+
+    db::run_migrations(migrate_url).await?;
+    let state = build_state(config).await?;
+    let mut scheduler = scheduler::start_scheduler(state.clone()).await?;
+    scheduler::spawn_startup_poll(state.clone()).await;
+
+    let app = api::build_router(state.clone());
+    let listener = TcpListener::bind(("0.0.0.0", port))
+        .await
+        .with_context(|| format!("failed to bind port {port}"))?;
+    info!(port, "HTTP server listening");
+    let shutdown = state.shutdown.clone();
+    let shutdown_for_signal = shutdown.clone();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            wait_for_signal().await;
+            shutdown_for_signal.cancel();
+        })
+        .await
+        .context("HTTP server error")?;
+
+    let _ = scheduler.shutdown().await;
+    shutdown.cancel();
+    Ok(())
+}
+
+async fn wait_for_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = match signal(SignalKind::terminate()) {
+            Ok(signal) => signal,
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+                return;
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+async fn run_backup_once() -> Result<()> {
+    let config = Config::from_env()?;
+    let state = build_state(config).await?;
+    let path = scheduler::run_backup(&state).await?;
+    println!("{}", path.display());
+    Ok(())
+}
+
+async fn run_healthcheck() -> Result<()> {
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    let client = build_http_client().await?;
+    let response = client
+        .get(format!("http://127.0.0.1:{port}/api/health"))
+        .send()
+        .await
+        .map_err(|e| anyhow!("healthcheck request failed: {e}"))?;
+    if !response.status().is_success() {
+        return Err(anyhow!("healthcheck returned HTTP {}", response.status()));
+    }
+    Ok(())
+}

@@ -1,0 +1,821 @@
+use futures::future::join_all;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
+use tracing::warn;
+
+use crate::cache::Cache;
+use crate::chat::{IrcProbeResult, derive_irc_password, irc_channels_for_war, probe_irc_server};
+use crate::geo::enrich_server_samples;
+use crate::hng::client::{
+    HOSTING_CENTERS_TIMEOUT, HngClient, HngSession, HostingCenterInfoData, MonitorLoad,
+    MonitorWaitingTime, REQUEST_TIMEOUT, SERVER_INFO_TIMEOUT, TCP_CONNECT_TIMEOUT, login_hng,
+};
+use crate::models::{
+    DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
+    MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot, WarStats,
+};
+use crate::net::BufferedTcp;
+use crate::settings::{SettingsDiscovery, address_to_string};
+
+pub const HTTP_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CHAT_TCP_PROBE_TIMEOUT: Duration = Duration::from_secs(6);
+
+#[derive(Debug, Clone)]
+struct GameProbe {
+    addr: ServerAddress,
+    sample: ServerStatusSample,
+    info: Option<GameServerInfo>,
+}
+
+fn error_message(err: &anyhow::Error) -> String {
+    err.to_string()
+}
+
+fn split_host_port(value: &str, default_port: u16) -> ServerAddress {
+    if let Some(idx) = value.rfind(':') {
+        if idx > 0 {
+            if let Ok(port) = value[idx + 1..].parse::<u16>() {
+                if port > 0 {
+                    return ServerAddress {
+                        host: value[..idx].to_string(),
+                        port,
+                    };
+                }
+            }
+        }
+    }
+    ServerAddress {
+        host: value.to_string(),
+        port: default_port,
+    }
+}
+
+async fn probe_game_server(addr: &ServerAddress) -> GameProbe {
+    let address = address_to_string(addr);
+    let started = Instant::now();
+    let mut tcp_connected = false;
+    match HngClient::connect(addr, TCP_CONNECT_TIMEOUT).await {
+        Ok(mut client) => {
+            tcp_connected = true;
+            match client.query_server_info(SERVER_INFO_TIMEOUT).await {
+                Ok(info) => {
+                    let latency_ms = started.elapsed().as_millis() as i64;
+                    let sample = ServerStatusSample {
+                        server_type: "game".to_string(),
+                        host: addr.host.clone(),
+                        port: addr.port,
+                        address,
+                        status: "up".to_string(),
+                        latency_ms: Some(latency_ms),
+                        version: Some(info.version.clone()),
+                        server_time: Some(info.servertime.clone()),
+                        online_players: Some(info.onlineplayers),
+                        players_in_war: Some(info.players_in_war),
+                        error: None,
+                        ..Default::default()
+                    };
+                    client.close();
+                    GameProbe {
+                        addr: addr.clone(),
+                        sample,
+                        info: Some(info),
+                    }
+                }
+                Err(err) => {
+                    let latency_ms = started.elapsed().as_millis() as i64;
+                    client.close();
+                    GameProbe {
+                        addr: addr.clone(),
+                        sample: ServerStatusSample {
+                            server_type: "game".to_string(),
+                            host: addr.host.clone(),
+                            port: addr.port,
+                            address,
+                            status: "degraded".to_string(),
+                            latency_ms: Some(latency_ms),
+                            error: Some(error_message(&err)),
+                            ..Default::default()
+                        },
+                        info: None,
+                    }
+                }
+            }
+        }
+        Err(err) => GameProbe {
+            addr: addr.clone(),
+            sample: ServerStatusSample {
+                server_type: "game".to_string(),
+                host: addr.host.clone(),
+                port: addr.port,
+                address,
+                status: if tcp_connected { "degraded" } else { "down" }.to_string(),
+                latency_ms: Some(started.elapsed().as_millis() as i64),
+                error: Some(error_message(&err)),
+                ..Default::default()
+            },
+            info: None,
+        },
+    }
+}
+
+async fn probe_http_server(
+    client: &reqwest::Client,
+    server_type: &str,
+    label: &str,
+    host: &str,
+    port: u16,
+    url: &str,
+    method: reqwest::Method,
+    file_server: bool,
+) -> ServerStatusSample {
+    let started = Instant::now();
+    let address = if file_server {
+        format!("{host}:{port}")
+    } else {
+        url.to_string()
+    };
+    let result = tokio::time::timeout(HTTP_PROBE_TIMEOUT, async {
+        let builder = client
+            .request(method, url)
+            .header("user-agent", "hng-stats/0.1");
+        let response = builder
+            .send()
+            .await
+            .map_err(|e| format!("request failed: {e}"))?;
+        let status = response.status().as_u16() as i64;
+        drop(response);
+        Ok::<i64, String>(status)
+    })
+    .await;
+    match result {
+        Ok(Ok(status)) => {
+            let ok = if file_server {
+                (200..400).contains(&status)
+            } else {
+                status < 500
+            };
+            ServerStatusSample {
+                server_type: server_type.to_string(),
+                host: host.to_string(),
+                port,
+                address,
+                label: Some(label.to_string()),
+                status: if ok { "up" } else { "degraded" }.to_string(),
+                latency_ms: Some(started.elapsed().as_millis() as i64),
+                http_status: Some(status),
+                details: Some(ServerDetails {
+                    url: Some(url.to_string()),
+                    ..Default::default()
+                }),
+                error: if ok {
+                    None
+                } else {
+                    Some(format!("HTTP {status}"))
+                },
+                ..Default::default()
+            }
+        }
+        Ok(Err(message)) => ServerStatusSample {
+            server_type: server_type.to_string(),
+            host: host.to_string(),
+            port,
+            address,
+            label: Some(label.to_string()),
+            status: "down".to_string(),
+            latency_ms: Some(started.elapsed().as_millis() as i64),
+            details: Some(ServerDetails {
+                url: Some(url.to_string()),
+                ..Default::default()
+            }),
+            error: Some(message),
+            ..Default::default()
+        },
+        Err(_) => ServerStatusSample {
+            server_type: server_type.to_string(),
+            host: host.to_string(),
+            port,
+            address,
+            label: Some(label.to_string()),
+            status: "down".to_string(),
+            latency_ms: Some(started.elapsed().as_millis() as i64),
+            details: Some(ServerDetails {
+                url: Some(url.to_string()),
+                ..Default::default()
+            }),
+            error: Some("HTTP probe timed out".to_string()),
+            ..Default::default()
+        },
+    }
+}
+
+async fn probe_tcp_reachable(addr: &ServerAddress) -> ServerStatusSample {
+    let address = address_to_string(addr);
+    let started = Instant::now();
+    match BufferedTcp::connect(&addr.host, addr.port, CHAT_TCP_PROBE_TIMEOUT).await {
+        Ok(_) => ServerStatusSample {
+            server_type: "chat".to_string(),
+            host: addr.host.clone(),
+            port: addr.port,
+            address,
+            status: "degraded".to_string(),
+            latency_ms: Some(started.elapsed().as_millis() as i64),
+            error: Some("Chat auth skipped (no game session)".to_string()),
+            ..Default::default()
+        },
+        Err(err) => ServerStatusSample {
+            server_type: "chat".to_string(),
+            host: addr.host.clone(),
+            port: addr.port,
+            address,
+            status: "down".to_string(),
+            latency_ms: Some(started.elapsed().as_millis() as i64),
+            error: Some(err.to_string()),
+            ..Default::default()
+        },
+    }
+}
+
+fn canonical_wait_float(value: f32) -> u32 {
+    if value.is_nan() {
+        return u32::MAX;
+    }
+    if value == 0.0 {
+        return 0;
+    }
+    value.to_bits()
+}
+
+pub fn dedupe_waiting_times(waiting_times: &[MonitorWaitingTime]) -> Vec<MonitorWaitingTime> {
+    let mut groups: HashMap<String, MonitorWaitingTime> = HashMap::new();
+    for waiting in waiting_times {
+        let key = format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            waiting.character_template_id,
+            waiting.faction_template_id,
+            waiting.command_template_id,
+            waiting.mission_type_mask,
+            waiting.mission_preset_id,
+            waiting.player_tier,
+            if waiting.only_war_missions { 1 } else { 0 },
+            canonical_wait_float(waiting.average_waiting_time),
+            canonical_wait_float(waiting.peak_waiting_time)
+        );
+        match groups.get(&key) {
+            Some(existing) if existing.count >= waiting.count => {}
+            _ => {
+                groups.insert(key, waiting.clone());
+            }
+        }
+    }
+    groups.into_values().collect()
+}
+
+fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<MonitorSnapshot> {
+    let monitor = monitor?;
+    let hosting = MonitorHostingSummary {
+        centers: monitor.hosting_centers.len() as i64,
+        free: monitor.hosting_centers.iter().map(|h| h.free).sum(),
+        busy: monitor.hosting_centers.iter().map(|h| h.busy).sum(),
+        reserved: monitor.hosting_centers.iter().map(|h| h.reserved).sum(),
+        running_servers: monitor
+            .hosting_centers
+            .iter()
+            .map(|h| h.running_servers.len() as i64)
+            .sum(),
+        players: monitor.hosting_centers.iter().map(|h| h.players).sum(),
+    };
+    let waiting_groups = dedupe_waiting_times(&monitor.waiting_times);
+    let waiting_count: i64 = waiting_groups.iter().map(|w| w.count.max(0)).sum();
+    let weighted_wait: f64 = waiting_groups
+        .iter()
+        .map(|w| w.average_waiting_time as f64 * w.count.max(1) as f64)
+        .sum();
+    let weight_total: i64 = waiting_groups.iter().map(|w| w.count.max(1)).sum();
+    let avg_wait = if !waiting_groups.is_empty() && weight_total > 0 {
+        Some(weighted_wait / weight_total as f64)
+    } else {
+        None
+    };
+    let peak_values: Vec<f64> = waiting_groups
+        .iter()
+        .map(|w| w.peak_waiting_time as f64)
+        .filter(|v| *v > 0.0)
+        .collect();
+    let peak_wait = peak_values
+        .into_iter()
+        .fold(None::<f64>, |acc, v| Some(acc.map_or(v, |a| a.max(v))));
+
+    Some(MonitorSnapshot {
+        players_in_queue: monitor.players_in_queue,
+        sessions: monitor.concurrent_sessions,
+        action_sessions: monitor.concurrent_action_sessions,
+        lobby_sessions: (monitor.concurrent_sessions - monitor.concurrent_action_sessions).max(0),
+        wars: monitor.wars,
+        hosting,
+        waiting: MonitorWaitingSummary {
+            entries: waiting_groups.len() as i64,
+            count: waiting_count,
+            avg_wait,
+            peak_wait,
+        },
+        auto_generated: monitor.auto_generated_missions,
+        currency: monitor.currency,
+    })
+}
+
+async fn collect_action_servers(
+    session: &mut HngSession,
+    servers: &mut Vec<ServerStatusSample>,
+) -> Option<MonitorLoad> {
+    let mut hosting_centers: Vec<HostingCenterInfoData> = Vec::new();
+    let mut monitor: Option<MonitorLoad> = None;
+    let mut hosting_error: Option<String> = None;
+    let mut monitor_error: Option<String> = None;
+
+    match session
+        .client
+        .query_hosting_centers(HOSTING_CENTERS_TIMEOUT)
+        .await
+    {
+        Ok(centers) => hosting_centers = centers,
+        Err(err) => hosting_error = Some(err.to_string()),
+    }
+    match session
+        .client
+        .query_monitor_load(crate::hng::client::MONITOR_LOAD_TIMEOUT)
+        .await
+    {
+        Ok(load) => monitor = Some(load),
+        Err(err) => monitor_error = Some(err.to_string()),
+    }
+
+    let monitor_by_name: HashMap<String, crate::hng::client::MonitorHostingCenter> = monitor
+        .as_ref()
+        .map(|m| {
+            m.hosting_centers
+                .iter()
+                .map(|h| (h.name.clone(), h.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    for hc in &hosting_centers {
+        let addr = split_host_port(&hc.ping_service_connect, 25000);
+        let mon = monitor_by_name.get(&hc.name);
+        let status = if mon.is_some() { "up" } else { "degraded" };
+        let error = if mon.is_some() {
+            None
+        } else if monitor.is_some() {
+            Some("Not reported by monitor".to_string())
+        } else if let Some(err) = &monitor_error {
+            Some(format!("Monitor data unavailable: {err}"))
+        } else {
+            Some("Monitor data unavailable".to_string())
+        };
+        servers.push(ServerStatusSample {
+            server_type: "action".to_string(),
+            host: addr.host,
+            port: addr.port,
+            address: hc.ping_service_connect.clone(),
+            label: Some(hc.name.clone()),
+            status: status.to_string(),
+            latency_ms: None,
+            details: mon.map(|m| ServerDetails {
+                free: Some(m.free),
+                busy: Some(m.busy),
+                reserved: Some(m.reserved),
+                running_servers: Some(m.running_servers.len() as i64),
+                players: Some(m.players),
+                ..Default::default()
+            }),
+            error,
+            ..Default::default()
+        });
+    }
+
+    if hosting_centers.is_empty() {
+        if let Some(err) = hosting_error {
+            servers.push(ServerStatusSample {
+                server_type: "action".to_string(),
+                host: "hosting-centers".to_string(),
+                port: 0,
+                address: "hosting center directory".to_string(),
+                label: Some("hosting centers".to_string()),
+                status: "down".to_string(),
+                latency_ms: None,
+                error: Some(err),
+                ..Default::default()
+            });
+        }
+    }
+    monitor
+}
+
+pub struct CollectOptions {
+    pub username: String,
+    pub password: String,
+    pub discovery: SettingsDiscovery,
+    pub cache: Arc<Cache>,
+    pub http_client: Arc<reqwest::Client>,
+    pub captured_at: i64,
+}
+
+pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
+    let captured_at = opts.captured_at;
+    let mut servers = vec![opts.discovery.sample.clone()];
+    let mut snapshot = Snapshot {
+        captured_at,
+        ok: false,
+        error: None,
+        discovered: DiscoveredServers {
+            game_servers: opts
+                .discovery
+                .game_servers
+                .iter()
+                .map(address_to_string)
+                .collect(),
+            irc_servers: opts
+                .discovery
+                .irc_servers
+                .iter()
+                .map(address_to_string)
+                .collect(),
+            file_servers: opts
+                .discovery
+                .file_servers
+                .iter()
+                .map(|f| f.host.clone())
+                .collect(),
+            web_servers: opts
+                .discovery
+                .web_servers
+                .iter()
+                .map(|w| w.url.clone())
+                .collect(),
+        },
+        server: None,
+        total_online: None,
+        players_in_war: None,
+        irc: IrcStats::default(),
+        wars: Vec::new(),
+        monitor: None,
+        servers: Vec::new(),
+    };
+
+    // Content probes (files + web) run concurrently and preserve discovery order.
+    let mut content_futures = Vec::new();
+    for file in &opts.discovery.file_servers {
+        content_futures.push(probe_http_server(
+            &opts.http_client,
+            "file",
+            &file.label,
+            &file.host,
+            file.port,
+            &file.url,
+            reqwest::Method::HEAD,
+            true,
+        ));
+    }
+    for web in &opts.discovery.web_servers {
+        let method = if web.label == "account" {
+            reqwest::Method::GET
+        } else {
+            reqwest::Method::HEAD
+        };
+        content_futures.push(probe_http_server(
+            &opts.http_client,
+            "web",
+            &web.label,
+            &web.host,
+            web.port,
+            &web.url,
+            method,
+            false,
+        ));
+    }
+    let content_samples = join_all(content_futures).await;
+    servers.extend(content_samples);
+
+    // Probe all game gateways concurrently, then preserve discovery order.
+    let game_futures = opts.discovery.game_servers.iter().map(probe_game_server);
+    let game_probes: Vec<GameProbe> = join_all(game_futures).await;
+    for probe in &game_probes {
+        servers.push(probe.sample.clone());
+    }
+
+    let up_indices: Vec<usize> = game_probes
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.sample.status == "up" && p.info.is_some())
+        .map(|(i, _)| i)
+        .collect();
+
+    if up_indices.is_empty() {
+        snapshot.error = Some("No game server reachable".to_string());
+        let chat_samples =
+            join_all(opts.discovery.irc_servers.iter().map(probe_tcp_reachable)).await;
+        servers.extend(chat_samples);
+        enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
+        snapshot.servers = servers;
+        return snapshot;
+    }
+
+    let mut session: Option<HngSession> = None;
+    let mut primary_info: Option<GameServerInfo> = None;
+    let mut login_error: Option<String> = None;
+
+    for idx in up_indices {
+        let probe = &game_probes[idx];
+        match HngClient::connect(&probe.addr, TCP_CONNECT_TIMEOUT).await {
+            Ok(client) => match login_hng(client, &opts.username, &opts.password).await {
+                Ok(logged_in) => {
+                    session = Some(logged_in);
+                    primary_info = probe.info.clone();
+                    break;
+                }
+                Err(err) => {
+                    let message = err.to_string();
+                    login_error = Some(message.clone());
+                    if let Some(sample) = servers
+                        .iter_mut()
+                        .find(|s| s.address == probe.sample.address && s.server_type == "game")
+                    {
+                        sample.status = "degraded".to_string();
+                        sample.error = Some(message);
+                    }
+                }
+            },
+            Err(err) => {
+                login_error = Some(err.to_string());
+            }
+        }
+    }
+
+    let (Some(mut session), Some(primary_info)) = (session, primary_info) else {
+        snapshot.error = Some(match login_error {
+            Some(err) => format!("Login failed on all reachable game servers: {err}"),
+            None => "No game server reachable".to_string(),
+        });
+        let chat_samples =
+            join_all(opts.discovery.irc_servers.iter().map(probe_tcp_reachable)).await;
+        servers.extend(chat_samples);
+        enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
+        snapshot.servers = servers;
+        return snapshot;
+    };
+
+    snapshot.server = Some(primary_info.clone());
+    snapshot.total_online = Some(primary_info.onlineplayers);
+    snapshot.players_in_war = Some(primary_info.players_in_war);
+
+    match session
+        .client
+        .query_war_catalogue(crate::hng::client::WAR_CATALOGUE_TIMEOUT)
+        .await
+    {
+        Ok(wars) => {
+            snapshot.wars = wars;
+            snapshot.ok = true;
+        }
+        Err(err) => {
+            snapshot.error = Some(format!("War catalogue failed: {err}"));
+            snapshot.ok = false;
+        }
+    }
+
+    let monitor = collect_action_servers(&mut session, &mut servers).await;
+    snapshot.monitor = build_monitor_snapshot(monitor);
+
+    let mut war_channel_pairs: Vec<(String, i64, String)> = Vec::new();
+    let mut channels: Vec<String> = Vec::new();
+    for war in &snapshot.wars {
+        for (template_id, channel) in irc_channels_for_war(&war.id) {
+            channels.push(channel.clone());
+            war_channel_pairs.push((war.id.clone(), template_id, channel));
+        }
+    }
+
+    let irc_password = derive_irc_password(session.session_id, &session.session_key);
+    let nick = format!("u{}", session.player_id);
+    let user = session.player_id.to_string();
+    let self_nicks = vec![
+        nick.clone(),
+        session.gamertag.clone(),
+        session.gamertag.replace(' ', "_"),
+    ];
+    let join_channels = !channels.is_empty();
+
+    let irc_futures = opts.discovery.irc_servers.iter().map(|addr| {
+        let irc_password = irc_password.clone();
+        let nick = nick.clone();
+        let user = user.clone();
+        let self_nicks = self_nicks.clone();
+        let channels = channels.clone();
+        async move {
+            probe_irc_server(
+                addr,
+                &irc_password,
+                &nick,
+                &user,
+                &self_nicks,
+                &channels,
+                join_channels,
+            )
+            .await
+        }
+    });
+    let irc_results: Vec<IrcProbeResult> = join_all(irc_futures).await;
+
+    let mut got_counts = false;
+    let mut irc_first_error: Option<String> = None;
+    for result in &irc_results {
+        if result.sample.status == "up" {
+            if join_channels && !got_counts {
+                snapshot.irc.total_users = result.stats.total_users;
+                snapshot.irc.channels_formed = result.stats.channels_formed;
+                snapshot.irc.channel_counts = result.stats.channel_counts.clone();
+                for (war_id, template_id, channel) in &war_channel_pairs {
+                    if let Some(war) = snapshot.wars.iter_mut().find(|w| &w.id == war_id) {
+                        if let Some(faction) = war
+                            .factions
+                            .iter_mut()
+                            .find(|f| f.faction_template_id == *template_id)
+                        {
+                            faction.irc_online = result.stats.channel_counts.get(channel).copied();
+                        }
+                    }
+                }
+                got_counts = true;
+            }
+        } else if irc_first_error.is_none() {
+            irc_first_error = Some(
+                result
+                    .sample
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "Chat probe failed".to_string()),
+            );
+        }
+    }
+    for result in irc_results {
+        servers.push(result.sample);
+    }
+
+    let faction_war_counts: Vec<i64> = snapshot
+        .wars
+        .iter()
+        .flat_map(|w| w.factions.iter().filter_map(|f| f.irc_online))
+        .collect();
+    if !faction_war_counts.is_empty() {
+        snapshot.players_in_war = Some(faction_war_counts.iter().sum());
+    }
+
+    if !channels.is_empty() && !got_counts {
+        snapshot.irc.error =
+            Some(irc_first_error.unwrap_or_else(|| "No chat server reachable".to_string()));
+    } else if channels.is_empty() {
+        snapshot.irc.error =
+            Some("No active war catalogue; chat faction channels unknown".to_string());
+    }
+
+    session.client.close();
+    enrich_server_samples(&mut servers, opts.cache.clone(), opts.http_client.clone()).await;
+    snapshot.servers = servers;
+    snapshot
+}
+
+pub fn create_error_snapshot(
+    discovery: &SettingsDiscovery,
+    error: &anyhow::Error,
+    captured_at: i64,
+) -> Snapshot {
+    let message = error.to_string();
+    Snapshot {
+        captured_at,
+        ok: false,
+        error: Some(message.clone()),
+        discovered: DiscoveredServers {
+            game_servers: discovery
+                .game_servers
+                .iter()
+                .map(address_to_string)
+                .collect(),
+            irc_servers: discovery
+                .irc_servers
+                .iter()
+                .map(address_to_string)
+                .collect(),
+            file_servers: discovery
+                .file_servers
+                .iter()
+                .map(|f| f.host.clone())
+                .collect(),
+            web_servers: discovery
+                .web_servers
+                .iter()
+                .map(|w| w.url.clone())
+                .collect(),
+        },
+        server: None,
+        total_online: None,
+        players_in_war: None,
+        irc: IrcStats {
+            error: Some(message),
+            ..Default::default()
+        },
+        wars: Vec::new(),
+        monitor: None,
+        servers: vec![discovery.sample.clone()],
+    }
+}
+
+// Re-exported for scheduler poll timeout handling.
+pub fn poll_error(discovery: &SettingsDiscovery, message: &str, captured_at: i64) -> Snapshot {
+    let err = anyhow::anyhow!(message.to_string());
+    create_error_snapshot(discovery, &err, captured_at)
+}
+
+// Keep REQUEST_TIMEOUT referenced for parity documentation/tests.
+pub const _REQUEST_TIMEOUT: Duration = REQUEST_TIMEOUT;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::hng::client::MonitorWaitingTime;
+    use std::sync::Arc;
+
+    #[test]
+    fn waiting_dedupe_takes_max_count() {
+        let base = MonitorWaitingTime {
+            character_template_id: "100".to_string(),
+            faction_template_id: 2,
+            command_template_id: "200".to_string(),
+            mission_type_mask: 16,
+            mission_preset_id: "300".to_string(),
+            player_tier: 2,
+            average_waiting_time: 12.5,
+            peak_waiting_time: 45.25,
+            count: 8,
+            only_war_missions: true,
+            hosting_center_name: "center-a".to_string(),
+        };
+        let other_center = MonitorWaitingTime {
+            hosting_center_name: "center-b".to_string(),
+            count: 5,
+            ..base.clone()
+        };
+        let other_faction = MonitorWaitingTime {
+            faction_template_id: 3,
+            ..base.clone()
+        };
+        let deduped = dedupe_waiting_times(&[base, other_center, other_faction]);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped.iter().map(|w| w.count).sum::<i64>(), 16);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires live HNG_USER/HNG_PASS credentials"]
+    async fn live_collect_smoke() {
+        let _ = dotenvy::dotenv_override();
+        let config = Config::from_env().expect("config from env");
+        let client = reqwest::Client::builder()
+            .user_agent("hng-stats/0.1")
+            .connect_timeout(Duration::from_secs(6))
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("http client");
+        let discovery = crate::settings::discover_settings(&client, &config, None).await;
+        assert!(
+            discovery.ok,
+            "settings discovery failed: {:?}",
+            discovery.error
+        );
+        let snapshot = collect_snapshot(CollectOptions {
+            username: config.hng_user.clone(),
+            password: config.hng_pass.clone(),
+            discovery,
+            cache: Arc::new(Cache::disabled()),
+            http_client: Arc::new(client),
+            captured_at: chrono::Utc::now().timestamp_millis(),
+        })
+        .await;
+        println!(
+            "live snapshot ok={} totalOnline={:?} playersInWar={:?} wars={} servers={} monitor={}",
+            snapshot.ok,
+            snapshot.total_online,
+            snapshot.players_in_war,
+            snapshot.wars.len(),
+            snapshot.servers.len(),
+            snapshot.monitor.is_some()
+        );
+        assert!(snapshot.ok, "snapshot failed: {:?}", snapshot.error);
+        assert!(snapshot.total_online.unwrap_or(0) > 0);
+        assert!(snapshot.players_in_war.unwrap_or(0) > 0);
+        assert!(!snapshot.wars.is_empty());
+        assert!(snapshot.monitor.is_some());
+        assert!(snapshot.servers.len() > 20);
+    }
+}

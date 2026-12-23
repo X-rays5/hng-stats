@@ -1,0 +1,109 @@
+services:
+  postgres:
+    image: postgres:alpine
+    environment:
+      POSTGRES_USER: hng_migrate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: hng_stats
+      HNG_APP_USER: hng_app
+      HNG_APP_PASSWORD: ${HNG_APP_PASSWORD:?set HNG_APP_PASSWORD}
+      TZ: UTC
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hng_migrate -d hng_stats"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  valkey:
+    image: valkey/valkey:latest
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    image: ghcr.io/x-rays5/hng-stats-backend:latest
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://hng_app:${HNG_APP_PASSWORD}@postgres:5432/hng_stats
+      MIGRATE_DATABASE_URL: postgres://hng_migrate:${POSTGRES_PASSWORD}@postgres:5432/hng_stats
+      VALKEY_URL: redis://valkey:6379
+      HNG_USER: ${HNG_USER:?set HNG_USER}
+      HNG_PASS: ${HNG_PASS:?set HNG_PASS}
+      REFRESH_TOKEN: ${REFRESH_TOKEN:?set REFRESH_TOKEN}
+      SETTINGS_URL: ${SETTINGS_URL:-http://game.hng-group.com/settings.js}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      RUST_LOG: ${RUST_LOG:-info}
+      POLL_CRON: ${POLL_CRON:-0 */5 * * * *}
+      FETCH_ON_STARTUP: ${FETCH_ON_STARTUP:-true}
+      POLLER_ENABLED: ${POLLER_ENABLED:-true}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_CRON: ${BACKUP_CRON:-0 0 3 * * *}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      TZ: UTC
+    volumes:
+      - backup_data:/backups
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/hng-stats", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    stop_grace_period: 20s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    image: ghcr.io/x-rays5/hng-stats-frontend:latest
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      TZ: UTC
+    ports:
+      - "8080:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:
+  valkey_data:
+  backup_data:

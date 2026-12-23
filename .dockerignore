@@ -1,0 +1,12 @@
+.git
+node_modules
+frontend/node_modules
+backend/target
+.cloudflare
+wrangler
+.dev.vars
+.env
+.env.*
+!.env.example
+backups
+*.log

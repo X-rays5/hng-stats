@@ -1,6 +1,9 @@
 node_modules/
+frontend/node_modules/
+frontend/dist/
 dist/
-.wrangler/
+target/
+backend/target/
 .dev.vars
 .dev.vars*
 .env
@@ -9,5 +12,4 @@ dist/
 *.log
 .DS_Store
 coverage/
-.cloudflare/
-
+backups/
