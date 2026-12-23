@@ -304,6 +304,17 @@ Error/caching parity:
   - replace ~296KB `favicon.ico` used as header logo with small SVG/PNG/optimized icon
   - font-subset note: unicode-range already limits downloads; manual Latin-only subset optional
 
+### Single public webserver entrypoint
+
+The frontend container's nginx is the **unified webserver entrypoint** for the whole app:
+
+- Serves the built SPA static assets
+- Reverse-proxies all `/api/*` requests to the internal backend container
+- Exposes one public HTTP port (`8080:80` or non-root unprivileged port equivalent)
+- Backend stays internal on the compose network (not published)
+- Users can hit the frontend container directly, or put Caddy/Traefik/external nginx/Cloudflare Tunnel in front for TLS and custom domains
+- All SSE, refresh timeout, SPA fallback, compression, and security-header rules live in this one nginx config, so self-hosters don't need to configure anything else
+
 ### Nginx
 
 - SPA fallback `try_files $uri /index.html`
@@ -383,7 +394,7 @@ services:
     stop_grace_period: 20s
     restart: unless-stopped
 
-  frontend:
+  frontend: # single public webserver entrypoint: SPA + /api reverse proxy
     image: ghcr.io/x-rays5/hng-stats-frontend:latest
     build: ./frontend
     depends_on:
@@ -410,7 +421,7 @@ Hardening:
 - Secrets from `.env`/Docker secrets/SOPS/secret manager, never hardcoded; `.dockerignore` excludes `.env`, `.dev.vars`, `target`, backups, `node_modules`
 - Consider Postgres TLS if DB is ever outside the compose network; Valkey auth if ever published; document secrets rotation procedure
 - **Log rotation:** configure Docker `json-file` logging `max-size`/`max-file` for all services so logs can't fill host disk; ship/alert on poll/backup failures and stale data
-- **Production TLS / reverse proxy:** compose frontend only serves HTTP `8080`; production requires TLS termination at Caddy/Traefik/external nginx/Cloudflare Tunnel with SSE-safe buffering/timeouts, security headers/HSTS, and upstream DNS re-resolution; document in `DEPLOYMENT.md`
+- **Production TLS / reverse proxy:** the frontend nginx container is the single direct entrypoint (HTTP `8080`) serving both SPA and proxied backend API; production can optionally place Caddy/Traefik/external nginx/Cloudflare Tunnel in front for TLS with SSE-safe buffering/timeouts, security headers/HSTS, and upstream DNS re-resolution; document both direct-use and reverse-proxy setup in `DEPLOYMENT.md`
 - **Cron timezone:** enforce/document UTC for `POLL_CRON` and `BACKUP_CRON` (`TZ=UTC` in containers) so backup/poll schedules don't shift with server timezone
 - Backend/frontend non-root; `/backups` writable by backend UID
 - Runtime image: `ca-certificates`, `libpq5`, matching Postgres 19 `pg_dump`/`pg_restore`; exec-form `CMD ["/usr/local/bin/hng-stats"]`
