@@ -17,10 +17,17 @@ export REFRESH_RATE_LIMIT_PER_MINUTE=1
 export RUST_LOG=info
 
 cleanup() {
+  status=$?
   docker compose logs --no-color backend frontend postgres valkey > /tmp/hng-compose-logs.txt 2>&1 || true
+  if [ "$status" -ne 0 ]; then
+    echo "== compose logs on failure =="
+    tail -n 120 /tmp/hng-compose-logs.txt || true
+  fi
   docker compose down -v --remove-orphans >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+
+docker compose down -v --remove-orphans >/dev/null 2>&1 || true
 
 if [ "${E2E_SKIP_BUILD:-false}" = "true" ]; then
   echo "== starting compose stack with prebuilt images =="

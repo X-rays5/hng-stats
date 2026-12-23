@@ -1,5 +1,5 @@
 use futures::future::join_all;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -16,7 +16,7 @@ use crate::hng::client::{
 use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
     MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot,
-    WarMapBattlefield, WarMapSnapshot, WarStats,
+    WarMapActionGame, WarMapBattlefield, WarMapSnapshot, WarStats,
 };
 use crate::net::BufferedTcp;
 use crate::settings::{SettingsDiscovery, address_to_string};
@@ -602,7 +602,43 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         }
         match session.client.query_war_map(WAR_MAP_TIMEOUT).await {
             Ok(map) => {
-                snapshot.war_map = Some(convert_war_map(map, wars));
+                let mut action_games: BTreeMap<String, WarMapActionGame> = BTreeMap::new();
+                for battle in &map.active_battles {
+                    let Ok(battle_id) = battle.battle_id.parse::<i64>() else {
+                        warn!(battle_id = %battle.battle_id, "Invalid battle id");
+                        continue;
+                    };
+                    match session
+                        .client
+                        .query_battle_details(battle_id, REQUEST_TIMEOUT)
+                        .await
+                    {
+                        Ok(details) => {
+                            if let Some(game) =
+                                qualify_action_game(&battle.battlefield_id, &details)
+                            {
+                                action_games
+                                    .entry(game.battlefield_id.clone())
+                                    .and_modify(|existing| {
+                                        existing.players += game.players;
+                                        existing.ending = existing.ending && game.ending;
+                                    })
+                                    .or_insert(game);
+                            }
+                        }
+                        Err(err) => warn!(
+                            battle_id = %battle.battle_id,
+                            battlefield_id = %battle.battlefield_id,
+                            error = %err,
+                            "Battle action-game query failed"
+                        ),
+                    }
+                }
+                snapshot.war_map = Some(convert_war_map(
+                    map,
+                    wars,
+                    action_games.into_values().collect(),
+                ));
             }
             Err(err) => warn!(error = %err, "War map query failed"),
         }
@@ -709,7 +745,40 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
     snapshot
 }
 
-fn convert_war_map(map: WarMapData, war: &WarStats) -> WarMapSnapshot {
+const MISSION_STATUS_RUNNING: i32 = 2;
+const MISSION_STATUS_ENDING: i32 = 3;
+
+fn qualify_action_game(
+    battlefield_id: &str,
+    details: &crate::hng::proto::wire::GetMissionDetailsResponse,
+) -> Option<WarMapActionGame> {
+    let info = details.info.as_ref()?;
+    if !matches!(info.status, MISSION_STATUS_RUNNING | MISSION_STATUS_ENDING) {
+        return None;
+    }
+    if info.hosting_center_id == 0 {
+        return None;
+    }
+    let players: i64 = details
+        .factions
+        .iter()
+        .map(|faction| faction.players.len() as i64)
+        .sum();
+    if players <= 0 {
+        return None;
+    }
+    Some(WarMapActionGame {
+        battlefield_id: battlefield_id.to_string(),
+        players,
+        ending: info.status == MISSION_STATUS_ENDING,
+    })
+}
+
+fn convert_war_map(
+    map: WarMapData,
+    war: &WarStats,
+    action_games: Vec<WarMapActionGame>,
+) -> WarMapSnapshot {
     let faction_templates: HashMap<&str, i64> = war
         .factions
         .iter()
@@ -733,9 +802,17 @@ fn convert_war_map(map: WarMapData, war: &WarStats) -> WarMapSnapshot {
             }
         })
         .collect();
+    let mut active_battles: Vec<String> = map
+        .active_battles
+        .into_iter()
+        .map(|battle| battle.battlefield_id)
+        .collect();
+    active_battles.sort();
+    active_battles.dedup();
     WarMapSnapshot {
         battlefields,
-        active_battles: map.active_battles,
+        active_battles,
+        action_games,
     }
 }
 
@@ -802,6 +879,46 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn action_game_requires_running_mission_with_players_on_server() {
+        use crate::hng::proto::wire::{
+            GetMissionDetailsResponse, MissionDetailsFaction, MissionInfo,
+        };
+
+        let details = |status, hosting_center_id, players: usize| GetMissionDetailsResponse {
+            response: 0,
+            info: Some(MissionInfo {
+                status,
+                hosting_center_id,
+                ..Default::default()
+            }),
+            factions: vec![MissionDetailsFaction {
+                faction_id: 1,
+                players: vec![Vec::new(); players],
+            }],
+        };
+
+        assert!(qualify_action_game("1", &details(1, 0, 1)).is_none());
+        assert!(qualify_action_game("1", &details(2, 0, 4)).is_none());
+        assert!(qualify_action_game("1", &details(2, 42, 0)).is_none());
+        assert_eq!(
+            qualify_action_game("1", &details(2, 42, 2)),
+            Some(WarMapActionGame {
+                battlefield_id: "1".to_string(),
+                players: 2,
+                ending: false,
+            })
+        );
+        assert_eq!(
+            qualify_action_game("2", &details(3, 42, 1)),
+            Some(WarMapActionGame {
+                battlefield_id: "2".to_string(),
+                players: 1,
+                ending: true,
+            })
+        );
+    }
+
+    #[test]
     fn waiting_dedupe_takes_max_count() {
         let base = MonitorWaitingTime {
             character_template_id: "100".to_string(),
@@ -857,7 +974,7 @@ mod tests {
         })
         .await;
         println!(
-            "live snapshot ok={} totalOnline={:?} playersInWar={:?} wars={} servers={} monitor={} warMapBattlefields={} activeBattles={}",
+            "live snapshot ok={} totalOnline={:?} playersInWar={:?} wars={} servers={} monitor={} warMapBattlefields={} activeBattles={} actionGames={:?}",
             snapshot.ok,
             snapshot.total_online,
             snapshot.players_in_war,
@@ -874,6 +991,11 @@ mod tests {
                 .as_ref()
                 .map(|m| m.active_battles.len())
                 .unwrap_or(0),
+            snapshot
+                .war_map
+                .as_ref()
+                .map(|m| m.action_games.clone())
+                .unwrap_or_default(),
         );
         assert!(snapshot.ok, "snapshot failed: {:?}", snapshot.error);
         assert!(snapshot.total_online.unwrap_or(0) > 0);

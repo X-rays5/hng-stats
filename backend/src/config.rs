@@ -22,6 +22,8 @@ pub struct Config {
     pub backup_cron: String,
     pub backup_dir: PathBuf,
     pub backup_retention_days: u64,
+    pub sample_retention_days: u64,
+    pub raw_snapshot_retention_days: u64,
     pub alert_webhook_url: Option<String>,
     pub prometheus_enabled: bool,
     pub refresh_rate_limit_per_minute: u64,
@@ -91,6 +93,12 @@ impl Config {
             backup_retention_days: non_empty("BACKUP_RETENTION_DAYS")
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(7),
+            sample_retention_days: non_empty("SAMPLE_RETENTION_DAYS")
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0),
+            raw_snapshot_retention_days: non_empty("RAW_SNAPSHOT_RETENTION_DAYS")
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(30),
             alert_webhook_url: non_empty("ALERT_WEBHOOK_URL"),
             prometheus_enabled: env_bool("PROMETHEUS_ENABLED", false),
             refresh_rate_limit_per_minute: non_empty("REFRESH_RATE_LIMIT_PER_MINUTE")
@@ -157,6 +165,11 @@ impl std::fmt::Debug for Config {
             .field("backup_cron", &self.backup_cron)
             .field("backup_dir", &self.backup_dir)
             .field("backup_retention_days", &self.backup_retention_days)
+            .field("sample_retention_days", &self.sample_retention_days)
+            .field(
+                "raw_snapshot_retention_days",
+                &self.raw_snapshot_retention_days,
+            )
             .field("alert_webhook_url", &self.alert_webhook_url)
             .finish()
     }

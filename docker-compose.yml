@@ -12,7 +12,7 @@ services:
       - postgres_data:/var/lib/postgresql
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hng_migrate -d hng_stats"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hng_migrate -d hng_stats"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -64,6 +64,8 @@ services:
       BACKUP_CRON: ${BACKUP_CRON:-0 0 3 * * *}
       BACKUP_DIR: /backups
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      SAMPLE_RETENTION_DAYS: ${SAMPLE_RETENTION_DAYS:-0}
+      RAW_SNAPSHOT_RETENTION_DAYS: ${RAW_SNAPSHOT_RETENTION_DAYS:-30}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       PROMETHEUS_ENABLED: ${PROMETHEUS_ENABLED:-false}
       REFRESH_RATE_LIMIT_PER_MINUTE: ${REFRESH_RATE_LIMIT_PER_MINUTE:-10}

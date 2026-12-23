@@ -19,8 +19,8 @@ use tracing::warn;
 use crate::cache::{CACHE_TTL_SECONDS, GENERATION_KEY, LATEST_CACHE_KEY, STATUS_CACHE_KEY};
 use crate::config::Readiness;
 use crate::db::{
-    downsample_history, get_history_rows, get_latest_snapshot, get_status_history,
-    get_status_latest, get_status_trends, get_war_history_rows, get_wars,
+    get_history_bounds, get_history_response, get_latest_snapshot, get_status_history,
+    get_status_latest, get_status_trends, get_war_history_response, get_wars,
 };
 use crate::events::StatsEvent;
 use crate::metrics::{Metrics, SseClientGuard};
@@ -31,7 +31,9 @@ use crate::models::{
 use crate::poll::{PollError, run_poll};
 use crate::state::AppState;
 
-const MAX_RANGE_MS: i64 = 720 * 3600 * 1000;
+const MAX_RANGE_DAYS: i64 = 365;
+const MAX_RANGE_HOURS: f64 = (MAX_RANGE_DAYS * 24) as f64;
+const MAX_RANGE_MS: i64 = MAX_RANGE_DAYS * 24 * 3600 * 1000;
 const HISTORY_CACHE_TTL: u64 = 90;
 
 fn json_error(status: StatusCode, message: &str) -> Response {
@@ -80,7 +82,7 @@ fn parse_time_range(params: &HashMap<String, String>) -> Result<(i64, i64, Optio
             .map_err(|_| json_error(StatusCode::BAD_REQUEST, "Invalid time range"))?,
         None => 24.0,
     };
-    if !hours.is_finite() || hours <= 0.0 || hours > 720.0 {
+    if !hours.is_finite() || hours <= 0.0 || hours > MAX_RANGE_HOURS {
         return Err(json_error(StatusCode::BAD_REQUEST, "Invalid time range"));
     }
     let hours_i = hours as i64;
@@ -111,8 +113,16 @@ async fn health() -> Json<Value> {
 }
 
 async fn runtime_config(State(state): State<AppState>) -> Json<Value> {
+    let (history_from, history_to) = get_history_bounds(&state.pool)
+        .await
+        .unwrap_or((None, None));
     Json(json!({
-        "pollCron": state.config.poll_cron
+        "pollCron": state.config.poll_cron,
+        "maxRangeDays": MAX_RANGE_DAYS,
+        "sampleRetentionDays": state.config.sample_retention_days,
+        "rawSnapshotRetentionDays": state.config.raw_snapshot_retention_days,
+        "historyFrom": history_from,
+        "historyTo": history_to
     }))
 }
 
@@ -201,9 +211,8 @@ async fn history(
         }
         Metrics::inc(&state.metrics.cache_misses_total);
     }
-    match get_history_rows(&state.pool, from, to).await {
-        Ok(rows) => {
-            let response = downsample_history(rows, 1500);
+    match get_history_response(&state.pool, from, to, None, 1500).await {
+        Ok(response) => {
             if let Some(key) = &cache_key {
                 state
                     .cache
@@ -273,9 +282,8 @@ async fn war_history(
         return json_response(cached, StatusCode::OK, Some("HIT"));
     }
     Metrics::inc(&state.metrics.cache_misses_total);
-    match get_war_history_rows(&state.pool, war_id).await {
-        Ok(rows) => {
-            let history = downsample_history(rows, 1500);
+    match get_war_history_response(&state.pool, war_id, 1500).await {
+        Ok(history) => {
             let response = WarHistoryResponse {
                 war_id: war_id.to_string(),
                 from: history.from,

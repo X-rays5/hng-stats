@@ -11,7 +11,8 @@ use crate::hng::crypto::{
     base64_decode, base64_encode, hmac_sha1, latin1_encode, sha1, xor_repeated,
 };
 use crate::hng::proto::wire::{
-    Battle, Battlefieldstatus, CharacterParams, HostingCenterInfo, JoinWarRequest, JoinWarResponse,
+    Battle, Battlefieldstatus, CharacterParams, GetMissionDetailsRequest,
+    GetMissionDetailsResponse, HostingCenterInfo, JoinWarRequest, JoinWarResponse,
     Login2BeginRequest, Login2Challenge, Login2PostloginRequest, Login2PostloginResult,
     Login2ResponseRequest, Login2Result, MonitorLoadRequest, MonitorLoadResponse,
     QueryServerInfoRequest, QueryServerInfoResponse, QueryWarCatalogueResponse, WarCatalogue,
@@ -53,9 +54,15 @@ pub struct HostingCenterInfoData {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct ActiveBattleData {
+    pub battle_id: String,
+    pub battlefield_id: String,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct WarMapData {
     pub battlefield_statuses: Vec<BattlefieldStatusData>,
-    pub active_battles: Vec<String>,
+    pub active_battles: Vec<ActiveBattleData>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -272,6 +279,26 @@ impl HngClient {
         Ok(response.msg)
     }
 
+    pub async fn query_battle_details(
+        &mut self,
+        battle_id: i64,
+        timeout: Duration,
+    ) -> Result<GetMissionDetailsResponse> {
+        let req = GetMissionDetailsRequest {
+            mission_id: 0,
+            battle_id,
+        }
+        .encode_to_vec();
+        let (title, payload) = self
+            .request("GetMissionDetailsRequest", &req, timeout)
+            .await?;
+        if title != "GetMissionDetailsResponse" {
+            bail!("Unexpected mission details response: {title}");
+        }
+        GetMissionDetailsResponse::decode(payload.as_slice())
+            .map_err(|e| anyhow!("decode GetMissionDetailsResponse failed: {e}"))
+    }
+
     pub async fn query_war_map(&mut self, timeout: Duration) -> Result<WarMapData> {
         let cmd_id = self.cmd_id.wrapping_add(1);
         self.cmd_id = cmd_id;
@@ -339,9 +366,14 @@ impl HngClient {
             })
             .collect();
         battlefield_statuses.sort_by(|a, b| a.battlefield_id.cmp(&b.battlefield_id));
-        let mut active_battles: Vec<String> = battles.into_values().collect();
-        active_battles.sort();
-        active_battles.dedup();
+        let mut active_battles: Vec<ActiveBattleData> = battles
+            .into_iter()
+            .map(|(battle_id, battlefield_id)| ActiveBattleData {
+                battle_id,
+                battlefield_id,
+            })
+            .collect();
+        active_battles.sort_by(|a, b| a.battle_id.cmp(&b.battle_id));
         Ok(WarMapData {
             battlefield_statuses,
             active_battles,

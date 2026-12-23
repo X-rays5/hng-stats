@@ -174,8 +174,10 @@ See `.env.example` for all variables. Important ones:
 - `DATABASE_URL` / `MIGRATE_DATABASE_URL` — runtime app role / migration owner role.
 - `VALKEY_URL` — Valkey connection string.
 - `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN` — burner game account + refresh bearer token.
-- `POLL_CRON`, `FETCH_ON_STARTUP`, `POLLER_ENABLED` — polling schedule/behavior.
-- `BACKUP_*` — local disk backup job.
+- `POLL_CRON`, `FETCH_ON_STARTUP`, `POLLER_ENABLED` - polling schedule/behavior.
+- `SAMPLE_RETENTION_DAYS` - retention for compact 5-minute telemetry tables (`0` = unlimited, default).
+- `RAW_SNAPSHOT_RETENTION_DAYS` - retention for raw full JSON snapshots (`0` = unlimited, default `30`; latest snapshot is always kept).
+- `BACKUP_*` - local disk backup job.
 - `ALERT_WEBHOOK_URL` — optional alert webhook for failed polls/backups.
 - `PROMETHEUS_ENABLED` — expose `/api/metrics` when true.
 - `REFRESH_RATE_LIMIT_PER_MINUTE` — shared Valkey refresh limit (default 10).

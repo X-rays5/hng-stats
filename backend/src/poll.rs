@@ -4,7 +4,7 @@ use tracing::{error, info, warn};
 use crate::collect::{CollectOptions, collect_snapshot, create_error_snapshot};
 use crate::db::{
     acquire_advisory_lock, cache_latest_and_status, get_last_discovered, get_latest_captured_at,
-    insert_snapshot, prune_raw_snapshots, release_advisory_lock,
+    insert_snapshot, prune_raw_snapshots, prune_samples, release_advisory_lock,
 };
 use crate::events::StatsEvent;
 use crate::models::Snapshot;
@@ -89,7 +89,12 @@ async fn run_poll_inner(state: &AppState) -> anyhow::Result<Snapshot> {
     };
 
     insert_snapshot(&state.pool, &snapshot).await?;
-    if let Err(err) = prune_raw_snapshots(&state.pool, 30).await {
+    if let Err(err) = prune_samples(&state.pool, state.config.sample_retention_days).await {
+        warn!(error = %err, "Sample pruning failed");
+    }
+    if let Err(err) =
+        prune_raw_snapshots(&state.pool, state.config.raw_snapshot_retention_days).await
+    {
         warn!(error = %err, "Raw snapshot pruning failed");
     }
     cache_latest_and_status(&state.pool, &state.cache).await?;

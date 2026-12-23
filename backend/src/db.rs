@@ -1100,23 +1100,242 @@ fn history_rows_from_join(rows: Vec<HistoryJoinRow>) -> Vec<Value> {
     out
 }
 
-pub async fn get_history_rows(pool: &DbPool, from: i64, to: i64) -> Result<Vec<Value>> {
+#[derive(QueryableByName)]
+struct CountRow {
+    #[diesel(sql_type = BigInt)]
+    count: i64,
+}
+
+#[derive(QueryableByName)]
+struct HistoryBoundsRow {
+    #[diesel(sql_type = Nullable<BigInt>)]
+    earliest: Option<i64>,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    latest: Option<i64>,
+}
+
+async fn query_history_count(
+    pool: &DbPool,
+    from: i64,
+    to: i64,
+    war_id: Option<&str>,
+) -> Result<i64> {
     let mut conn = pool
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let rows: Vec<HistoryJoinRow> = diesel::sql_query(
-        "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
-         FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
-         WHERE s.captured_at >= $1 AND s.captured_at <= $2
-         ORDER BY s.captured_at ASC LIMIT 20000",
-    )
-    .bind::<BigInt, _>(from)
-    .bind::<BigInt, _>(to)
-    .load(&mut conn)
-    .await
-    .map_err(|e| anyhow!("history query failed: {e}"))?;
+    let row: CountRow = if let Some(war_id) = war_id {
+        diesel::sql_query(
+            "SELECT COUNT(*)::bigint AS count FROM samples
+             WHERE captured_at >= $1 AND captured_at <= $2 AND war_id = $3 AND ok = 1",
+        )
+        .bind::<BigInt, _>(from)
+        .bind::<BigInt, _>(to)
+        .bind::<Text, _>(war_id)
+        .get_result(&mut conn)
+        .await
+        .map_err(|e| anyhow!("history count query failed: {e}"))?
+    } else {
+        diesel::sql_query(
+            "SELECT COUNT(*)::bigint AS count FROM samples
+             WHERE captured_at >= $1 AND captured_at <= $2",
+        )
+        .bind::<BigInt, _>(from)
+        .bind::<BigInt, _>(to)
+        .get_result(&mut conn)
+        .await
+        .map_err(|e| anyhow!("history count query failed: {e}"))?
+    };
+    Ok(row.count)
+}
+
+async fn load_raw_history_rows(
+    pool: &DbPool,
+    from: i64,
+    to: i64,
+    war_id: Option<&str>,
+) -> Result<Vec<Value>> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let rows: Vec<HistoryJoinRow> = if let Some(war_id) = war_id {
+        diesel::sql_query(
+            "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
+             FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
+             WHERE s.captured_at >= $1 AND s.captured_at <= $2 AND s.war_id = $3 AND s.ok = 1
+             ORDER BY s.captured_at ASC LIMIT 20000",
+        )
+        .bind::<BigInt, _>(from)
+        .bind::<BigInt, _>(to)
+        .bind::<Text, _>(war_id)
+        .load(&mut conn)
+        .await
+        .map_err(|e| anyhow!("history query failed: {e}"))?
+    } else {
+        diesel::sql_query(
+            "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
+             FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
+             WHERE s.captured_at >= $1 AND s.captured_at <= $2
+             ORDER BY s.captured_at ASC LIMIT 20000",
+        )
+        .bind::<BigInt, _>(from)
+        .bind::<BigInt, _>(to)
+        .load(&mut conn)
+        .await
+        .map_err(|e| anyhow!("history query failed: {e}"))?
+    };
     Ok(history_rows_from_join(rows))
+}
+
+async fn load_bucketed_history_rows(
+    pool: &DbPool,
+    from: i64,
+    to: i64,
+    war_id: Option<&str>,
+    bucket_ms: i64,
+) -> Result<Vec<Value>> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let mut columns = Vec::with_capacity(HISTORY_KEYS.len());
+    for key in HISTORY_KEYS {
+        let snake = to_snake(key);
+        let source = if MONITOR_COLUMNS.contains(&snake.as_str())
+            && !SAMPLE_COLUMNS.contains(&snake.as_str())
+        {
+            "m"
+        } else {
+            "s"
+        };
+        columns.push(format!(
+            "AVG({source}.{snake})::double precision AS {snake}"
+        ));
+    }
+    let war_clause = if war_id.is_some() {
+        "AND s.war_id = $4 AND s.ok = 1"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT to_jsonb(x) AS row_json FROM (
+            SELECT ((s.captured_at / $1::bigint) * $1::bigint) AS ts,
+                   {columns}
+            FROM samples s
+            LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
+            WHERE s.captured_at >= $2 AND s.captured_at <= $3 {war_clause}
+            GROUP BY 1 ORDER BY 1 ASC
+         ) x",
+        columns = columns.join(", "),
+    );
+    let rows: Vec<JsonRow> = if let Some(war_id) = war_id {
+        diesel::sql_query(&sql)
+            .bind::<BigInt, _>(bucket_ms)
+            .bind::<BigInt, _>(from)
+            .bind::<BigInt, _>(to)
+            .bind::<Text, _>(war_id)
+            .load(&mut conn)
+            .await
+            .map_err(|e| anyhow!("bucketed history query failed: {e}"))?
+    } else {
+        diesel::sql_query(&sql)
+            .bind::<BigInt, _>(bucket_ms)
+            .bind::<BigInt, _>(from)
+            .bind::<BigInt, _>(to)
+            .load(&mut conn)
+            .await
+            .map_err(|e| anyhow!("bucketed history query failed: {e}"))?
+    };
+    let joined = rows
+        .into_iter()
+        .map(|row| HistoryJoinRow {
+            base: row.row_json,
+            extra: None,
+        })
+        .collect();
+    Ok(history_rows_from_join(joined))
+}
+
+pub async fn get_history_response(
+    pool: &DbPool,
+    from: i64,
+    to: i64,
+    war_id: Option<&str>,
+    max_points: usize,
+) -> Result<HistoryResponse> {
+    let max_points = max_points.max(1);
+    let count = query_history_count(pool, from, to, war_id).await?;
+    if count <= max_points as i64 {
+        let rows = load_raw_history_rows(pool, from, to, war_id).await?;
+        return Ok(downsample_history(rows, max_points));
+    }
+    let range = (to - from).max(1);
+    let bucket_ms = MIN_BUCKET_MS.max(
+        ((range as f64 / max_points as f64 / MIN_BUCKET_MS as f64).ceil() as i64) * MIN_BUCKET_MS,
+    );
+    let rows = load_bucketed_history_rows(pool, from, to, war_id, bucket_ms).await?;
+    let actual_from = rows
+        .first()
+        .and_then(|row| row.get("ts"))
+        .and_then(Value::as_i64)
+        .unwrap_or(from);
+    let actual_to = rows
+        .last()
+        .and_then(|row| row.get("ts"))
+        .and_then(Value::as_i64)
+        .unwrap_or(to);
+    Ok(HistoryResponse {
+        from: actual_from,
+        to: actual_to,
+        bucket_ms,
+        rows,
+    })
+}
+
+pub async fn get_history_bounds(pool: &DbPool) -> Result<(Option<i64>, Option<i64>)> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let row = diesel::sql_query(
+        "SELECT MIN(captured_at) AS earliest, MAX(captured_at) AS latest FROM samples",
+    )
+    .get_result::<HistoryBoundsRow>(&mut conn)
+    .await
+    .map_err(|e| anyhow!("history bounds query failed: {e}"))?;
+    Ok((row.earliest, row.latest))
+}
+
+pub async fn get_war_history_response(
+    pool: &DbPool,
+    war_id: &str,
+    max_points: usize,
+) -> Result<HistoryResponse> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let bounds = diesel::sql_query(
+        "SELECT MIN(captured_at) AS earliest, MAX(captured_at) AS latest
+         FROM samples WHERE war_id = $1 AND ok = 1",
+    )
+    .bind::<Text, _>(war_id)
+    .get_result::<HistoryBoundsRow>(&mut conn)
+    .await
+    .map_err(|e| anyhow!("war history bounds query failed: {e}"))?;
+    drop(conn);
+    match (bounds.earliest, bounds.latest) {
+        (Some(earliest), Some(latest)) => {
+            get_history_response(pool, earliest, latest, Some(war_id), max_points).await
+        }
+        _ => Ok(HistoryResponse {
+            from: 0,
+            to: 0,
+            bucket_ms: MIN_BUCKET_MS,
+            rows: Vec::new(),
+        }),
+    }
 }
 
 pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
@@ -1161,24 +1380,6 @@ pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
             winning_faction_id: row.war_winning_faction_id,
         })
         .collect())
-}
-
-pub async fn get_war_history_rows(pool: &DbPool, war_id: &str) -> Result<Vec<Value>> {
-    let mut conn = pool
-        .get()
-        .await
-        .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let rows: Vec<HistoryJoinRow> = diesel::sql_query(
-        "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
-         FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
-         WHERE s.war_id = $1 AND s.ok = 1
-         ORDER BY s.captured_at ASC LIMIT 20000",
-    )
-    .bind::<Text, _>(war_id)
-    .load(&mut conn)
-    .await
-    .map_err(|e| anyhow!("war history query failed: {e}"))?;
-    Ok(history_rows_from_join(rows))
 }
 
 fn round_to(value: f64, decimals: i32) -> f64 {
@@ -1662,6 +1863,32 @@ pub async fn get_status_trends(pool: &DbPool, from: i64, to: i64) -> Result<Stat
     })
 }
 
+pub async fn prune_samples(pool: &DbPool, retention_days: u64) -> Result<u64> {
+    if retention_days == 0 {
+        return Ok(0);
+    }
+    let cutoff = chrono::Utc::now().timestamp_millis() - (retention_days as i64) * 86_400_000;
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let mut deleted = 0u64;
+    for table in ["server_samples", "monitor_samples", "samples"] {
+        let sql = format!(
+            "WITH latest AS (SELECT COALESCE(MAX(captured_at), 0) AS ts FROM samples)
+             DELETE FROM {table}
+             WHERE captured_at < $1 AND captured_at < (SELECT ts FROM latest)"
+        );
+        let count = diesel::sql_query(sql)
+            .bind::<BigInt, _>(cutoff)
+            .execute(&mut conn)
+            .await
+            .map_err(|e| anyhow!("prune {table} failed: {e}"))?;
+        deleted += count as u64;
+    }
+    Ok(deleted)
+}
+
 pub async fn prune_raw_snapshots(pool: &DbPool, retention_days: u64) -> Result<u64> {
     if retention_days == 0 {
         return Ok(0);
@@ -1716,6 +1943,18 @@ mod tests {
     fn camel_case_key_conversion() {
         assert_eq!(key_to_camel("us_cp_infantry"), "usCpInfantry");
         assert_eq!(key_to_camel("monitor_queue_size"), "monitorQueueSize");
+    }
+
+    #[test]
+    fn history_keys_map_to_known_columns() {
+        for key in HISTORY_KEYS {
+            let snake = to_snake(key);
+            assert!(
+                SAMPLE_COLUMNS.contains(&snake.as_str())
+                    || MONITOR_COLUMNS.contains(&snake.as_str()),
+                "history key {key} mapped to unknown column {snake}"
+            );
+        }
     }
 }
 

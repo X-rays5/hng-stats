@@ -17,7 +17,8 @@ RUN mkdir -p src && printf 'fn main() {}\n' > src/main.rs && \
 # Only the application crate should rebuild when source/migrations change.
 COPY migrations ./migrations
 COPY src ./src
-RUN cargo build --release --locked --bin hng-stats && \
+RUN find src -type f -exec touch {} + && \
+    cargo build --release --locked --bin hng-stats && \
     cp target/release/hng-stats /usr/local/bin/hng-stats
 
 FROM alpine:latest AS runtime
