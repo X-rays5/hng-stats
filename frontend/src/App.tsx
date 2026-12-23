@@ -4,10 +4,9 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header, type View } from "@/components/Header";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useNotifications } from "@/components/NotificationCenter";
-import { useConfig, useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
+import { useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
 import type { TimeRange } from "@/lib/api";
 import { PALETTES, type Theme } from "@/lib/colors";
-import { formatPollCadence } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
@@ -138,13 +137,11 @@ export default function App() {
   const latestQuery = useLatest(pollInterval);
   const historyQuery = useHistory(range, pollInterval);
   const statusQuery = useStatusLatest(pollInterval);
-  const configQuery = useConfig();
   const { notify, dismiss } = useNotifications();
 
   const isFetching = latestQuery.isFetching || historyQuery.isFetching || statusQuery.isFetching;
   const lastUpdated = latestQuery.dataUpdatedAt || statusQuery.dataUpdatedAt || null;
   const warName = latestQuery.data?.wars?.[0]?.name ?? null;
-  const pollCadence = configQuery.data?.pollCron ? formatPollCadence(configQuery.data.pollCron) : null;
 
   const historyError = errText(historyQuery.error);
 
@@ -256,7 +253,7 @@ export default function App() {
       </main>
       <footer className="border-t-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)] sm:px-6">
-          <span>POLL {pollCadence ?? "CADENCE"} // GAME TELEMETRY</span>
+          <span>LIVE PUSH // GAME TELEMETRY</span>
           <a
             href="https://github.com/X-rays5/hng-stats"
             target="_blank"

@@ -175,10 +175,6 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
             ) : (
               <div>Available: no history yet</div>
             )}
-            <div className="mt-0.5">
-              Samples: {config?.sampleRetentionDays === 0 ? "unlimited" : `${config?.sampleRetentionDays ?? 0}D`} //
-              Raw: {config?.rawSnapshotRetentionDays === 0 ? "unlimited" : `${config?.rawSnapshotRetentionDays ?? 0}D`}
-            </div>
           </div>
         </div>
       ) : null}

@@ -100,6 +100,18 @@ export function useStatusTrends(range: TimeRange, refetchInterval = DEFAULT_REFE
   });
 }
 
+function invalidateForStatsEvent(queryClient: QueryClient, kind: string) {
+  void queryClient.invalidateQueries({ queryKey: ["latest"] });
+  if (kind !== "snapshot") return;
+  void queryClient.invalidateQueries({ queryKey: ["status-latest"] });
+  void queryClient.invalidateQueries({ queryKey: ["status-trends"] });
+  void queryClient.invalidateQueries({ queryKey: ["history"] });
+  void queryClient.invalidateQueries({ queryKey: ["wars"] });
+  void queryClient.invalidateQueries({ queryKey: ["war-history"] });
+  void queryClient.invalidateQueries({ queryKey: ["war-map-history"] });
+  void queryClient.invalidateQueries({ queryKey: ["runtime-config"] });
+}
+
 export function useLiveEvents(queryClient: QueryClient): boolean {
   const [connected, setConnected] = useState(false);
 
@@ -115,8 +127,15 @@ export function useLiveEvents(queryClient: QueryClient): boolean {
         setConnected(true);
         void queryClient.invalidateQueries();
       };
-      source.addEventListener("stats-updated", () => {
-        void queryClient.invalidateQueries();
+      source.addEventListener("stats-updated", (event) => {
+        let kind = "live";
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { kind?: unknown };
+          if (typeof payload.kind === "string") kind = payload.kind;
+        } catch {
+          // Keep the live default for malformed/legacy payloads.
+        }
+        invalidateForStatsEvent(queryClient, kind);
       });
       source.onerror = () => {
         setConnected(false);

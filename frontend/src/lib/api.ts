@@ -155,10 +155,7 @@ export interface MonitorSnapshot {
 }
 
 export interface RuntimeConfig {
-  pollCron: string;
   maxRangeDays: number;
-  sampleRetentionDays: number;
-  rawSnapshotRetentionDays: number;
   historyFrom: number | null;
   historyTo: number | null;
 }
