@@ -240,43 +240,24 @@ tbody tr {
   }
 }
 
-@keyframes warmap-battle-pulse {
-  0% {
-    transform: scale(0.72);
-    opacity: 0.9;
-  }
-  70% {
-    transform: scale(1.95);
-    opacity: 0;
-  }
+@keyframes warmap-battle-glow {
+  0%,
   100% {
-    transform: scale(1.95);
-    opacity: 0;
+    opacity: 0.18;
+  }
+  50% {
+    opacity: 0.72;
   }
 }
 
-@keyframes warmap-battle-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.warmap-battle-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: warmap-battle-pulse 1.8s ease-out infinite;
-}
-
-.warmap-battle-spin {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: warmap-battle-spin 7s linear infinite;
+.warmap-battle-glow {
+  animation: warmap-battle-glow 1.9s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .warmap-battle-pulse,
-  .warmap-battle-spin {
+  .warmap-battle-glow {
     animation: none;
+    opacity: 0.45;
   }
 }
 

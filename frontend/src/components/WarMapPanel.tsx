@@ -335,6 +335,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               onPointerCancel={endDrag}
               onMouseLeave={() => setHoveredId(null)}
             >
+              <defs>
+                <filter id="warmap-battle-glow-filter" x="-150%" y="-150%" width="400%" height="400%">
+                  <feGaussianBlur stdDeviation={3.2 * markerScale} />
+                </filter>
+              </defs>
               <image
                 href="/warmap-background.webp"
                 x={0}
@@ -422,57 +427,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     className="pointer-events-none"
                   >
                     <circle
-                      r={17 * markerScale}
-                      fill="none"
-                      stroke="#ff4d00"
-                      strokeWidth={(hovered ? 3.6 : 2.8) * markerScale}
-                      className="warmap-battle-pulse"
+                      r={13.5 * markerScale}
+                      fill="#ff4d00"
+                      filter="url(#warmap-battle-glow-filter)"
+                      className="warmap-battle-glow"
                     />
-                    <g className="warmap-battle-spin">
-                      <circle
-                        r={12.5 * markerScale}
-                        fill="none"
-                        stroke="#ff4d00"
-                        strokeWidth={2 * markerScale}
-                        strokeDasharray={`${4 * markerScale} ${5 * markerScale}`}
-                      />
-                      <line
-                        x1={0}
-                        y1={-19 * markerScale}
-                        x2={0}
-                        y2={-13 * markerScale}
-                        stroke="#ff4d00"
-                        strokeWidth={2.8 * markerScale}
-                        strokeLinecap="square"
-                      />
-                      <line
-                        x1={0}
-                        y1={19 * markerScale}
-                        x2={0}
-                        y2={13 * markerScale}
-                        stroke="#ff4d00"
-                        strokeWidth={2.8 * markerScale}
-                        strokeLinecap="square"
-                      />
-                      <line
-                        x1={-19 * markerScale}
-                        y1={0}
-                        x2={-13 * markerScale}
-                        y2={0}
-                        stroke="#ff4d00"
-                        strokeWidth={2.8 * markerScale}
-                        strokeLinecap="square"
-                      />
-                      <line
-                        x1={19 * markerScale}
-                        y1={0}
-                        x2={13 * markerScale}
-                        y2={0}
-                        stroke="#ff4d00"
-                        strokeWidth={2.8 * markerScale}
-                        strokeLinecap="square"
-                      />
-                    </g>
                     <path
                       d={`M 0 ${-8 * markerScale} L ${8 * markerScale} 0 L 0 ${8 * markerScale} L ${-8 * markerScale} 0 Z`}
                       fill={hovered ? "#ffffff" : "#ff4d00"}
@@ -482,10 +441,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     <circle r={2.4 * markerScale} fill={hovered ? "#ff4d00" : "#ffffff"} />
                     {hovered ? (
                       <circle
-                        r={22 * markerScale}
+                        r={13 * markerScale}
                         fill="none"
                         stroke="#ffffff"
-                        strokeWidth={1.6 * markerScale}
+                        strokeWidth={1.4 * markerScale}
                         opacity={0.85}
                       />
                     ) : null}
@@ -573,96 +532,108 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-col">
-            <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3">
-              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                CAPITAL CONTROL // {MAP_DATA.capitals.length} MAJOR CITIES
-              </div>
-              <div className="mt-2 grid grid-cols-4 gap-2">
-                {[1, 2, 3, 0].map((templateId) => (
-                  <div key={templateId} className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-1.5">
-                    <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      {templateId === 0 ? "NEU" : factionShort(templateId)}
+          <div className="relative min-h-0">
+            <div className="flex flex-col xl:absolute xl:inset-0">
+              <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                  CAPITAL CONTROL // {MAP_DATA.capitals.length} MAJOR CITIES
+                </div>
+                <div className="mt-2 grid grid-cols-4 gap-2">
+                  {[1, 2, 3, 0].map((templateId) => (
+                    <div key={templateId} className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-1.5">
+                      <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        {templateId === 0 ? "NEU" : factionShort(templateId)}
+                      </div>
+                      <div className="mt-0.5 font-sans text-[18px] font-black leading-none tabular-nums text-[var(--text)]">
+                        {formatNumber(ownedCounts[templateId] ?? 0)}
+                      </div>
                     </div>
-                    <div className="mt-0.5 font-sans text-[18px] font-black leading-none tabular-nums text-[var(--text)]">
-                      {formatNumber(ownedCounts[templateId] ?? 0)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {war ? (
-                <div className="mt-2 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  ACTIVE ACTION GAMES: {formatNumber(activeBattleRows.length)}
-                  {war.pointsNeededForVictory ? ` // ${formatNumber(war.pointsNeededForVictory)} VP TARGET` : ""}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="max-h-[520px] overflow-y-auto">
-              <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-2.5">
-                <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                  // ACTION GAME BATTLEFIELDS
-                </div>
-              </div>
-              {activeBattleRows.length === 0 ? (
-                <div className="border-b border-[var(--border)] px-4 py-3 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  NO ACTIVE ACTION GAMES
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--border)] border-b-2 border-[var(--border-hard)]">
-                  {activeBattleRows.map((battlefield) => (
-                    <button
-                      key={`active-row-${battlefield.id}`}
-                      type="button"
-                      onMouseEnter={() => setHoveredId(battlefield.id)}
-                      onMouseLeave={() => setHoveredId((current) => (current === battlefield.id ? null : current))}
-                      onClick={() => focusOn(battlefield.x, battlefield.y)}
-                      className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
-                      title={`Zoom to ${battlefield.name}`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
-                        <span className="truncate font-medium text-[11px] text-[var(--text)]">{battlefield.name}</span>
-                      </span>
-                      <span className="shrink-0 font-mono text-[8px] font-black uppercase tracking-wider text-[#ff4d00]">
-                        ACTION
-                      </span>
-                    </button>
                   ))}
                 </div>
-              )}
+                {war ? (
+                  <div className="mt-2 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                    ACTIVE ACTION GAMES: {formatNumber(activeBattleRows.length)}
+                    {war.pointsNeededForVictory ? ` // ${formatNumber(war.pointsNeededForVictory)} VP TARGET` : ""}
+                  </div>
+                ) : null}
+              </div>
 
-              <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
-                <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                  // CAPITALS
+              <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)] xl:flex-[1.1]">
+                <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
+                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    // ACTION GAME BATTLEFIELDS
+                  </div>
+                </div>
+                <div className="max-h-[280px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
+                  {activeBattleRows.length === 0 ? (
+                    <div className="px-4 py-3 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      NO ACTIVE ACTION GAMES
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {activeBattleRows.map((battlefield) => (
+                        <button
+                          key={`active-row-${battlefield.id}`}
+                          type="button"
+                          onMouseEnter={() => setHoveredId(battlefield.id)}
+                          onMouseLeave={() => setHoveredId((current) => (current === battlefield.id ? null : current))}
+                          onClick={() => focusOn(battlefield.x, battlefield.y)}
+                          className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
+                          title={`Zoom to ${battlefield.name}`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
+                            <span className="truncate font-medium text-[11px] text-[var(--text)]">
+                              {battlefield.name}
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[8px] font-black uppercase tracking-wider text-[#ff4d00]">
+                            ACTION
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
-              <div className="divide-y divide-[var(--border)]">
-                {capitalRows.map((capital) => (
-                  <button
-                    key={capital.battlefieldId}
-                    type="button"
-                    onMouseEnter={() => setHoveredId(capital.battlefieldId)}
-                    onMouseLeave={() => setHoveredId((current) => (current === capital.battlefieldId ? null : current))}
-                    onClick={() => focusOn(capital.x, capital.y)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[var(--surface-muted)]"
-                    title={`Zoom to ${capital.name}`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className="inline-block h-3 w-3 shrink-0 border-2 border-[var(--border-hard)]"
-                        style={{ backgroundColor: factionColor(capital.owner) }}
-                      />
-                      <span className="truncate font-medium text-[12px] text-[var(--text)]">{capital.name}</span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {capital.inBattle ? <span className="brut-tag">ACTION</span> : null}
-                      <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                        {factionShort(capital.owner)}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
+                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    // CAPITALS
+                  </div>
+                </div>
+                <div className="max-h-[320px] min-h-0 flex-1 overflow-y-auto xl:max-h-none">
+                  <div className="divide-y divide-[var(--border)]">
+                    {capitalRows.map((capital) => (
+                      <button
+                        key={capital.battlefieldId}
+                        type="button"
+                        onMouseEnter={() => setHoveredId(capital.battlefieldId)}
+                        onMouseLeave={() =>
+                          setHoveredId((current) => (current === capital.battlefieldId ? null : current))
+                        }
+                        onClick={() => focusOn(capital.x, capital.y)}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[var(--surface-muted)]"
+                        title={`Zoom to ${capital.name}`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className="inline-block h-3 w-3 shrink-0 border-2 border-[var(--border-hard)]"
+                            style={{ backgroundColor: factionColor(capital.owner) }}
+                          />
+                          <span className="truncate font-medium text-[12px] text-[var(--text)]">{capital.name}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {capital.inBattle ? <span className="brut-tag">ACTION</span> : null}
+                          <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            {factionShort(capital.owner)}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
