@@ -6,14 +6,24 @@ import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { getFactionResourceBreakdowns } from "@/lib/warResources";
 
+export interface SkirmishModalInfo {
+  fromName: string;
+  toName: string;
+  excludedFactionTemplateId: number;
+}
+
 interface WarMapBattleModalProps {
-  battlefieldName: string;
-  owner: number;
+  mode?: "battle" | "skirmish";
+  battlefieldName?: string;
+  owner?: number;
   actionGame?: WarMapActionGame;
+  skirmish?: SkirmishModalInfo;
   resources?: WarMapFactionResources[];
   palette: Palette;
   onClose: () => void;
 }
+
+const SKIRMISH_COLOR = "#ffd400";
 
 function factionShort(templateId: number): string {
   if (templateId === 1) return "US";
@@ -37,14 +47,20 @@ function factionColor(palette: Palette, templateId: number): string {
 }
 
 export function WarMapBattleModal({
+  mode = "battle",
   battlefieldName,
-  owner,
+  owner = 0,
   actionGame,
+  skirmish,
   resources,
   palette,
   onClose,
 }: WarMapBattleModalProps) {
+  const isSkirmish = mode === "skirmish";
   const breakdowns = useMemo(() => getFactionResourceBreakdowns(resources), [resources]);
+  const title = isSkirmish
+    ? `Skirmish // ${skirmish?.fromName ?? "Unknown"} — ${skirmish?.toName ?? "Unknown"}`
+    : (battlefieldName ?? "Battle");
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -59,7 +75,7 @@ export function WarMapBattleModal({
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={`${battlefieldName} battle resources`}
+      aria-label={isSkirmish ? `${title} resources` : `${title} battle resources`}
       onMouseDown={onClose}
     >
       <div
@@ -70,9 +86,16 @@ export function WarMapBattleModal({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-sans text-[18px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
-                {battlefieldName}
+                {title}
               </h2>
-              {actionGame ? (
+              {isSkirmish ? (
+                <span
+                  className="brut-tag"
+                  style={{ backgroundColor: SKIRMISH_COLOR, color: "#1a1400" }}
+                >
+                  SKIRMISH
+                </span>
+              ) : actionGame ? (
                 <span
                   className="brut-tag"
                   style={{ backgroundColor: "#00e5ff", color: "#001014" }}
@@ -84,24 +107,40 @@ export function WarMapBattleModal({
               )}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              <span className="flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2.5 w-2.5 border border-[var(--border-hard)]"
-                  style={{ backgroundColor: factionColor(palette, owner) }}
-                />
-                {factionLabel(owner)}
-              </span>
-              <span>
-                {actionGame
-                  ? `${formatNumber(actionGame.players)} PLAYERS ON ACTION SERVER`
-                  : "NO PLAYERS ON ACTION SERVER"}
-              </span>
+              {isSkirmish ? (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <span style={{ color: SKIRMISH_COLOR }}>✕</span>
+                    Supply line skirmish
+                  </span>
+                  {skirmish && skirmish.excludedFactionTemplateId > 0 ? (
+                    <span>
+                      Excludes: {factionLabel(skirmish.excludedFactionTemplateId)}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-2.5 w-2.5 border border-[var(--border-hard)]"
+                      style={{ backgroundColor: factionColor(palette, owner) }}
+                    />
+                    {factionLabel(owner)}
+                  </span>
+                  <span>
+                    {actionGame
+                      ? `${formatNumber(actionGame.players)} PLAYERS ON ACTION SERVER`
+                      : "NO PLAYERS ON ACTION SERVER"}
+                  </span>
+                </>
+              )}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close battle resources"
+            aria-label={isSkirmish ? "Close skirmish resources" : "Close battle resources"}
             title="Close"
             className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)]"
           >
@@ -112,7 +151,7 @@ export function WarMapBattleModal({
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {breakdowns.length === 0 ? (
             <div className="border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-8 text-center font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              NO ASSAULT TEAM RESOURCE DATA FOR THIS BATTLE
+              NO ASSAULT TEAM RESOURCE DATA FOR THIS {isSkirmish ? "SKIRMISH" : "BATTLE"}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
