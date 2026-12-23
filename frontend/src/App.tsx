@@ -156,7 +156,7 @@ export default function App() {
   }, [dismiss, historyError, notify]);
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
       <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden" aria-hidden="true">
         <div
           className={cn(
@@ -177,7 +177,7 @@ export default function App() {
         }}
         warName={warName}
       />
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
         <ErrorBoundary>
           <Suspense
             fallback={
