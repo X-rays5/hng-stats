@@ -130,12 +130,14 @@ Protocol hazards to encode deliberately:
 - Preserve action server ordering from discovery; do not leak `HashMap` iteration order.
 - Waiting queue dedupe: key includes all queue dimensions except hosting center name/count; use `f32::to_bits()` for float fields in the key (normalize `-0.0`/NaN); take max `count` per group; sum `max(0,count)`; weight wait average with `max(1,count)`.
 - Keep `id != "0" || pingServiceConnect` filter and `address = hc.pingServiceConnect` verbatim.
+- Preserve chat self adjustments and counting semantics: subtract the poller's own chat connection from `totalUsers`, subtract poller self-nicks from faction channel counts, keep first-successful-join `gotCounts` behavior, and retain `rawUsers - 1` handling.
 - Preserve `settings.js` behavior:
   - `GAME_SERVERS` and `IRC_SERVER` env overrides
   - fallback chain env -> discovered -> last-known-good DB -> hardcoded defaults
   - multiline regex, tileserver/account + extra hng-group.com host extraction (restrict to http/https and consider host allowlist)
   - identical `address` formats: `host:port` for files, URL for web, raw `pingServiceConnect` for action
 - Geo lookup is best-effort and configurable; optional disable for tests/rate limits. `ip-api.com/batch` response items keyed by `query` (order not guaranteed); fallback `ipwho.is` for small batches.
+- For HTTP probes using GET (`account`), drop/cancel the response body without reading it; keep shared `reqwest` client pooling/timeouts.
 - Pipeline Valkey reads/writes in bounded batches (`MGET`/pipeline, e.g. 200 keys) with fail-fast short timeouts + backoff/circuit breaker.
 
 ## Poll coordination & single-flight
@@ -173,6 +175,7 @@ Schema/type notes:
   - `samples (captured_at)`, `monitor_samples (captured_at)` PK
   - `server_samples (captured_at)` and `(server_type, address, captured_at)`
   - BRIN option on `server_samples (captured_at)` for large append-only history (measure first)
+  - If partitioning is added later, partition key (`captured_at`) must be part of PK/unique indexes and every query must include it for pruning
 - Large history query pattern:
   - `/api/status/trends` runs in a single `REPEATABLE READ` transaction (or one statement) so points and servers agree
   - cast aggregate results explicitly (`::bigint`, `::double precision`)
@@ -180,8 +183,9 @@ Schema/type notes:
   - cache range results in Valkey keyed by bucketed/normalized range + poll generation (never raw `Date.now()` millisecond keys that can never hit)
 - History merging:
   - `/api/history` merges `samples` + `monitor_samples` by exact `captured_at` with all keys always present (`null` when absent)
-  - preserve downsampling constants: `maxPoints = 1500`, min `bucketMs = 300000`, 2-decimal averages, `bucketMs: 300000` even when not downsampled
+  - preserve downsampling constants: `maxPoints = 1500`, min `bucketMs = 300000`, 2-decimal averages, `bucketMs: 300000` even when not downsampled, and the 20,000-row source query limit
   - ensure integral numbers serialize like JS (not `398.0`) where exact parity matters
+  - prefer typed `QueryableByName` structs with snake_case SQL columns + serde camelCase DTOs over untyped row maps for the wide history queries
   - avoid blocking runtime: use `diesel-async` pool + query timeouts
 - D1 cutover:
   - if importing history, write an importer handling duplicate `captured_at`, type conversions, JSONB validation, sequence resets, and row-count/checksum parity
@@ -240,7 +244,7 @@ Behavior:
 - `pg_dump --format=custom --no-owner --no-privileges` using `tokio::process::Command`
 - **Secrets:** pass `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` via child environment (or `.pgpass`), never on argv; never log URL/password
 - Output: unique temp filename (`.tmp.<pid>`), write complete, `fsync` file + directory, `chmod 0600`, atomic `rename` within same filesystem to `BACKUP_DIR/hng-stats-YYYYMMDD-HHMMSS.dump`
-- Validate dump with `pg_restore --list`; on failure keep temp cleanup and log error
+- Validate dump with `pg_restore --list`; on failure remove the temp file and log the error
 - Retention only matches `hng-stats-*.dump` and never deletes the newest valid dump; check free space before running
 - Child process killed/waited on shutdown; `backup-once` CLI exits non-zero on failure
 - Runtime image installs PostgreSQL 19 `pg_dump`/`pg_restore` via PGDG repo or matching client package
@@ -258,7 +262,7 @@ Maintain exact current JSON shapes:
 - `GET /api/history?hours=…` — also supports `from`/`to` epoch ms; invalid range -> JSON 400; all history keys always present
 - `GET /api/status/latest` — empty DB returns full object with `capturedAt: null`, `overallStatus: "unknown"`, zero summary, `servers: []`
 - `GET /api/status/history?hours=…&address=…` — `{ from, to, rows }` (no `bucketMs`)
-- `GET /api/status/trends?hours=…` — all five category objects always present, sorted points, exact rounding/bucketMs, ordered HTTP statuses
+- `GET /api/status/trends?hours=…` — all five category objects always present, sorted points, exact rounding/bucketMs, ordered HTTP statuses; `categoryOf` maps `settings` to `web` consistently in both latest status and trends
 - `POST /api/refresh` — bearer token only (query-token `?token=` removal is a documented breaking change); constant-time compare; `403 {"error":"Forbidden"}`; `409` if in-flight; `502 {error, snapshot}` on poll failure; `no-store`
 - `GET /api/events` — SSE
 
@@ -291,6 +295,7 @@ Error/caching parity:
   - memoize `Dashboard` chart rows/series/cards like War/Activity
   - consider offscreen chart mounting/point caps for War tab (many charts × 1500 pts)
   - surface history/trends query errors instead of "NO DATA"
+  - evaluate `connectNulls` behavior in `TimeSeriesChart` so gaps are not visually bridged as if data existed
   - replace ~296KB `favicon.ico` used as header logo with small SVG/PNG/optimized icon
   - font-subset note: unicode-range already limits downloads; manual Latin-only subset optional
 
@@ -400,7 +405,7 @@ Hardening:
 - Backend/frontend non-root; `/backups` writable by backend UID
 - Runtime image: `ca-certificates`, `libpq5`, matching Postgres 19 `pg_dump`/`pg_restore`; exec-form `CMD ["/usr/local/bin/hng-stats"]`
 - Backend Dockerfile: cargo-chef + sccache/BuildKit/GHA cache, copy `proto/` before cook, `--locked`
-- Frontend multi-stage Node build with devDeps + nginx runtime
+- Frontend multi-stage Node build with devDeps + nginx runtime; pin a Node LTS version compatible with Vite 8 and copy `dist/`
 - Compose healthchecks for all four services; use health conditions for depends_on
 - Valkey no auth acceptable only because unpublished; document before any port exposure
 
@@ -440,7 +445,7 @@ On PRs and pushes including `feat/rust-backend` and `main`:
 - Postgres 19 + Valkey services for DB/cache tests; DB tests serial or transaction-isolated
 - Diesel migration test: `diesel setup`, `diesel migration revert --all`, `diesel migration run` (every down.sql tested)
 - Backup smoke: run `backup-once`, restore dump into scratch DB, verify schema/row counts + retention cleanup with synthetic old files
-- Additional tests: range validation, cache/generation behavior, SSE/pubsub fallback, advisory lock single-flight, waiting dedupe, protobuf fixture differential tests
+- Additional tests: range validation, cache/generation behavior, SSE/pubsub fallback, advisory lock single-flight, waiting dedupe, protobuf fixture differential tests, and migration from a fresh schema baseline
 - Frontend: `npm ci`, typecheck, build (no Cloudflare plugins)
 - Docker build validation for both images, no push
 - Required `cargo audit` (or explicit allowlist)
