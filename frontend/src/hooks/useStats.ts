@@ -1,6 +1,14 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { eventsUrl, fetchHistory, fetchLatest, fetchStatusLatest, fetchStatusTrends } from "@/lib/api";
+import {
+  eventsUrl,
+  fetchHistory,
+  fetchLatest,
+  fetchStatusLatest,
+  fetchStatusTrends,
+  fetchWarHistory,
+  fetchWars,
+} from "@/lib/api";
 
 const DEFAULT_REFETCH_MS = 60_000;
 
@@ -20,6 +28,25 @@ export function useHistory(hours: number, refetchInterval = DEFAULT_REFETCH_MS) 
     refetchInterval,
     refetchOnWindowFocus: false,
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useWars(refetchInterval = DEFAULT_REFETCH_MS) {
+  return useQuery({
+    queryKey: ["wars"],
+    queryFn: fetchWars,
+    refetchInterval,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useWarHistory(warId: string | null, refetchInterval = DEFAULT_REFETCH_MS) {
+  return useQuery({
+    queryKey: ["war-history", warId],
+    queryFn: () => fetchWarHistory(warId as string),
+    enabled: Boolean(warId),
+    refetchInterval,
+    refetchOnWindowFocus: false,
   });
 }
 

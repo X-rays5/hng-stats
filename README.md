@@ -31,6 +31,7 @@ Every 5 minutes (configurable with `POLL_CRON`):
 - **File mirrors and web services:** HTTP status, latency, and history.
 - **Geo/ISP enrichment:** DNS-over-HTTPS + `ip-api.com/batch` (fallback `ipwho.is`) cached in Valkey.
 - **Waiting queue fix:** `MonitorLoadResponse.waitingTimes` repeats queue entries per hosting center; the backend deduplicates queue dimensions and sums the max count per group instead of double-counting across centers.
+- **War map:** static battlefield positions/capitals are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war when needed, subscribes to `subscribewarmapview`, and includes live `battlefieldstatus` control plus active battle markers in the latest snapshot (`warMap`).
 
 Contract notes:
 
@@ -44,7 +45,7 @@ No player names or account data are stored — only aggregate counts and server/
 ## Features
 
 - **Overview** tab: live KPIs, active players, faction online (war channels), faction war signups, battlefields.
-- **War** tab: faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, army resources grouped by category (General excluded as non-deployable), war army totals.
+- **War** tab: live interactive war map (faction-controlled Voronoi territory, capitals, active battles; rendered from the client WarDatabase layout + live `subscribewarmapview` status), faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
 - **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, monitor wars.
 - **Currency** tab: gold, credits, and warfunds average/median current balances and balance history charts.
 - **Servers** tab: single filterable status table (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, ISP, HTTP status history, gateway versions/clock offsets.
@@ -61,6 +62,8 @@ No player names or account data are stored — only aggregate counts and server/
 | `/api/status/latest` | GET | Latest per-server status, overall status, summary counts |
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
 | `/api/status/trends?hours=24` | GET | Aggregated uptime/latency buckets by category + per-server summaries/HTTP status counts |
+| `/api/wars` | GET | Recorded war list with names, wartime, first/last seen, sample counts |
+| `/api/wars/history?warId=...` | GET | Full observed evolution series for a recorded war |
 | `/api/events` | GET | SSE stream (`stats-updated` events; heartbeat) |
 | `/api/refresh` | POST | Manual poll; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`); shared Valkey rate limit |
 | `/api/metrics` | GET | Optional Prometheus text metrics when `PROMETHEUS_ENABLED=true` |

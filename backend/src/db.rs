@@ -15,7 +15,7 @@ use crate::hng::client::MonitorHostingCenter;
 use crate::models::{
     FactionStats, HistoryResponse, MonitorSnapshot, ServerSampleRow, Snapshot, StatusLatest,
     StatusSummary, StatusTrendCategory, StatusTrendHttpStatus, StatusTrendPoint, StatusTrendServer,
-    StatusTrends, WarStats, empty_status_trend_categories,
+    StatusTrends, WarHistorySummary, WarStats, empty_status_trend_categories,
 };
 use crate::settings::{LastDiscovered, parse_server_list};
 
@@ -350,6 +350,26 @@ struct HistoryJoinRow {
 struct JsonRow {
     #[diesel(sql_type = Jsonb)]
     row_json: Value,
+}
+
+#[derive(QueryableByName)]
+struct WarSummaryRow {
+    #[diesel(sql_type = Text)]
+    war_id: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    war_name: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    war_wartime: Option<String>,
+    #[diesel(sql_type = BigInt)]
+    first_seen: i64,
+    #[diesel(sql_type = BigInt)]
+    last_seen: i64,
+    #[diesel(sql_type = BigInt)]
+    sample_count: i64,
+    #[diesel(sql_type = Nullable<Integer>)]
+    war_points_needed: Option<i32>,
+    #[diesel(sql_type = Nullable<Text>)]
+    war_winning_faction_id: Option<String>,
 }
 
 fn to_snake(key: &str) -> String {
@@ -1057,23 +1077,7 @@ fn key_to_camel(key: &str) -> String {
     out
 }
 
-pub async fn get_history_rows(pool: &DbPool, from: i64, to: i64) -> Result<Vec<Value>> {
-    let mut conn = pool
-        .get()
-        .await
-        .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let rows: Vec<HistoryJoinRow> = diesel::sql_query(
-        "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
-         FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
-         WHERE s.captured_at >= $1 AND s.captured_at <= $2
-         ORDER BY s.captured_at ASC LIMIT 20000",
-    )
-    .bind::<BigInt, _>(from)
-    .bind::<BigInt, _>(to)
-    .load(&mut conn)
-    .await
-    .map_err(|e| anyhow!("history query failed: {e}"))?;
-
+fn history_rows_from_join(rows: Vec<HistoryJoinRow>) -> Vec<Value> {
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let mut base = json_to_camel_map(&row.base);
@@ -1093,7 +1097,88 @@ pub async fn get_history_rows(pool: &DbPool, from: i64, to: i64) -> Result<Vec<V
         }
         out.push(Value::Object(object));
     }
-    Ok(out)
+    out
+}
+
+pub async fn get_history_rows(pool: &DbPool, from: i64, to: i64) -> Result<Vec<Value>> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let rows: Vec<HistoryJoinRow> = diesel::sql_query(
+        "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
+         FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
+         WHERE s.captured_at >= $1 AND s.captured_at <= $2
+         ORDER BY s.captured_at ASC LIMIT 20000",
+    )
+    .bind::<BigInt, _>(from)
+    .bind::<BigInt, _>(to)
+    .load(&mut conn)
+    .await
+    .map_err(|e| anyhow!("history query failed: {e}"))?;
+    Ok(history_rows_from_join(rows))
+}
+
+pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let rows: Vec<WarSummaryRow> = diesel::sql_query(
+        "SELECT w.war_id, latest.war_name, latest.war_wartime,
+                w.first_seen, w.last_seen, w.sample_count,
+                latest.war_points_needed, latest.war_winning_faction_id
+         FROM (
+             SELECT war_id, MIN(captured_at) AS first_seen, MAX(captured_at) AS last_seen,
+                    COUNT(*)::BIGINT AS sample_count
+             FROM samples
+             WHERE ok = 1 AND war_id IS NOT NULL AND war_id <> ''
+             GROUP BY war_id
+         ) w
+         JOIN LATERAL (
+             SELECT s.war_name, s.war_wartime, s.war_points_needed, s.war_winning_faction_id
+             FROM samples s
+             WHERE s.war_id = w.war_id AND s.ok = 1
+             ORDER BY s.captured_at DESC
+             LIMIT 1
+         ) latest ON TRUE
+         ORDER BY w.last_seen DESC
+         LIMIT 200",
+    )
+    .load(&mut conn)
+    .await
+    .map_err(|e| anyhow!("wars query failed: {e}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| WarHistorySummary {
+            war_id: row.war_id,
+            war_name: row.war_name,
+            wartime: row.war_wartime,
+            first_seen: row.first_seen,
+            last_seen: row.last_seen,
+            sample_count: row.sample_count,
+            points_needed_for_victory: row.war_points_needed.map(i64::from),
+            winning_faction_id: row.war_winning_faction_id,
+        })
+        .collect())
+}
+
+pub async fn get_war_history_rows(pool: &DbPool, war_id: &str) -> Result<Vec<Value>> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let rows: Vec<HistoryJoinRow> = diesel::sql_query(
+        "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
+         FROM samples s LEFT JOIN monitor_samples m ON m.captured_at = s.captured_at
+         WHERE s.war_id = $1 AND s.ok = 1
+         ORDER BY s.captured_at ASC LIMIT 20000",
+    )
+    .bind::<Text, _>(war_id)
+    .load(&mut conn)
+    .await
+    .map_err(|e| anyhow!("war history query failed: {e}"))?;
+    Ok(history_rows_from_join(rows))
 }
 
 fn round_to(value: f64, decimals: i32) -> f64 {

@@ -7,6 +7,8 @@ import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { WarHistoryPanel } from "@/components/WarHistoryPanel";
+import { WarMapPanel } from "@/components/WarMapPanel";
 import type { FactionStats, HistoryResponse, Snapshot } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
@@ -295,6 +297,8 @@ export function WarView({
         </Card>
       ) : null}
 
+      <WarMapPanel latest={latest} palette={palette} />
+
       {war ? (
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2">
@@ -402,6 +406,8 @@ export function WarView({
           </ChartCard>
         </div>
       )}
+
+      <WarHistoryPanel currentWarId={war?.id ?? null} palette={palette} />
 
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-2">

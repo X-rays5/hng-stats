@@ -154,6 +154,16 @@ export interface MonitorSnapshot {
   currency: MonitorCurrencySummary | null;
 }
 
+export interface WarMapBattlefield {
+  battlefieldId: string;
+  factionTemplateId: number;
+}
+
+export interface WarMapSnapshot {
+  battlefields: WarMapBattlefield[];
+  activeBattles: string[];
+}
+
 export interface Snapshot {
   capturedAt: number;
   ok: boolean;
@@ -175,12 +185,36 @@ export interface Snapshot {
   };
   wars: WarStats[];
   monitor?: MonitorSnapshot | null;
+  warMap?: WarMapSnapshot | null;
   servers: ServerStatusSample[];
 }
 
 export type HistoryRow = { ts: number } & Record<string, number | null>;
 
 export interface HistoryResponse {
+  from: number;
+  to: number;
+  bucketMs: number;
+  rows: HistoryRow[];
+}
+
+export interface WarHistorySummary {
+  warId: string;
+  warName: string | null;
+  wartime: string | null;
+  firstSeen: number;
+  lastSeen: number;
+  sampleCount: number;
+  pointsNeededForVictory: number | null;
+  winningFactionId: string | null;
+}
+
+export interface WarHistoryListResponse {
+  wars: WarHistorySummary[];
+}
+
+export interface WarHistoryResponse {
+  warId: string;
   from: number;
   to: number;
   bucketMs: number;
@@ -309,6 +343,14 @@ export function fetchLatest(): Promise<Snapshot | null> {
 
 export function fetchHistory(hours: number): Promise<HistoryResponse> {
   return getJson<HistoryResponse>(`/api/history?hours=${encodeURIComponent(String(hours))}`);
+}
+
+export function fetchWars(): Promise<WarHistoryListResponse> {
+  return getJson<WarHistoryListResponse>("/api/wars");
+}
+
+export function fetchWarHistory(warId: string): Promise<WarHistoryResponse> {
+  return getJson<WarHistoryResponse>(`/api/wars/history?warId=${encodeURIComponent(warId)}`);
 }
 
 export function fetchStatusLatest(): Promise<StatusLatest> {

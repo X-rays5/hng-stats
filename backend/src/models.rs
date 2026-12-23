@@ -228,6 +228,20 @@ pub struct DiscoveredServers {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct WarMapBattlefield {
+    pub battlefield_id: String,
+    pub faction_template_id: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapSnapshot {
+    pub battlefields: Vec<WarMapBattlefield>,
+    pub active_battles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub captured_at: i64,
     pub ok: bool,
@@ -241,12 +255,43 @@ pub struct Snapshot {
     pub wars: Vec<WarStats>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub monitor: Option<MonitorSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub war_map: Option<WarMapSnapshot>,
     pub servers: Vec<ServerStatusSample>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryResponse {
+    pub from: i64,
+    pub to: i64,
+    pub bucket_ms: i64,
+    pub rows: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarHistorySummary {
+    pub war_id: String,
+    pub war_name: Option<String>,
+    pub wartime: Option<String>,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub sample_count: i64,
+    pub points_needed_for_victory: Option<i64>,
+    pub winning_faction_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarHistoryListResponse {
+    pub wars: Vec<WarHistorySummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarHistoryResponse {
+    pub war_id: String,
     pub from: i64,
     pub to: i64,
     pub bucket_ms: i64,

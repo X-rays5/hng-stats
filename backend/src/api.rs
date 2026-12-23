@@ -20,11 +20,14 @@ use crate::cache::{CACHE_TTL_SECONDS, GENERATION_KEY, LATEST_CACHE_KEY, STATUS_C
 use crate::config::Readiness;
 use crate::db::{
     downsample_history, get_history_rows, get_latest_snapshot, get_status_history,
-    get_status_latest, get_status_trends,
+    get_status_latest, get_status_trends, get_war_history_rows, get_wars,
 };
 use crate::events::StatsEvent;
 use crate::metrics::{Metrics, SseClientGuard};
-use crate::models::{HistoryResponse, Snapshot, StatusLatest, StatusTrends};
+use crate::models::{
+    HistoryResponse, Snapshot, StatusLatest, StatusTrends, WarHistoryListResponse,
+    WarHistoryResponse,
+};
 use crate::poll::{PollError, run_poll};
 use crate::state::AppState;
 
@@ -97,6 +100,8 @@ async fn health() -> Json<Value> {
             "/api/status/latest",
             "/api/status/history",
             "/api/status/trends",
+            "/api/wars",
+            "/api/wars/history",
             "/api/events",
             "/api/refresh",
             "/api/metrics"
@@ -202,6 +207,83 @@ async fn history(
         }
         Err(err) => {
             warn!(error = %err, "history query failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        }
+    }
+}
+
+async fn wars(State(state): State<AppState>) -> Response {
+    let generation = state
+        .cache
+        .get_string(GENERATION_KEY)
+        .await
+        .unwrap_or_else(|| "0".to_string());
+    let cache_key = format!("hng-stats:wars:v1:{generation}");
+    if let Some(cached) = state
+        .cache
+        .get_json::<WarHistoryListResponse>(&cache_key)
+        .await
+    {
+        Metrics::inc(&state.metrics.cache_hits_total);
+        return json_response(cached, StatusCode::OK, Some("HIT"));
+    }
+    Metrics::inc(&state.metrics.cache_misses_total);
+    match get_wars(&state.pool).await {
+        Ok(wars) => {
+            let response = WarHistoryListResponse { wars };
+            state
+                .cache
+                .put_json(&cache_key, &response, HISTORY_CACHE_TTL)
+                .await;
+            json_response(response, StatusCode::OK, Some("MISS"))
+        }
+        Err(err) => {
+            warn!(error = %err, "wars query failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        }
+    }
+}
+
+async fn war_history(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(war_id) = params
+        .get("warId")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty() && value.len() <= 200)
+    else {
+        return json_error(StatusCode::BAD_REQUEST, "Missing warId");
+    };
+    let generation = state
+        .cache
+        .get_string(GENERATION_KEY)
+        .await
+        .unwrap_or_else(|| "0".to_string());
+    let cache_key = format!("hng-stats:war-history:v1:{war_id}:{generation}");
+    if let Some(cached) = state.cache.get_json::<WarHistoryResponse>(&cache_key).await {
+        Metrics::inc(&state.metrics.cache_hits_total);
+        return json_response(cached, StatusCode::OK, Some("HIT"));
+    }
+    Metrics::inc(&state.metrics.cache_misses_total);
+    match get_war_history_rows(&state.pool, war_id).await {
+        Ok(rows) => {
+            let history = downsample_history(rows, 1500);
+            let response = WarHistoryResponse {
+                war_id: war_id.to_string(),
+                from: history.from,
+                to: history.to,
+                bucket_ms: history.bucket_ms,
+                rows: history.rows,
+            };
+            state
+                .cache
+                .put_json(&cache_key, &response, HISTORY_CACHE_TTL)
+                .await;
+            json_response(response, StatusCode::OK, Some("MISS"))
+        }
+        Err(err) => {
+            warn!(error = %err, "war history query failed");
             json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
         }
     }
@@ -440,6 +522,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/status/latest", get(status_latest))
         .route("/api/status/history", get(status_history))
         .route("/api/status/trends", get(status_trends))
+        .route("/api/wars", get(wars))
+        .route("/api/wars/history", get(war_history))
         .route("/api/refresh", post(refresh))
         .route("/api/metrics", get(metrics))
         .layer(CompressionLayer::new())

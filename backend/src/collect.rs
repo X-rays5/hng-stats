@@ -10,11 +10,13 @@ use crate::chat::{IrcProbeResult, derive_irc_password, irc_channels_for_war, pro
 use crate::geo::enrich_server_samples;
 use crate::hng::client::{
     HOSTING_CENTERS_TIMEOUT, HngClient, HngSession, HostingCenterInfoData, MonitorLoad,
-    MonitorWaitingTime, REQUEST_TIMEOUT, SERVER_INFO_TIMEOUT, TCP_CONNECT_TIMEOUT, login_hng,
+    MonitorWaitingTime, REQUEST_TIMEOUT, SERVER_INFO_TIMEOUT, TCP_CONNECT_TIMEOUT, WAR_MAP_TIMEOUT,
+    WarMapData, login_hng,
 };
 use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
-    MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot, WarStats,
+    MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot,
+    WarMapBattlefield, WarMapSnapshot, WarStats,
 };
 use crate::net::BufferedTcp;
 use crate::settings::{SettingsDiscovery, address_to_string};
@@ -461,6 +463,7 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         irc: IrcStats::default(),
         wars: Vec::new(),
         monitor: None,
+        war_map: None,
         servers: Vec::new(),
     };
 
@@ -585,6 +588,26 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         }
     }
 
+    if let Some(wars) = snapshot.wars.first() {
+        if let Ok(war_id) = wars.id.parse::<i64>() {
+            if session.war_id != war_id {
+                match session.client.join_war(war_id, REQUEST_TIMEOUT).await {
+                    Ok(code) if code == 1 || code == 48 => {
+                        session.war_id = war_id;
+                    }
+                    Ok(code) => warn!(code, "Join war rejected; war map may be unavailable"),
+                    Err(err) => warn!(error = %err, "Join war failed"),
+                }
+            }
+        }
+        match session.client.query_war_map(WAR_MAP_TIMEOUT).await {
+            Ok(map) => {
+                snapshot.war_map = Some(convert_war_map(map, wars));
+            }
+            Err(err) => warn!(error = %err, "War map query failed"),
+        }
+    }
+
     let monitor = collect_action_servers(&mut session, &mut servers).await;
     snapshot.monitor = build_monitor_snapshot(monitor);
 
@@ -686,6 +709,36 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
     snapshot
 }
 
+fn convert_war_map(map: WarMapData, war: &WarStats) -> WarMapSnapshot {
+    let faction_templates: HashMap<&str, i64> = war
+        .factions
+        .iter()
+        .map(|f| (f.faction_id.as_str(), f.faction_template_id))
+        .collect();
+    let battlefields = map
+        .battlefield_statuses
+        .into_iter()
+        .map(|status| {
+            let faction_template_id = if status.faction_id == "0" {
+                0
+            } else {
+                faction_templates
+                    .get(status.faction_id.as_str())
+                    .copied()
+                    .unwrap_or(0)
+            };
+            WarMapBattlefield {
+                battlefield_id: status.battlefield_id,
+                faction_template_id,
+            }
+        })
+        .collect();
+    WarMapSnapshot {
+        battlefields,
+        active_battles: map.active_battles,
+    }
+}
+
 pub fn create_error_snapshot(
     discovery: &SettingsDiscovery,
     error: &anyhow::Error,
@@ -727,6 +780,7 @@ pub fn create_error_snapshot(
         },
         wars: Vec::new(),
         monitor: None,
+        war_map: None,
         servers: vec![discovery.sample.clone()],
     }
 }
@@ -803,19 +857,38 @@ mod tests {
         })
         .await;
         println!(
-            "live snapshot ok={} totalOnline={:?} playersInWar={:?} wars={} servers={} monitor={}",
+            "live snapshot ok={} totalOnline={:?} playersInWar={:?} wars={} servers={} monitor={} warMapBattlefields={} activeBattles={}",
             snapshot.ok,
             snapshot.total_online,
             snapshot.players_in_war,
             snapshot.wars.len(),
             snapshot.servers.len(),
-            snapshot.monitor.is_some()
+            snapshot.monitor.is_some(),
+            snapshot
+                .war_map
+                .as_ref()
+                .map(|m| m.battlefields.len())
+                .unwrap_or(0),
+            snapshot
+                .war_map
+                .as_ref()
+                .map(|m| m.active_battles.len())
+                .unwrap_or(0),
         );
         assert!(snapshot.ok, "snapshot failed: {:?}", snapshot.error);
         assert!(snapshot.total_online.unwrap_or(0) > 0);
         assert!(snapshot.players_in_war.unwrap_or(0) > 0);
         assert!(!snapshot.wars.is_empty());
         assert!(snapshot.monitor.is_some());
+        assert!(
+            snapshot
+                .war_map
+                .as_ref()
+                .map(|map| !map.battlefields.is_empty())
+                .unwrap_or(false),
+            "war map statuses missing: {:?}",
+            snapshot.war_map
+        );
         assert!(snapshot.servers.len() > 20);
     }
 }

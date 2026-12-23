@@ -40,6 +40,8 @@ echo "== check frontend SPA routes =="
 curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root"></div>'
 curl -fsS http://127.0.0.1:8080/war | grep -q '<div id="root"></div>'
 curl -fsS http://127.0.0.1:8080/currency | grep -q '<div id="root"></div>'
+curl -fsS -o /dev/null http://127.0.0.1:8080/warmap-background.webp
+curl -fsS -o /dev/null http://127.0.0.1:8080/warmap-water.webp
 
 echo "== wait for startup poll snapshot via frontend proxy =="
 LATEST=""
@@ -57,6 +59,11 @@ echo "== status/history/trends API through nginx =="
 curl -fsS http://127.0.0.1:8080/api/status/latest | grep -q '"overallStatus"'
 curl -fsS 'http://127.0.0.1:8080/api/history?hours=24' | grep -q '"bucketMs"'
 curl -fsS 'http://127.0.0.1:8080/api/status/trends?hours=24' | grep -q '"points"'
+curl -fsS http://127.0.0.1:8080/api/wars | grep -q '"wars"'
+curl -fsS 'http://127.0.0.1:8080/api/wars/history?warId=none' | grep -q '"rows"'
+WAR_HISTORY_MISSING=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/wars/history)
+echo "war history missing warId status: $WAR_HISTORY_MISSING"
+[ "$WAR_HISTORY_MISSING" = "400" ]
 
 echo "== soak script smoke (error-snapshot stack) =="
 BASE_URL=http://127.0.0.1:8080 DURATION_SECONDS=10 INTERVAL_SECONDS=5 REQUIRE_LIVE=false \
