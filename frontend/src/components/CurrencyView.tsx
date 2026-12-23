@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ChartCard } from "@/components/ChartCard";
@@ -144,50 +143,6 @@ export function CurrencyView({
         </div>
       )}
 
-      <Card>
-        <CardHeader className="flex-row items-center justify-between gap-2">
-          <CardTitle>Player Currency</CardTitle>
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-            CURRENT // AGGREGATE
-          </span>
-        </CardHeader>
-        <CardContent className="p-0">
-          {currency ? (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-[12px]">
-                <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">Currency</th>
-                    <th className="px-4 py-2.5 font-medium">Average available</th>
-                    <th className="px-4 py-2.5 font-medium">Median available</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
-                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">Gold</td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(currency.avgGoldAvailable)}</td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(currency.medianGoldAvailable)}</td>
-                  </tr>
-                  <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
-                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">Credits</td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(currency.avgCreditsAvailable)}</td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(currency.medianCreditsAvailable)}</td>
-                  </tr>
-                  <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
-                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">Warfunds</td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(currency.avgWarfundsAvailable)}</td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums">{formatNumber(currency.medianWarfundsAvailable)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              CURRENCY DATA UNAVAILABLE
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

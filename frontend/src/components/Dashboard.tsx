@@ -60,6 +60,16 @@ export function Dashboard({
       }),
     [rows],
   );
+  const peakOnline = useMemo(() => {
+    let peak: number | null = null;
+    for (const row of rows) {
+      const value = row.totalOnline;
+      if (typeof value === "number" && Number.isFinite(value)) {
+        peak = peak === null ? value : Math.max(peak, value);
+      }
+    }
+    return peak;
+  }, [rows]);
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
 
   const series = (key: string, label: string, color: string, dashed = false, suffix?: string): SeriesDef => ({
@@ -118,7 +128,7 @@ export function Dashboard({
           <StatCard
             label="Players in war"
             value={formatNumber(latest.playersInWar)}
-            sublabel="online in faction war channels"
+            sublabel="faction online"
             markColor={palette.neutral}
           />
           <StatCard
@@ -134,15 +144,15 @@ export function Dashboard({
             markColor={palette.warning}
           />
           <StatCard
-            label="Action sessions"
+            label="In Match"
             value={formatNumber(monitor?.actionSessions)}
-            sublabel={`${formatNumber(monitor?.lobbySessions)} lobby sessions`}
+            sublabel={`${formatNumber(monitor?.lobbySessions)} in launcher`}
             markColor={palette.success}
           />
           <StatCard
-            label="Action capacity"
-            value={formatNumber(monitor?.hosting.runningServers)}
-            sublabel={`${formatNumber(monitor?.hosting.free)} free / ${formatNumber(monitor?.hosting.busy)} busy`}
+            label="Peak players"
+            value={formatNumber(peakOnline)}
+            sublabel={`selected period // ${chartRangeLabel}`}
             markColor={palette.neutralSoft}
           />
         </StatGrid>
@@ -163,7 +173,7 @@ export function Dashboard({
           <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
             <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeLabel={chartRangeLabel} height={280} />
           </ChartCard>
-          <ChartCard title="Faction Online (War Channels)" tag="// 02" meta={pointMeta}>
+          <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
           <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>

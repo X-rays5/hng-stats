@@ -71,7 +71,6 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
   const warPlayersSeries = series("WarPlayers");
   const casualtySeries = series("Casualties");
   const commandPointsSeries = series("CpTotal");
-  const citySeries = series("MajorCities");
 
   useEffect(
     () => () => {
@@ -226,14 +225,6 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                                   <TimeSeriesChart
                                     rows={chartRows}
                                     series={commandPointsSeries}
-                                    palette={palette}
-                                    rangeLabel={`${spanHours}H`}
-                                  />
-                                </ChartCard>
-                                <ChartCard title="Capitals Controlled" tag="H//06" meta={pointMeta}>
-                                  <TimeSeriesChart
-                                    rows={chartRows}
-                                    series={citySeries}
                                     palette={palette}
                                     rangeLabel={`${spanHours}H`}
                                   />

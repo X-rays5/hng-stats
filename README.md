@@ -25,7 +25,7 @@ Users can point their browser at `http://host:8080` directly, or place any TLS r
 Every 5 minutes (configurable with `POLL_CRON`):
 
 - **Settings discovery:** `SETTINGS_URL` (default `http://game.hng-group.com/settings.js`; change it for other deployments) discovers game gateways, chat server, file mirrors (`fs1`–`fs6`), tileserver, account service, and extra service hostnames. `GAME_SERVERS` and `IRC_SERVER` env vars override discovery.
-- **Game gateways:** `QueryServerInfo` (online players, version, server time) and war catalogue (factions, victory points, battlefields, signups/roster, losses, command points, owned capitals, bonus).
+- **Game gateways:** `QueryServerInfo` (online players, version, server time) and war catalogue (factions, victory points, battlefields, signups/roster, losses, command points, owned capitals).
 - **Chat service:** total chat connections, channel count, and per-faction online counts from the active war's faction channels. `playersInWar` is derived from those faction war-channel counts because `QueryServerInfo.playersInWar` is no longer populated.
 - **Action servers:** hosting centers via `SubscribeHostingCenterInfoView` + `MonitorLoadRequest` (free/busy/reserved slots, missions, players, queue/waiting aggregates deduplicated across hosting centers, sessions, auto-generated missions, currency averages/medians, army resources).
 - **File mirrors and web services:** HTTP status, latency, and history.
@@ -37,7 +37,7 @@ Every 5 minutes (configurable with `POLL_CRON`):
 Contract notes:
 
 - **Total online** = `QueryServerInfo.onlineplayers` (logged-in game clients).
-- **Players in war** = online players in faction war channels (derived from chat channel counts).
+- **Players in war** = total faction online across active war factions (derived from chat channel counts).
 - **War signups** = war catalogue `playerCount` (signed-up/roster participants, not necessarily online).
 - **Chat connections** = total chat service connections; stored in the API but no longer shown as a dashboard stat.
 
@@ -45,8 +45,8 @@ No individual/identifying player data is stored - only aggregate counts and serv
 
 ## Features
 
-- **Overview** tab: live KPIs, active players, faction online (war channels), faction war signups, battlefields.
-- **War** tab: live interactive war map with scroll-wheel zoom, drag pan, zoom controls, hover tooltips for capitals/active battles, pulsing/rotating battle markers, faction-controlled Voronoi territory, and capitals rendered from the client WarDatabase layout + live `subscribewarmapview` status; faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
+- **Overview** tab: live KPIs including in-match/in-launcher counts and peak players for the selected period, active players, faction online, faction war signups, battlefields.
+- **War** tab: live interactive war map with scroll-wheel zoom, drag pan, zoom controls, hover tooltips for capitals/active battles, pulsing/rotating battle markers, faction-controlled Voronoi territory, and capitals rendered from the client WarDatabase layout + live `subscribewarmapview` status; faction snapshot with win rate, signup/victory/battlefield trends, casualties, command points, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
 - **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, monitor wars.
 - **Currency** tab: gold, credits, and warfunds average/median current balances and balance history charts.
 - **Servers** tab: single filterable status table (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, ISP, HTTP status history, gateway versions/clock offsets.

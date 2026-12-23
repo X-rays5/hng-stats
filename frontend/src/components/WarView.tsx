@@ -119,14 +119,6 @@ export function WarView({
     undefined,
   );
 
-  const monitorOnline = (templateId: number): number | null => {
-    if (!monitor) return null;
-    return monitor.wars.reduce(
-      (sum, w) => sum + (w.factions.find((f) => f.factionTemplateId === templateId)?.playersOnline ?? 0),
-      0,
-    );
-  };
-
   const warFactions = war?.factions ?? [];
   const totalCities = sumNullable(warFactions.map((f) => f.ownedMajorCities.length));
   const totalCasualties = sumNullable(
@@ -156,17 +148,13 @@ export function WarView({
   const battlefieldsSeries = factionSeries("Battlefields");
   const victorySeries = factionSeries("VictoryPoints");
   const warPlayersSeries = factionSeries("WarPlayers");
-  const bonusSeries = factionSeries("Bonus");
   const monitorOnlineSeries = FACTIONS.map((f) => {
     const cap = `${f.key.charAt(0).toUpperCase()}${f.key.slice(1)}`;
     return series(`monitor${cap}Online`, f.label, factionColor(palette, f.key));
   });
   const wonSeries = factionSeries("BattlesWon");
   const lostSeries = factionSeries("BattlesLost");
-  const citySeries = factionSeries("MajorCities");
   const shareSeries = factionSeries("WarShare", "%");
-  const vpShareSeries = factionSeries("VpShare", "%");
-  const bfShareSeries = factionSeries("BfShare", "%");
   const totalCasualtiesSeries = factionSeries("Casualties");
   const infantryLostSeries = factionSeries("InfantryLost");
   const vehiclesLostSeries = factionSeries("VehiclesLost");
@@ -176,8 +164,6 @@ export function WarView({
   const cpInfantrySeries = factionSeries("CpInfantry");
   const cpArmorSeries = factionSeries("CpArmor");
   const cpAirSeries = factionSeries("CpAir");
-
-
 
   const resourceRows = useMemo<ResourceRow[]>(() => {
     if (!monitor) return [];
@@ -219,27 +205,29 @@ export function WarView({
     <div className="space-y-4">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <span className="brut-tag max-w-full truncate">// WAR & FACTIONS // TERRITORY, LOSSES, LOGISTICS</span>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
-          {section === "trends" ? <RangeToggle range={range} onChange={onRangeChange} /> : null}
-          <div className="max-w-full overflow-x-auto overscroll-x-contain pb-1">
-            <ToggleGroup
-              type="single"
-              value={section}
-              className="w-max"
-              onValueChange={(value) => {
-                if (value && isWarSection(value)) changeSection(value);
-              }}
-              aria-label="War section"
-            >
-              {WAR_SECTIONS.map((item) => (
-                <ToggleGroupItem key={item.value} value={item.value}>
-                  {item.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
+        <div className="max-w-full overflow-x-auto overscroll-x-contain pb-1 sm:ml-auto">
+          <ToggleGroup
+            type="single"
+            value={section}
+            className="w-max"
+            onValueChange={(value) => {
+              if (value && isWarSection(value)) changeSection(value);
+            }}
+            aria-label="War section"
+          >
+            {WAR_SECTIONS.map((item) => (
+              <ToggleGroupItem key={item.value} value={item.value}>
+                {item.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
       </div>
+      {section === "trends" ? (
+        <div className="flex min-w-0 justify-end">
+          <RangeToggle range={range} onChange={onRangeChange} />
+        </div>
+      ) : null}
 
       <StatusBanner latest={latest} latestError={latestError} />
 
@@ -271,7 +259,7 @@ export function WarView({
               key={meta.key}
               label={`${meta.short} victory points`}
               value={formatNumber(stats?.victoryPoints)}
-              sublabel={`${formatNumber(stats?.ownedMajorCities.length)} capitals / bonus ${formatNumber(stats?.bonus)}`}
+              sublabel={`${formatNumber(stats?.battlefieldsControlled)} battlefields`}
               markColor={factionColor(palette, meta.key)}
             />
           ))}
@@ -308,23 +296,23 @@ export function WarView({
                 <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Faction</th>
-                    <th className="px-4 py-2.5 font-medium">Online (war channel)</th>
-                    <th className="px-4 py-2.5 font-medium">Monitor online</th>
+                    <th className="px-4 py-2.5 font-medium">Faction online</th>
                     <th className="px-4 py-2.5 font-medium">War signups</th>
                     <th className="px-4 py-2.5 font-medium">Signup share</th>
-                    <th className="px-4 py-2.5 font-medium">Bonus</th>
                     <th className="px-4 py-2.5 font-medium">Victory pts</th>
                     <th className="px-4 py-2.5 font-medium">Battlefields</th>
-                    <th className="px-4 py-2.5 font-medium">Won / lost</th>
-                    <th className="px-4 py-2.5 font-medium">Capitals</th>
+                    <th className="px-4 py-2.5 font-medium">Win rate</th>
                     <th className="px-4 py-2.5 font-medium">Command points (inf / arm / air)</th>
                     <th className="px-4 py-2.5 font-medium">Losses (inf / veh / tanks / planes)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {liveFactions.map(({ meta, stats, templateId }) => {
+                  {liveFactions.map(({ meta, stats }) => {
                     const statsValue = stats;
                     const share = sharePct(statsValue?.playerCount, war.playerCount);
+                    const winRate = statsValue
+                      ? sharePct(statsValue.battlesWon, statsValue.battlesWon + statsValue.battlesLost)
+                      : null;
                     return (
                       <tr
                         key={meta.key}
@@ -340,18 +328,11 @@ export function WarView({
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.ircOnline)}</td>
-                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(monitorOnline(templateId))}</td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.playerCount)}</td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{share !== null ? `${share}%` : "-"}</td>
-                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.bonus)}</td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.victoryPoints)}</td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{formatNumber(statsValue?.battlefieldsControlled)}</td>
-                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
-                          {formatNumber(statsValue?.battlesWon)} / {formatNumber(statsValue?.battlesLost)}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">
-                          {formatNumber(statsValue?.ownedMajorCities.length)}
-                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums">{winRate !== null ? `${winRate}%` : "-"}</td>
                         <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] tabular-nums">
                           {formatNumber(statsValue?.commandPointsInfantry)} / {formatNumber(statsValue?.commandPointsArmor)} / {formatNumber(statsValue?.commandPointsAir)}
                         </td>
@@ -373,7 +354,7 @@ export function WarView({
           <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle>War Army Totals</CardTitle>
             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-              CURRENT // TOTAL FORCES
+              CURRENT // WAR CATALOGUE COUNTS
             </span>
           </CardHeader>
           <CardContent className="p-0">
@@ -382,16 +363,16 @@ export function WarView({
                 <thead className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Category</th>
-                    <th className="px-4 py-2.5 font-medium">War total</th>
+                    <th className="px-4 py-2.5 font-medium">Total deployed count (all factions)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[
                     { label: "Players signed up", value: war.playerCount },
-                    { label: "Infantry", value: war.infantryCount },
-                    { label: "Vehicles", value: war.vehicleCount },
-                    { label: "Tanks", value: war.tankCount },
-                    { label: "Planes", value: war.planeCount },
+                    { label: "Infantry deployed", value: war.infantryCount },
+                    { label: "Vehicles deployed", value: war.vehicleCount },
+                    { label: "Tanks deployed", value: war.tankCount },
+                    { label: "Planes deployed", value: war.planeCount },
                   ].map((row) => (
                     <tr key={row.label} className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
                       <td className="px-4 py-2.5 font-medium text-[var(--text)]">{row.label}</td>
@@ -400,6 +381,9 @@ export function WarView({
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="border-t border-[var(--border)] px-4 py-2 font-mono text-[9px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Unit/player counts across all factions // command points are listed in Faction Snapshot
             </div>
           </CardContent>
         </Card>
@@ -422,62 +406,50 @@ export function WarView({
           <ChartCard title="War Signup Share" tag="// 01" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={shareSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction Bonus & Balance" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={bonusSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Faction Online (Game Monitor)" tag="// 03" meta={pointMeta}>
+          <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={monitorOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction War Signups" tag="// 04" meta={pointMeta}>
+          <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={warPlayersSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction Victory Points" tag="// 05" meta={pointMeta}>
+          <ChartCard title="Faction Victory Points" tag="// 04" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={victorySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Victory Point Share" tag="// 06" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={vpShareSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Battlefields Controlled" tag="// 07" meta={pointMeta}>
+          <ChartCard title="Battlefields Controlled" tag="// 05" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={battlefieldsSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Battlefield Share" tag="// 08" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={bfShareSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Battles Won" tag="// 09" meta={pointMeta}>
+          <ChartCard title="Battles Won" tag="// 06" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={wonSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Battles Lost" tag="// 10" meta={pointMeta}>
+          <ChartCard title="Battles Lost" tag="// 07" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={lostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Faction Total Casualties" tag="// 11" meta={pointMeta}>
+          <ChartCard title="Faction Total Casualties" tag="// 08" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={totalCasualtiesSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Infantry Lost" tag="// 12" meta={pointMeta}>
+          <ChartCard title="Infantry Lost" tag="// 09" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={infantryLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Vehicles Lost" tag="// 13" meta={pointMeta}>
+          <ChartCard title="Vehicles Lost" tag="// 10" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={vehiclesLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Tanks Lost" tag="// 14" meta={pointMeta}>
+          <ChartCard title="Tanks Lost" tag="// 11" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={tanksLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Planes Lost" tag="// 15" meta={pointMeta}>
+          <ChartCard title="Planes Lost" tag="// 12" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={planesLostSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points Deployed" tag="// 16" meta={pointMeta}>
+          <ChartCard title="Command Points Deployed" tag="// 13" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpTotalSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points: Infantry" tag="// 17" meta={pointMeta}>
+          <ChartCard title="Command Points: Infantry" tag="// 14" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpInfantrySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points: Armor" tag="// 18" meta={pointMeta}>
+          <ChartCard title="Command Points: Armor" tag="// 15" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpArmorSeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
-          <ChartCard title="Command Points: Air" tag="// 19" meta={pointMeta}>
+          <ChartCard title="Command Points: Air" tag="// 16" meta={pointMeta}>
             <TimeSeriesChart rows={chartRows} series={cpAirSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Capitals Controlled" tag="// 20" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={citySeries} palette={palette} rangeLabel={chartRangeLabel} />
           </ChartCard>
         </div>
       )}

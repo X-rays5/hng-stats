@@ -83,7 +83,7 @@ function usage(s: ServerSampleRow): string {
   }
   if (cat === "action") {
     if (!s.details) return "-";
-    return `${formatNumber(s.details.runningServers)} missions / ${formatNumber(s.details.players)} players`;
+    return `${formatNumber(s.details.runningServers)} action games / ${formatNumber(s.details.players)} players`;
   }
   if (cat === "file" || cat === "web") {
     return s.httpStatus !== null ? `HTTP ${s.httpStatus}` : "-";
