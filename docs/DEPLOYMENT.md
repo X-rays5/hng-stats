@@ -1,9 +1,8 @@
 # Deployment, Cutover, and Rollback Runbook
 
 This runbook covers deploying the Rust/PostgreSQL/Valkey stack, verifying a soak
-window, rotating secrets, restoring backups, and switching production away from the
-legacy Cloudflare Worker. The repository migration is complete; the live cutover
-steps below require the target host, DNS access, and the production `.env`.
+window, rotating secrets, restoring backups, and rolling back a deployment. The live
+deployment steps below require the target host, DNS access, and the production `.env`.
 
 ## 1. Release artifact verification
 
@@ -122,7 +121,7 @@ Steps:
 ## 3. Soak verification
 
 Run the soak script against the deployed endpoint for at least 24 hours before
-retiring the legacy Worker:
+promoting the deployment to production:
 
 ```bash
 BASE_URL=https://game.example.com REQUIRE_LIVE=true \
@@ -229,64 +228,14 @@ Rotation procedure:
 6. Never commit `.env` or `.dev.vars`; they are gitignored. Rotate credentials
    immediately if a secret is ever exposed.
 
-## 6. Cutover from Cloudflare
+## 6. Rollback
 
-The migration intentionally starts with a fresh Postgres database; no D1 history
-import is required. The old Worker remains available in git history and can keep
-serving until the Rust stack has soaked cleanly.
+If the Rust stack fails during or after rollout:
 
-Pre-cutover checklist:
-
-- Rust stack deployed on the target host and reachable through TLS
-- `REQUIRE_LIVE=true` soak passes for at least 24 hours
-- latest backup validated and copied offsite
-- restore drill succeeded
-- DNS TTL lowered in advance
-- `ALLOWED_ORIGIN` points at the production HTTPS origin
-- backup/alerting and log rotation configured on the host
-- rollback owner and maintenance window agreed
-
-Cutover steps:
-
-1. Record a final Cloudflare Worker snapshot/backup if desired for rollback
-   reference; do not attempt a D1 import into the fresh Postgres DB.
-2. Point the production DNS record (or reverse-proxy upstream) at the Rust host
-   and issue/renew TLS.
-3. Verify from outside the host:
-
-   ```bash
-   curl -fsS https://game.example.com/api/ready
-   curl -fsS https://game.example.com/api/latest
-   curl -fsS https://game.example.com/api/status/latest
-   curl -fsS 'https://game.example.com/api/history?hours=24'
-   curl -fsS -N --max-time 20 https://game.example.com/api/events
-   ```
-
-4. Confirm browser dashboard tabs, SSE live updates, polling cadence, and the first
-   scheduled backup after cutover.
-5. Keep the Cloudflare Worker and its DNS/route config intact for at least 24 hours
-   as a rollback path. Monitor logs and `ok: true` snapshots throughout.
-
-## 7. Rollback
-
-If the Rust stack fails during or after cutover:
-
-1. Switch DNS / reverse proxy back to the existing Cloudflare Worker.
-2. Keep the Rust Postgres/Valkey volumes intact for diagnosis; do not delete
-   backups.
+1. Point DNS / the reverse proxy back to the previous service or last known-good deployment.
+2. Keep the Postgres/Valkey volumes intact for diagnosis; do not delete backups.
 3. Notify the owner, record the time/reason, and inspect `docker compose logs`
-   and `/api/ready` / `/api/latest` before attempting another cutover.
-4. Because data migration from D1 is intentionally fresh, rollback returns the
-   dashboard to the legacy Worker's prior data/history; any Rust-only samples
-   taken during the window remain in Postgres for later inspection.
-
-## 8. Retiring Cloudflare
-
-Only after the production Rust stack has run cleanly for the agreed soak window
-(at least 24 hours), backups have been verified offsite, and the owner approves:
-
-1. Remove/disable the Cloudflare Worker route and DNS records pointing at it.
-2. Revoke any Cloudflare API tokens and Worker/D1/KV secrets no longer needed.
-3. Confirm no repository or host config still references the old Worker; repo
-   Cloudflare config was already removed, with history retained in git.
-4. Record the retirement date and final verification in the operations notes.
+   and `/api/ready` / `/api/latest` before attempting another rollout.
+4. If data must be rolled back, restore the most recent validated backup into a
+   fresh database (see section 4); samples taken after the backup remain available
+   on the old volume for later inspection.

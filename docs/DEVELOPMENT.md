@@ -88,5 +88,3 @@ scripts/soak-compose.sh   Read-only soak checker
 docker-compose.yml
 .github/workflows/
 ```
-
-Cloudflare Worker/D1/KV config has been removed; Cloudflare deployment remains available in git history.
