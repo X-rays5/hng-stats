@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -10,6 +11,7 @@ import {
 import type { HistoryRow } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatAverage, formatAxisTime, formatNumber, formatTooltipTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export interface SeriesDef {
   key: string;
@@ -88,6 +90,8 @@ function ChartTooltip(props: {
 }
 
 export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 260 }: TimeSeriesChartProps) {
+  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+
   if (rows.length === 0) {
     return (
       <div className="flex h-[220px] items-center justify-center font-mono text-xs text-[var(--text-muted)]">
@@ -103,16 +107,48 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
     fontSize: 10,
     fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
   };
+  const hidden = (key: string) => hiddenKeys.has(key);
+  const toggleSeries = (key: string) => {
+    setHiddenKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const visibleSeries = series.filter((s) => !hidden(s.key));
 
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        {series.map((s) => (
-          <div key={s.key} className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-            <span className="inline-block h-2 w-2 border border-[var(--border-hard)]" style={{ backgroundColor: s.color }} />
-            {s.label}
-          </div>
-        ))}
+        {series.map((s) => {
+          const isHidden = hidden(s.key);
+          return (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => toggleSeries(s.key)}
+              aria-pressed={!isHidden}
+              title={isHidden ? `Show ${s.label}` : `Hide ${s.label}`}
+              className={cn(
+                "flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
+                isHidden ? "text-[var(--text-muted)] opacity-50" : "text-[var(--text-secondary)]",
+              )}
+              style={{
+                fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+                fontSize: "10px",
+                fontWeight: 700,
+                lineHeight: 1.5,
+              }}
+            >
+              <span
+                className={cn("inline-block h-2 w-2 border border-[var(--border-hard)]", isHidden && "bg-transparent")}
+                style={isHidden ? undefined : { backgroundColor: s.color }}
+              />
+              <span className={isHidden ? "line-through" : undefined}>{s.label}</span>
+            </button>
+          );
+        })}
       </div>
       <div style={{ width: "100%", height }}>
         <ResponsiveContainer width="100%" height="100%">
@@ -144,28 +180,30 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                   active={props.active}
                   payload={props.payload as readonly TooltipEntry[] | undefined}
                   label={props.label}
-                  series={series}
+                  series={visibleSeries}
                   palette={palette}
                 />
               )}
               cursor={{ stroke: palette.borderStrong, strokeWidth: 1 }}
               isAnimationActive={false}
             />
-            {series.map((s, index) => (
-              <Line
-                key={s.key}
-                type="linear"
-                dataKey={s.key}
-                name={s.label}
-                stroke={s.color}
-                strokeWidth={2}
-                strokeDasharray={dashForSeries(index, s.dashed)}
-                dot={false}
-                activeDot={<SquareActiveDot color={s.color} />}
-                isAnimationActive={false}
-                connectNulls
-              />
-            ))}
+            {series.map((s, index) =>
+              hidden(s.key) ? null : (
+                <Line
+                  key={s.key}
+                  type="linear"
+                  dataKey={s.key}
+                  name={s.label}
+                  stroke={s.color}
+                  strokeWidth={2}
+                  strokeDasharray={dashForSeries(index, s.dashed)}
+                  dot={false}
+                  activeDot={<SquareActiveDot color={s.color} />}
+                  isAnimationActive={false}
+                  connectNulls
+                />
+              ),
+            )}
           </LineChart>
         </ResponsiveContainer>
       </div>
