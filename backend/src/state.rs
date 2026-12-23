@@ -6,6 +6,7 @@ use crate::cache::Cache;
 use crate::config::Config;
 use crate::db::DbPool;
 use crate::events::EventBus;
+use crate::metrics::Metrics;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -16,4 +17,5 @@ pub struct AppState {
     pub events: EventBus,
     pub poll_guard: Arc<Mutex<()>>,
     pub shutdown: CancellationToken,
+    pub metrics: Arc<Metrics>,
 }

@@ -41,6 +41,7 @@ mod db;
 mod events;
 mod geo;
 mod hng;
+mod metrics;
 mod models;
 mod net;
 mod poll;
@@ -128,6 +129,7 @@ async fn build_state(config: Config) -> Result<AppState> {
         events,
         poll_guard: Arc::new(Mutex::new(())),
         shutdown,
+        metrics: Arc::new(metrics::Metrics::new()),
     })
 }
 

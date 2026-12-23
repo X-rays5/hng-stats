@@ -45,9 +45,10 @@ No player names or account data are stored — only aggregate counts and server/
 
 - **Overview** tab: live KPIs, active players, faction online (war channels), faction war signups, battlefields.
 - **War** tab: faction snapshot, signup/victory/battlefield shares, bonus, monitor online, casualties, command points, capitals, army resources grouped by category (General excluded as non-deployable), war army totals.
-- **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, per-currency gold/credit/warfund balance charts, monitor wars.
+- **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, monitor wars.
+- **Currency** tab: gold, credits, and warfunds average/median current balances and balance history charts.
 - **Servers** tab: single filterable status table (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, ISP, HTTP status history, gateway versions/clock offsets.
-- **UX:** URL tab routes (`/overview`, `/war`, `/activity`, `/servers`), system theme detection + manual override, SSE live invalidation with polling fallback, lazy-loaded tabs/Recharts, error boundary.
+- **UX:** URL tab routes (`/overview`, `/war`, `/activity`, `/currency`, `/servers`), system theme detection + manual override, SSE live invalidation with polling fallback, lazy-loaded tabs/Recharts, error boundary.
 
 ## API
 
@@ -61,9 +62,10 @@ No player names or account data are stored — only aggregate counts and server/
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
 | `/api/status/trends?hours=24` | GET | Aggregated uptime/latency buckets by category + per-server summaries/HTTP status counts |
 | `/api/events` | GET | SSE stream (`stats-updated` events; heartbeat) |
-| `/api/refresh` | POST | Manual poll; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`) |
+| `/api/refresh` | POST | Manual poll; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`); shared Valkey rate limit |
+| `/api/metrics` | GET | Optional Prometheus text metrics when `PROMETHEUS_ENABLED=true` |
 
-`?token=` query auth was removed intentionally. Manual refresh while another poll is running returns `409`.
+`?token=` query auth was removed intentionally. Manual refresh while another poll is running returns `409`; exceeding the shared rate limit returns `429` (`REFRESH_RATE_LIMIT_PER_MINUTE`, default 10); if the Valkey rate limiter is unavailable refresh fails closed with `503`.
 
 ## Local development
 
@@ -123,6 +125,8 @@ The Postgres init script creates two roles:
 
 If the Postgres volume already exists from an older setup, create/update roles manually or start with a fresh volume.
 
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full deployment, soak, backup/restore, secret rotation, cutover, and rollback runbook.
+
 ### Backups
 
 Backups are **local disk only**, written into the `backup_data` volume mounted at `/backups`:
@@ -141,6 +145,23 @@ BACKUP_RETENTION_DAYS=7
 - External host-level tooling is responsible for copying/snapshotting the `backup_data` volume offsite; no S3/offsite upload is built into the backend.
 - Valkey is cache only and is not backed up.
 
+## End-to-end tests
+
+`bash scripts/e2e-compose.sh` builds and starts the compose stack with a deliberately
+unreachable `SETTINGS_URL` (so no live game credentials are required) and verifies:
+
+- frontend SPA routes and `/api` proxy through nginx
+- migrations + startup error-snapshot polling
+- refresh auth (`403` without bearer)
+- SSE event through nginx on manual refresh
+- Valkey outage fallback (reads still served from Postgres)
+- local disk backup creation, `pg_restore --list` validation, and restore into a scratch database
+- Postgres outage readiness failure (`/api/ready` returns `503`)
+
+`bash scripts/soak-compose.sh` is a read-only health/polling soak checker for a
+running stack (`REQUIRE_LIVE=true` for production cutover verification; see
+`docs/DEPLOYMENT.md`).
+
 ## Configuration
 
 See `.env.example` for all variables. Important ones:
@@ -152,11 +173,13 @@ See `.env.example` for all variables. Important ones:
 - `POLL_CRON`, `FETCH_ON_STARTUP`, `POLLER_ENABLED` — polling schedule/behavior.
 - `BACKUP_*` — local disk backup job.
 - `ALERT_WEBHOOK_URL` — optional alert webhook for failed polls/backups.
+- `PROMETHEUS_ENABLED` — expose `/api/metrics` when true.
+- `REFRESH_RATE_LIMIT_PER_MINUTE` — shared Valkey refresh limit (default 10).
 - `ALLOWED_ORIGIN`, `RUST_LOG`, `PORT` (default `3000`), `TZ=UTC`.
 
 ## CI/CD
 
-- `.github/workflows/ci.yml` — Rust fmt/clippy/tests, frontend typecheck/build, Docker build validation, compose config validation.
+- `.github/workflows/ci.yml` - Rust fmt/clippy/tests, frontend typecheck/build, Docker build validation, compose config validation, and compose e2e/failure-injection tests.
 - `.github/workflows/diesel-test.yml` — Postgres service migration run → revert → re-run.
 - `.github/workflows/build-and-release.yml` — on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with tags `v1.1.1`, `v1.1`, `v1`, `latest`, and creates a GitHub Release. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD` when commits exist since the last nightly.
 - GHCR packages are intended to be public. Container images are built on Alpine bases.
@@ -168,6 +191,9 @@ backend/                  Rust axum backend + Diesel migrations + proto + fixtur
 frontend/                 React/Vite SPA + nginx config
 postgres/init/            Postgres role bootstrap script
 docs/rust-migration-plan.md
+docs/DEPLOYMENT.md        Deploy, soak, backup/restore, cutover/rollback runbook
+scripts/e2e-compose.sh    Compose e2e + failure-injection test
+scripts/soak-compose.sh   Read-only soak checker
 docker-compose.yml
 .github/workflows/
 ```

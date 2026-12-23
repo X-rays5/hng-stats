@@ -23,6 +23,7 @@ use crate::db::{
     get_status_latest, get_status_trends,
 };
 use crate::events::StatsEvent;
+use crate::metrics::{Metrics, SseClientGuard};
 use crate::models::{HistoryResponse, Snapshot, StatusLatest, StatusTrends};
 use crate::poll::{PollError, run_poll};
 use crate::state::AppState;
@@ -97,9 +98,24 @@ async fn health() -> Json<Value> {
             "/api/status/history",
             "/api/status/trends",
             "/api/events",
-            "/api/refresh"
+            "/api/refresh",
+            "/api/metrics"
         ]
     }))
+}
+
+async fn metrics(State(state): State<AppState>) -> Response {
+    if !state.config.prometheus_enabled {
+        return json_error(StatusCode::NOT_FOUND, "Not found");
+    }
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        state.metrics.render(),
+    )
+        .into_response()
 }
 
 #[derive(diesel::QueryableByName)]
@@ -132,8 +148,10 @@ async fn ready(State(state): State<AppState>) -> Response {
 
 async fn latest(State(state): State<AppState>) -> Response {
     if let Some(cached) = state.cache.get_json::<Snapshot>(LATEST_CACHE_KEY).await {
+        Metrics::inc(&state.metrics.cache_hits_total);
         return json_response(cached, StatusCode::OK, Some("HIT"));
     }
+    Metrics::inc(&state.metrics.cache_misses_total);
     match get_latest_snapshot(&state.pool).await {
         Ok(Some(snapshot)) => {
             state
@@ -166,8 +184,10 @@ async fn history(
     let cache_key = hours_opt.map(|hours| format!("hng-stats:history:v1:{hours}:{generation}"));
     if let Some(key) = &cache_key {
         if let Some(cached) = state.cache.get_json::<HistoryResponse>(key).await {
+            Metrics::inc(&state.metrics.cache_hits_total);
             return json_response(cached, StatusCode::OK, Some("HIT"));
         }
+        Metrics::inc(&state.metrics.cache_misses_total);
     }
     match get_history_rows(&state.pool, from, to).await {
         Ok(rows) => {
@@ -189,8 +209,10 @@ async fn history(
 
 async fn status_latest(State(state): State<AppState>) -> Response {
     if let Some(cached) = state.cache.get_json::<StatusLatest>(STATUS_CACHE_KEY).await {
+        Metrics::inc(&state.metrics.cache_hits_total);
         return json_response(cached, StatusCode::OK, Some("HIT"));
     }
+    Metrics::inc(&state.metrics.cache_misses_total);
     match get_status_latest(&state.pool).await {
         Ok(status) => {
             if status.captured_at.is_some() {
@@ -246,8 +268,10 @@ async fn status_trends(
     let cache_key = hours_opt.map(|hours| format!("hng-stats:trends:v1:{hours}:{generation}"));
     if let Some(key) = &cache_key {
         if let Some(cached) = state.cache.get_json::<StatusTrends>(key).await {
+            Metrics::inc(&state.metrics.cache_hits_total);
             return json_response(cached, StatusCode::OK, Some("HIT"));
         }
+        Metrics::inc(&state.metrics.cache_misses_total);
     }
     match get_status_trends(&state.pool, from, to).await {
         Ok(trends) => {
@@ -285,6 +309,23 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
     if !bearer_authorized(&headers, &state.config.refresh_token) {
         return json_error(StatusCode::FORBIDDEN, "Forbidden");
     }
+    Metrics::inc(&state.metrics.refresh_requests_total);
+    let limit_key = "hng-stats:refresh:rate:v1";
+    match state
+        .cache
+        .rate_limit_allow(limit_key, 60, state.config.refresh_rate_limit_per_minute)
+        .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            Metrics::inc(&state.metrics.refresh_rate_limited_total);
+            return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many refresh requests");
+        }
+        Err(err) => {
+            warn!(error = %err, "Refresh rate limiter unavailable");
+            return json_error(StatusCode::SERVICE_UNAVAILABLE, "Rate limiter unavailable");
+        }
+    }
     match run_poll(&state, true).await {
         Ok(Some(snapshot)) => {
             if snapshot.ok {
@@ -320,32 +361,36 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
 async fn events(State(state): State<AppState>) -> impl IntoResponse {
     let rx = state.events.subscribe();
     let shutdown = state.shutdown.clone();
-    let stream = stream::unfold((rx, shutdown), |(mut rx, shutdown)| async move {
-        loop {
-            tokio::select! {
-                _ = shutdown.cancelled() => return None,
-                received = rx.recv() => {
-                    match received {
-                        Ok(event) => {
-                            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
-                            let sse_event = Event::default().event("stats-updated").data(data);
-                            return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown)));
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            let event = StatsEvent { captured_at: 0, ok: true };
-                            let mut data = serde_json::to_value(&event).unwrap_or_else(|_| json!({}));
-                            if let Value::Object(map) = &mut data {
-                                map.insert("resync".to_string(), Value::Bool(true));
+    let guard = SseClientGuard::new(state.metrics.clone());
+    let stream = stream::unfold(
+        (rx, shutdown, guard),
+        |(mut rx, shutdown, guard)| async move {
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => return None,
+                    received = rx.recv() => {
+                        match received {
+                            Ok(event) => {
+                                let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
+                                let sse_event = Event::default().event("stats-updated").data(data);
+                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard)));
                             }
-                            let sse_event = Event::default().event("stats-updated").data(data.to_string());
-                            return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown)));
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                let event = StatsEvent { captured_at: 0, ok: true };
+                                let mut data = serde_json::to_value(&event).unwrap_or_else(|_| json!({}));
+                                if let Value::Object(map) = &mut data {
+                                    map.insert("resync".to_string(), Value::Bool(true));
+                                }
+                                let sse_event = Event::default().event("stats-updated").data(data.to_string());
+                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard)));
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                         }
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                     }
                 }
             }
-        }
-    });
+        },
+    );
     let sse = Sse::new(stream).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(15))
@@ -396,6 +441,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/status/history", get(status_history))
         .route("/api/status/trends", get(status_trends))
         .route("/api/refresh", post(refresh))
+        .route("/api/metrics", get(metrics))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());

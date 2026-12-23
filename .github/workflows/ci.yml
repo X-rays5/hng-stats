@@ -111,3 +111,5 @@ jobs:
           cp .env.example .env
           docker compose config >/dev/null
           rm .env
+      - name: Compose end-to-end + failure-injection tests
+        run: bash scripts/e2e-compose.sh

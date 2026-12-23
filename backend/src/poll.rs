@@ -65,6 +65,7 @@ pub async fn run_poll(state: &AppState, force: bool) -> Result<Option<Snapshot>,
 }
 
 async fn run_poll_inner(state: &AppState) -> anyhow::Result<Snapshot> {
+    crate::metrics::Metrics::inc(&state.metrics.polls_total);
     let last_discovered = get_last_discovered(&state.pool).await.ok().flatten();
     let discovery =
         discover_settings(&state.http_client, &state.config, last_discovered.as_ref()).await;
@@ -105,6 +106,7 @@ async fn run_poll_inner(state: &AppState) -> anyhow::Result<Snapshot> {
         .await;
 
     if !snapshot.ok {
+        crate::metrics::Metrics::inc(&state.metrics.poll_failures_total);
         let message = snapshot
             .error
             .clone()

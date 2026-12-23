@@ -449,7 +449,7 @@ export function WarView({
                             <td key={f.key} className="px-4 py-2.5 font-mono text-[11px] tabular-nums">
                               {formatNumber(totals?.count ?? 0)}
                               {totals && totals.hq > 0 ? (
-                                <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatNumber(totals.hq)} HQ)</span>
+                                <span className="ml-1 text-[10px] text-[var(--text-muted)]">({formatNumber(totals.hq)} STOCKPILE)</span>
                               ) : null}
                             </td>
                           );

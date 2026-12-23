@@ -4,7 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
 
-export type View = "overview" | "war" | "activity" | "servers";
+export type View = "overview" | "war" | "activity" | "currency" | "servers";
 
 interface HeaderProps {
   view: View;
@@ -54,6 +54,7 @@ export function Header({
                 value === "overview" ||
                 value === "war" ||
                 value === "activity" ||
+                value === "currency" ||
                 value === "servers"
               ) {
                 onViewChange(value);
@@ -64,6 +65,7 @@ export function Header({
             <ToggleGroupItem value="overview">Overview</ToggleGroupItem>
             <ToggleGroupItem value="war">War</ToggleGroupItem>
             <ToggleGroupItem value="activity">Activity</ToggleGroupItem>
+            <ToggleGroupItem value="currency">Currency</ToggleGroupItem>
             <ToggleGroupItem value="servers">Servers</ToggleGroupItem>
           </ToggleGroup>
         </div>

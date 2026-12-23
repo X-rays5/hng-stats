@@ -65,6 +65,8 @@ services:
       BACKUP_DIR: /backups
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      PROMETHEUS_ENABLED: ${PROMETHEUS_ENABLED:-false}
+      REFRESH_RATE_LIMIT_PER_MINUTE: ${REFRESH_RATE_LIMIT_PER_MINUTE:-10}
       TZ: UTC
     volumes:
       - backup_data:/backups

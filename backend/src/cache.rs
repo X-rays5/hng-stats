@@ -176,6 +176,41 @@ impl Cache {
         }
     }
 
+    pub async fn rate_limit_allow(
+        &self,
+        key: &str,
+        window_secs: u64,
+        max: u64,
+    ) -> Result<bool, String> {
+        let Some(mut manager) = self.connection().await else {
+            return Err("valkey unavailable".to_string());
+        };
+        // Atomic increment + TTL so a partial failure cannot leave a key without expiry.
+        const SCRIPT: &str = r#"
+            local count = redis.call('INCR', KEYS[1])
+            if count == 1 then
+                redis.call('EXPIRE', KEYS[1], ARGV[1])
+            end
+            return count
+        "#;
+        let count: u64 = match timeout(
+            self.timeout(),
+            redis::cmd("EVAL")
+                .arg(SCRIPT)
+                .arg(1)
+                .arg(key)
+                .arg(window_secs)
+                .query_async(&mut manager),
+        )
+        .await
+        {
+            Ok(Ok(value)) => value,
+            Ok(Err(err)) => return Err(err.to_string()),
+            Err(_) => return Err("rate limiter timed out".to_string()),
+        };
+        Ok(count <= max)
+    }
+
     pub async fn ping(&self) -> Result<(), String> {
         let Some(mut manager) = self.connection().await else {
             return Err("valkey unavailable".to_string());

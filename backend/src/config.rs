@@ -23,6 +23,8 @@ pub struct Config {
     pub backup_dir: PathBuf,
     pub backup_retention_days: u64,
     pub alert_webhook_url: Option<String>,
+    pub prometheus_enabled: bool,
+    pub refresh_rate_limit_per_minute: u64,
 }
 
 fn env_bool(name: &str, default: bool) -> bool {
@@ -90,6 +92,11 @@ impl Config {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(7),
             alert_webhook_url: non_empty("ALERT_WEBHOOK_URL"),
+            prometheus_enabled: env_bool("PROMETHEUS_ENABLED", false),
+            refresh_rate_limit_per_minute: non_empty("REFRESH_RATE_LIMIT_PER_MINUTE")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v > 0)
+                .unwrap_or(10),
         };
 
         let missing = config.missing_required_values();
