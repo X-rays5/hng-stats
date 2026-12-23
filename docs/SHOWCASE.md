@@ -118,4 +118,4 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open `http://localhost:8080`. See the main [README](../README.md) for configuration, API endpoints, backups, and deployment details.
+Open `http://localhost:8080`. See the main [README](../README.md) for a quick start, the [technical reference](REFERENCE.md) for configuration and API details, and the [deployment guide](DEPLOYMENT.md) for production operations.
