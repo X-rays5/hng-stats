@@ -2,6 +2,8 @@
 
 Heroes & Generals telemetry dashboard for the community revival server.
 
+![HNG // STATS dashboard overview](docs/screenshots/overview.png)
+
 - **Backend:** Rust + axum + tokio + Diesel async + PostgreSQL 19 + Valkey
 - **Frontend:** React + Vite + Tailwind v4 + shadcn-style Radix components + Recharts
 - **Live updates:** Server-Sent Events (SSE) at `/api/events`

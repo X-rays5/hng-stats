@@ -248,7 +248,7 @@ export default function App() {
       </main>
       <footer className="border-t-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)] sm:px-6">
-          <span>POLL {pollCadence ?? "CADENCE"} // GAME + CHAT TELEMETRY</span>
+          <span>POLL {pollCadence ?? "CADENCE"} // GAME TELEMETRY</span>
           <a
             href="https://github.com/X-rays5/hng-stats"
             target="_blank"
