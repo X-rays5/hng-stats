@@ -316,6 +316,21 @@ pub struct WarHistoryResponse {
     pub rows: Vec<Value>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapHistoryFrame {
+    pub captured_at: i64,
+    pub war_map: WarMapSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapHistoryResponse {
+    pub war_id: String,
+    pub interval_ms: i64,
+    pub frames: Vec<WarMapHistoryFrame>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSampleRow {

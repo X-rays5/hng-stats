@@ -15,11 +15,13 @@ use crate::hng::client::MonitorHostingCenter;
 use crate::models::{
     FactionStats, HistoryResponse, MonitorSnapshot, ServerSampleRow, Snapshot, StatusLatest,
     StatusSummary, StatusTrendCategory, StatusTrendHttpStatus, StatusTrendPoint, StatusTrendServer,
-    StatusTrends, WarHistorySummary, WarStats, empty_status_trend_categories,
+    StatusTrends, WarHistorySummary, WarMapHistoryFrame, WarMapHistoryResponse, WarMapSnapshot,
+    WarStats, empty_status_trend_categories,
 };
 use crate::settings::{LastDiscovered, parse_server_list};
 
 pub const DIESEL_MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
+pub const WAR_MAP_FRAME_INTERVAL_MS: i64 = 60 * 60 * 1000;
 
 pub type DbPool = Pool<AsyncPgConnection>;
 pub type DbConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
@@ -309,6 +311,68 @@ fn quote_literal(value: &str) -> String {
 struct ExistsRow {
     #[diesel(sql_type = diesel::sql_types::Bool)]
     exists: bool,
+}
+
+#[derive(QueryableByName)]
+struct WarMapFrameRow {
+    #[diesel(sql_type = BigInt)]
+    captured_at: i64,
+    #[diesel(sql_type = Jsonb)]
+    war_map: Value,
+}
+
+async fn record_war_map_frame(
+    conn: &mut AsyncPgConnection,
+    war_id: &str,
+    captured_at: i64,
+    war_map: &WarMapSnapshot,
+) -> Result<()> {
+    let war_map_json = serde_json::to_string(war_map)?;
+    let bucket_start = captured_at - captured_at.rem_euclid(WAR_MAP_FRAME_INTERVAL_MS);
+    let bucket_end = bucket_start + WAR_MAP_FRAME_INTERVAL_MS;
+    let exists = diesel::sql_query(
+        "SELECT EXISTS(
+            SELECT 1 FROM war_map_frames
+            WHERE war_id = $1 AND captured_at >= $2 AND captured_at < $3
+        ) AS exists",
+    )
+    .bind::<Text, _>(war_id)
+    .bind::<BigInt, _>(bucket_start)
+    .bind::<BigInt, _>(bucket_end)
+    .get_result::<ExistsRow>(conn)
+    .await
+    .map_err(|e| anyhow!("war map frame existence query failed: {e}"))?
+    .exists;
+
+    if !exists {
+        diesel::sql_query(
+            "INSERT INTO war_map_frames (war_id, captured_at, war_map)
+             VALUES ($1, $2, $3::jsonb)
+             ON CONFLICT (war_id, captured_at) DO NOTHING",
+        )
+        .bind::<Text, _>(war_id)
+        .bind::<BigInt, _>(captured_at)
+        .bind::<Text, _>(&war_map_json)
+        .execute(conn)
+        .await
+        .map_err(|e| anyhow!("insert war map frame failed: {e}"))?;
+    }
+
+    diesel::sql_query(
+        "INSERT INTO war_map_latest (war_id, captured_at, war_map)
+         VALUES ($1, $2, $3::jsonb)
+         ON CONFLICT (war_id) DO UPDATE
+         SET captured_at = EXCLUDED.captured_at,
+             war_map = EXCLUDED.war_map
+         WHERE EXCLUDED.captured_at >= war_map_latest.captured_at",
+    )
+    .bind::<Text, _>(war_id)
+    .bind::<BigInt, _>(captured_at)
+    .bind::<Text, _>(&war_map_json)
+    .execute(conn)
+    .await
+    .map_err(|e| anyhow!("upsert latest war map frame failed: {e}"))?;
+    Ok(())
 }
 
 /// Ensure the runtime role from `DATABASE_URL` exists and has DML privileges,
@@ -1062,6 +1126,9 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
                 .await
                 .map_err(|e| anyhow!("insert server samples failed: {e}"))?;
         }
+        if let (Some(war), Some(war_map)) = (snapshot.wars.first(), snapshot.war_map.as_ref()) {
+            record_war_map_frame(&mut conn, &war.id, captured_at, war_map).await?;
+        }
         Ok(())
     }
     .await;
@@ -1399,6 +1466,46 @@ pub async fn get_history_bounds(pool: &DbPool) -> Result<(Option<i64>, Option<i6
     .await
     .map_err(|e| anyhow!("history bounds query failed: {e}"))?;
     Ok((row.earliest, row.latest))
+}
+
+pub async fn get_war_map_history(pool: &DbPool, war_id: &str) -> Result<WarMapHistoryResponse> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let rows: Vec<WarMapFrameRow> = diesel::sql_query(
+        "SELECT captured_at, war_map FROM (
+             SELECT captured_at, war_map FROM war_map_frames WHERE war_id = $1
+             UNION ALL
+             SELECT captured_at, war_map FROM war_map_latest WHERE war_id = $1
+         ) frames
+         ORDER BY captured_at ASC",
+    )
+    .bind::<Text, _>(war_id)
+    .load(&mut conn)
+    .await
+    .map_err(|e| anyhow!("war map history query failed: {e}"))?;
+
+    let mut frames: Vec<WarMapHistoryFrame> = Vec::new();
+    for row in rows {
+        let frame = WarMapHistoryFrame {
+            captured_at: row.captured_at,
+            war_map: serde_json::from_value::<WarMapSnapshot>(row.war_map)
+                .map_err(|e| anyhow!("decode war map frame failed: {e}"))?,
+        };
+        if let Some(last) = frames.last_mut() {
+            if last.captured_at == frame.captured_at {
+                *last = frame;
+                continue;
+            }
+        }
+        frames.push(frame);
+    }
+    Ok(WarMapHistoryResponse {
+        war_id: war_id.to_string(),
+        interval_ms: WAR_MAP_FRAME_INTERVAL_MS,
+        frames,
+    })
 }
 
 pub async fn get_war_history_response(

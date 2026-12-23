@@ -20,13 +20,13 @@ use crate::cache::{CACHE_TTL_SECONDS, GENERATION_KEY, LATEST_CACHE_KEY, STATUS_C
 use crate::config::Readiness;
 use crate::db::{
     get_history_bounds, get_history_response, get_latest_snapshot, get_status_history,
-    get_status_latest, get_status_trends, get_war_history_response, get_wars,
+    get_status_latest, get_status_trends, get_war_history_response, get_war_map_history, get_wars,
 };
 use crate::events::StatsEvent;
 use crate::metrics::{Metrics, SseClientGuard};
 use crate::models::{
     HistoryResponse, Snapshot, StatusLatest, StatusTrends, WarHistoryListResponse,
-    WarHistoryResponse,
+    WarHistoryResponse, WarMapHistoryResponse,
 };
 use crate::poll::{PollError, run_poll};
 use crate::state::AppState;
@@ -104,6 +104,7 @@ async fn health() -> Json<Value> {
             "/api/status/trends",
             "/api/wars",
             "/api/wars/history",
+            "/api/wars/map-history",
             "/api/events",
             "/api/refresh",
             "/api/metrics",
@@ -299,6 +300,47 @@ async fn war_history(
         }
         Err(err) => {
             warn!(error = %err, "war history query failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        }
+    }
+}
+
+async fn war_map_history(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(war_id) = params
+        .get("warId")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty() && value.len() <= 200)
+    else {
+        return json_error(StatusCode::BAD_REQUEST, "Missing warId");
+    };
+    let generation = state
+        .cache
+        .get_string(GENERATION_KEY)
+        .await
+        .unwrap_or_else(|| "0".to_string());
+    let cache_key = format!("hng-stats:war-map-history:v1:{war_id}:{generation}");
+    if let Some(cached) = state
+        .cache
+        .get_json::<WarMapHistoryResponse>(&cache_key)
+        .await
+    {
+        Metrics::inc(&state.metrics.cache_hits_total);
+        return json_response(cached, StatusCode::OK, Some("HIT"));
+    }
+    Metrics::inc(&state.metrics.cache_misses_total);
+    match get_war_map_history(&state.pool, war_id).await {
+        Ok(response) => {
+            state
+                .cache
+                .put_json(&cache_key, &response, HISTORY_CACHE_TTL)
+                .await;
+            json_response(response, StatusCode::OK, Some("MISS"))
+        }
+        Err(err) => {
+            warn!(error = %err, "war map history query failed");
             json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
         }
     }
@@ -539,6 +581,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/status/trends", get(status_trends))
         .route("/api/wars", get(wars))
         .route("/api/wars/history", get(war_history))
+        .route("/api/wars/map-history", get(war_map_history))
         .route("/api/refresh", post(refresh))
         .route("/api/metrics", get(metrics))
         .route("/api/config", get(runtime_config))
