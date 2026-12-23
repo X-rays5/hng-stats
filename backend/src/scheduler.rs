@@ -17,30 +17,6 @@ pub async fn start_scheduler(state: AppState) -> Result<JobScheduler> {
         .await
         .map_err(|e| anyhow!("failed to create scheduler: {e}"))?;
 
-    if state.config.poller_enabled {
-        let poll_cron = state.config.poll_cron.clone();
-        let poll_state = state.clone();
-        let job = Job::new(poll_cron.as_str(), move |_uuid, _scheduler| {
-            let poll_state = poll_state.clone();
-            tokio::spawn(async move {
-                match run_poll(&poll_state, false).await {
-                    Ok(_) => {}
-                    Err(crate::poll::PollError::InProgress) => {
-                        info!("Skipping scheduled poll: another poll is already running");
-                    }
-                    Err(crate::poll::PollError::Failed(err)) => {
-                        error!(error = %err, "Scheduled poll failed");
-                    }
-                }
-            });
-        })
-        .with_context(|| format!("invalid POLL_CRON expression: {}", state.config.poll_cron))?;
-        scheduler
-            .add(job)
-            .await
-            .map_err(|e| anyhow!("failed to add poll job: {e}"))?;
-    }
-
     if state.config.backup_enabled {
         let backup_cron = state.config.backup_cron.clone();
         let backup_state = state.clone();

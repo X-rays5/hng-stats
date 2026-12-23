@@ -118,10 +118,7 @@ async fn runtime_config(State(state): State<AppState>) -> Json<Value> {
         .await
         .unwrap_or((None, None));
     Json(json!({
-        "pollCron": state.config.poll_cron,
         "maxRangeDays": MAX_RANGE_DAYS,
-        "sampleRetentionDays": state.config.sample_retention_days,
-        "rawSnapshotRetentionDays": state.config.raw_snapshot_retention_days,
         "historyFrom": history_from,
         "historyTo": history_to
     }))
@@ -465,8 +462,23 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
             return json_error(StatusCode::SERVICE_UNAVAILABLE, "Rate limiter unavailable");
         }
     }
-    match run_poll(&state, true).await {
-        Ok(Some(snapshot)) => {
+    let snapshot_result = if let Some(live) = state.live.as_ref() {
+        match live.refresh().await {
+            Ok(snapshot) => Ok(snapshot),
+            Err(err) => Err(err.to_string()),
+        }
+    } else {
+        match run_poll(&state, true).await {
+            Ok(Some(snapshot)) => Ok(snapshot),
+            Ok(None) => Err("Poll did not run".to_string()),
+            Err(PollError::InProgress) => {
+                return json_error(StatusCode::CONFLICT, "Refresh already in progress");
+            }
+            Err(PollError::Failed(err)) => Err(err),
+        }
+    };
+    match snapshot_result {
+        Ok(snapshot) => {
             if snapshot.ok {
                 let mut response = json_response(snapshot, StatusCode::OK, None);
                 response
@@ -489,11 +501,7 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
                 response
             }
         }
-        Ok(None) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Poll did not run"),
-        Err(PollError::InProgress) => {
-            json_error(StatusCode::CONFLICT, "Refresh already in progress")
-        }
-        Err(PollError::Failed(err)) => json_error(StatusCode::BAD_GATEWAY, &err),
+        Err(err) => json_error(StatusCode::BAD_GATEWAY, &err),
     }
 }
 
@@ -515,7 +523,11 @@ async fn events(State(state): State<AppState>) -> impl IntoResponse {
                                 return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard)));
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                let event = StatsEvent { captured_at: 0, ok: true };
+                                let event = StatsEvent {
+                    captured_at: 0,
+                    ok: true,
+                    kind: "snapshot".to_string(),
+                };
                                 let mut data = serde_json::to_value(&event).unwrap_or_else(|_| json!({}));
                                 if let Value::Object(map) = &mut data {
                                     map.insert("resync".to_string(), Value::Bool(true));

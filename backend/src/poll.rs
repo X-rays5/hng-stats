@@ -108,6 +108,7 @@ async fn run_poll_inner(state: &AppState) -> anyhow::Result<Snapshot> {
             StatsEvent {
                 captured_at: snapshot.captured_at,
                 ok: snapshot.ok,
+                kind: "snapshot".to_string(),
             },
         )
         .await;

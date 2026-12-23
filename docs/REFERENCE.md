@@ -28,17 +28,22 @@ Users can point their browser at `http://host:8080` directly, or place any TLS r
 
 ## What it collects
 
-Every 5 minutes (configurable with `POLL_CRON`):
+Collection follows the Flash client's push subscriptions. A single live collector keeps the authenticated game TCP session open and handles server pushes and keepalives continuously:
 
+- **Initial and fallback pull:** at startup (or after reconnect) the collector performs a full pull. Every `LIVE_FALLBACK_SECONDS` (default 300) it runs a fallback full pull to refresh pull-only data and catch any missed state, even if the server sent no push updates. The Flash client updates the war catalogue hourly while a missing-data timer polls every 60 seconds; this backend keeps the 5-minute fallback cadence, which covers catalogue, monitor, chat, probes, and geo enrichment.
+- **Push subscriptions:** the collector subscribes to the same views as the Flash client and applies `KeyValueChangeSet` `set`/`delete` entries immediately:
+  - `subscribewarmapview` - live `battlefieldstatus` control, `supplylinestatus` ownership, and `battle` markers (active battlefield battles with map entity type 1 and supply-line skirmishes with map entity type 3, including line position and excluded faction). The server also pushes `war`, `faction`, `missionresource`, `accesspointstatus`, `air_commandnode_base`, and `transport_commandnode_segment` tables on this view; unused tables are ignored.
+  - `subscriberesourceview` - `armyresource` and faction resource queue/production changes. A debounced `MonitorLoadRequest` pull refreshes aggregate army resources and other monitor fields when resource pushes arrive.
+  - `SubscribeHostingCenterInfoView` - live hosting-center directory changes; the action-server list in the snapshot is rebuilt immediately and ping/monitor details are refreshed on the fallback pull.
+- **Battle and skirmish details:** `GetMissionDetailsResponse` (`assaultteams` / `armyresources`, players, and action-game status) is pulled for every active battle and skirmish every `WAR_DETAILS_INTERVAL_SECONDS` (default 10 seconds, matching the Flash client's selected-battle details timer, which runs every 10 one-second ticks). Map changes that add or remove engagements trigger an immediate details refresh.
 - **Settings discovery:** `SETTINGS_URL` (default `http://game.hng-group.com/settings.js`; change it for other deployments) discovers game gateways, chat server, file mirrors (`fs1`-`fs6`), tileserver, account service, and extra service hostnames. `GAME_SERVERS` and `IRC_SERVER` env vars override discovery.
 - **Game gateways:** `QueryServerInfo` (online players, version, server time) and war catalogue (factions, victory points, battlefields, signups/roster, losses, command points, owned capitals).
 - **Chat service:** total chat connections, channel count, and per-faction online counts from the active war's faction channels. `playersInWar` is derived from those faction war-channel counts because `QueryServerInfo.playersInWar` is no longer populated.
-- **Action servers:** hosting centers via `SubscribeHostingCenterInfoView` + `MonitorLoadRequest` (free/busy/reserved slots, missions, players, queue/waiting aggregates deduplicated across hosting centers, sessions, auto-generated missions, currency averages/medians, army resources).
+- **Action servers:** hosting centers via the pushed `HostingCenterInfo` table plus `MonitorLoadRequest` (free/busy/reserved slots, missions, players, queue/waiting aggregates deduplicated across hosting centers, sessions, auto-generated missions, currency averages/medians, army resources).
 - **File mirrors and web services:** HTTP status, latency, and history.
 - **Geo/ISP enrichment:** DNS-over-HTTPS + Cloudflare Radar API when `CLOUDFLARE_API_TOKEN` is set (primary), then `ipwho.is` over HTTPS, with `ip-api.com/batch` over HTTP as a last-resort fallback; results cached in Valkey.
 - **Waiting queue fix:** `MonitorLoadResponse.waitingTimes` repeats queue entries per hosting center; the backend deduplicates queue dimensions and sums the max count per group instead of double-counting across centers.
-- **Persistent game session:** the backend keeps the authenticated game TCP session open between polls, answers server keepalives, unsubscribes view subscriptions after each poll, and only re-authenticates if the session is lost or the war catalogue request fails.
-- **War map:** static battlefield positions, capitals, and supplyline connections are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war when needed, subscribes to `subscribewarmapview`, and includes live `battlefieldstatus` control, `supplylinestatus` ownership, active battle markers (`battle` with map entity type 1), skirmishes on supply lines (`battle` with map entity type 3, including line position and excluded faction), and per-battle assault team counts plus live remaining army resource totals from `GetMissionDetailsResponse` (`assaultteams` / `armyresources`) in the latest snapshot (`warMap`).
+- **War map:** static battlefield positions, capitals, and supplyline connections are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war, subscribes to `subscribewarmapview`, and updates `warMap` in the live snapshot from pushed table changes plus battle/skirmish details. While subscribed it also answers server keepalives; the session is re-authenticated if it is lost or requests fail.
 - **Fun battle markers:** the War Map evaluates each side's live mission resources against the Battle Director / H&G Tools Fun Battle Calculator ticket criteria (18 tickets for 2-faction assault/skirmish, 12 for 3-way assault or infantry/para-only encounter; 12 infantry/para spawns per ticket, 10 recon/tank/plane spawns per ticket with crew/vehicle/pilot/aircraft matches; at least half the required tickets from infantry/paratroopers). Unfun engagements get dashed red rings on the map plus `UNFUN` badges and ticket summaries in the sidebar, hover tooltip, and battle modal. Airborne/grounded paratrooper splits and transport-plane caps are approximated because the API aggregates paratrooper resources.
 - **Deployment advisor (POC):** a client-side-only, **infantry-focused** heuristic (`/advisor`) that ranks live battles and individual supply-line skirmishes from the same `/api/latest` `warMap` data. It uses remaining army resources, tier-level unit-vs-target counter weights, assault-team Warfund pool classes, flat participation/victory bonuses from `armyComposition.json`, resupply costs and an estimated consumption fraction for expected net WF/ROI, optional Veteran membership (x1.75 on p, v, and bounties), expected win probability from faction war win rate + equipment favor + defending/attacking side, morale entry/recovery values, and supply-network reachability from owned major cities. It also builds multi-AT distribution plans with marginal allocation, filters by opponent and engagement type, and stores the last-used settings in browser localStorage; ending and unreachable engagements are excluded. Calibration is focused mainly on Infantry economics; other classes use rougher class-based expected-KD/spawn-rate estimates. It adds no backend endpoint or extra API calls; scores are heuristic and not guaranteed payouts.
 
@@ -49,13 +54,15 @@ Every 5 minutes (configurable with `POLL_CRON`):
 - **War signups** = war catalogue `playerCount` (signed-up/roster participants, not necessarily online).
 - **Chat connections** = total chat service connections; stored in the API but no longer shown as a dashboard stat.
 
-No individual/identifying player data is stored - only aggregate counts and server/game stats. If chat/war-channel counts cannot be retrieved for a poll, IRC-derived values (`playersInWar`, faction online counts, and the derived no-faction bucket) are stored/returned as null rather than zero.
+No individual/identifying player data is stored - only aggregate counts and server/game stats. If chat/war-channel counts cannot be retrieved for a poll, IRC-derived values (`playersInWar`, faction online counts, and the derived no-faction bucket) are stored/returned as null rather than zero. The frontend includes the cookieless Cloudflare Web Analytics beacon (`static.cloudflareinsights.com/beacon.min.js`) for site page-view/performance metrics; application telemetry itself remains aggregate-only.
 
 ## Storage and retention
 
+- **Live state in Valkey:** every push update, details refresh, monitor refresh, and fallback pull updates the latest snapshot in Valkey (`hng-stats:latest:v1`) and publishes an SSE update. API requests read Valkey first; PostgreSQL is only read when Valkey has no cached data (for example during a Valkey outage or after cache expiration).
+- **Write-through to PostgreSQL:** the live snapshot is written to PostgreSQL at most once per `DB_WRITE_INTERVAL_SECONDS` (default 300, matching the previous 5-minute cadence), plus immediately on startup and manual refresh. The write interval also controls the compact telemetry sample cadence.
 - **Compact 5-minute telemetry** (`samples`, `monitor_samples`, `server_samples`) is retained according to `SAMPLE_RETENTION_DAYS` (`0` = unlimited, default).
 - **Raw full JSON snapshots** (`sample_raw_snapshots`) are retained according to `RAW_SNAPSHOT_RETENTION_DAYS` (default `30`; the latest snapshot is always kept).
-- **War-map history** is stored permanently and is not subject to raw snapshot retention: `war_map_latest` is updated on every poll, while `war_map_frames` stores a frame for each hour (60-minute buckets) and always preserves the first and last frame of each war.
+- **War-map history** is stored permanently and is not subject to raw snapshot retention: `war_map_latest` is updated on every write-through, while `war_map_frames` stores a frame for each hour (60-minute buckets) and always preserves the first and last frame of each war.
 - **Valkey** is a disposable cache and pub/sub layer and is not backed up.
 - At the default settings, the database is estimated to grow by roughly 2.5-3 GB per year, excluding backups. The largest contributors are `server_samples` and permanent hourly war-map frames; the 30-day raw snapshot window stays around 300 MB.
 
@@ -65,7 +72,7 @@ No individual/identifying player data is stored - only aggregate counts and serv
 |---|---|---|
 | `/api/health` | GET | Liveness check |
 | `/api/ready` | GET | Readiness: Postgres hard requirement, Valkey reported as degraded if unavailable |
-| `/api/latest` | GET | Latest snapshot JSON or `null` (Valkey cached, falls back to Postgres) |
+| `/api/latest` | GET | Latest live snapshot JSON or `null` (Valkey first, Postgres fallback only when Valkey has no cached snapshot) |
 | `/api/history?hours=24` | GET | Downsampled numeric history; supports `from`/`to` epoch ms, max 720 hours |
 | `/api/status/latest` | GET | Latest per-server status, overall status, summary counts |
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
@@ -73,12 +80,12 @@ No individual/identifying player data is stored - only aggregate counts and serv
 | `/api/wars` | GET | Recorded war list with names, wartime, first/last seen, sample counts |
 | `/api/wars/history?warId=...` | GET | Full observed evolution series for a recorded war |
 | `/api/wars/map-history?warId=...` | GET | Permanent hourly war-map frames for a recorded war |
-| `/api/events` | GET | SSE stream (`stats-updated` events; heartbeat) |
-| `/api/refresh` | POST | Manual poll; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`); shared Valkey rate limit |
+| `/api/events` | GET | SSE stream (`stats-updated` events with `kind: "live"` for latest-snapshot updates or `kind: "snapshot"` for DB write-through/full resync; heartbeat) |
+| `/api/refresh` | POST | Trigger an immediate live pull + write-through; **bearer token only** (`Authorization: Bearer <REFRESH_TOKEN>`); shared Valkey rate limit |
 | `/api/metrics` | GET | Optional Prometheus text metrics when `PROMETHEUS_ENABLED=true` |
-| `/api/config` | GET | Public runtime config (`pollCron`) used by the dynamic dashboard poll cadence |
+| `/api/config` | GET | Client range config (`maxRangeDays`, `historyFrom`, `historyTo`) |
 
-`?token=` query auth was removed intentionally. Manual refresh while another poll is running returns `409`; exceeding the shared rate limit returns `429` (`REFRESH_RATE_LIMIT_PER_MINUTE`, default 10); if the Valkey rate limiter is unavailable refresh fails closed with `503`.
+`?token=` query auth was removed intentionally. With the live collector enabled, `/api/refresh` triggers an immediate live full pull and write-through; if the live collector is disabled it falls back to the legacy full poll. Manual refresh while another poll is running returns `409`; exceeding the shared rate limit returns `429` (`REFRESH_RATE_LIMIT_PER_MINUTE`, default 10); if the Valkey rate limiter is unavailable refresh fails closed with `503`.
 
 ## Configuration
 
@@ -89,7 +96,10 @@ See `.env.example` for all variables. Important ones:
 - `VALKEY_URL` - Valkey connection string.
 - `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN` - burner game account + refresh bearer token.
 - `CLOUDFLARE_API_TOKEN` - optional Cloudflare API token with `Radar Read` permission; preferred geo/ISP lookup source.
-- `POLL_CRON`, `FETCH_ON_STARTUP`, `POLLER_ENABLED` - polling schedule/behavior.
+- `LIVE_FALLBACK_SECONDS` - initial/fallback full pull interval for the live collector (default `300`; push updates still apply immediately).
+- `WAR_DETAILS_INTERVAL_SECONDS` - battle/skirmish details refresh interval (default `10`, matching the Flash client).
+- `DB_WRITE_INTERVAL_SECONDS` - minimum interval between live snapshot write-throughs to PostgreSQL (default `300`; startup and manual refresh write immediately).
+- `FETCH_ON_STARTUP`, `POLLER_ENABLED` - live collector startup and enable/disable behavior. `POLL_CRON` is accepted for backward compatibility but no longer schedules collection; the live collector uses the interval settings above.
 - `SAMPLE_RETENTION_DAYS` - retention for compact 5-minute telemetry tables (`0` = unlimited, default).
 - `RAW_SNAPSHOT_RETENTION_DAYS` - retention for raw full JSON snapshots (`0` = unlimited, default `30`; latest snapshot is always kept).
 - `BACKUP_*` - local disk backup job.

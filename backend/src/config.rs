@@ -19,6 +19,9 @@ pub struct Config {
     pub poll_cron: String,
     pub fetch_on_startup: bool,
     pub poller_enabled: bool,
+    pub db_write_interval_seconds: u64,
+    pub live_fallback_seconds: u64,
+    pub war_details_interval_seconds: u64,
     pub backup_enabled: bool,
     pub backup_cron: String,
     pub backup_dir: PathBuf,
@@ -87,6 +90,18 @@ impl Config {
             poll_cron: non_empty("POLL_CRON").unwrap_or_else(|| "0 */5 * * * *".to_string()),
             fetch_on_startup: env_bool("FETCH_ON_STARTUP", true),
             poller_enabled: env_bool("POLLER_ENABLED", true),
+            db_write_interval_seconds: non_empty("DB_WRITE_INTERVAL_SECONDS")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v > 0)
+                .unwrap_or(300),
+            live_fallback_seconds: non_empty("LIVE_FALLBACK_SECONDS")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v > 0)
+                .unwrap_or(300),
+            war_details_interval_seconds: non_empty("WAR_DETAILS_INTERVAL_SECONDS")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v > 0)
+                .unwrap_or(10),
             backup_enabled: env_bool("BACKUP_ENABLED", false),
             backup_cron: non_empty("BACKUP_CRON").unwrap_or_else(|| "0 0 3 * * *".to_string()),
             backup_dir: non_empty("BACKUP_DIR")
@@ -167,6 +182,12 @@ impl std::fmt::Debug for Config {
             .field("poll_cron", &self.poll_cron)
             .field("fetch_on_startup", &self.fetch_on_startup)
             .field("poller_enabled", &self.poller_enabled)
+            .field("db_write_interval_seconds", &self.db_write_interval_seconds)
+            .field("live_fallback_seconds", &self.live_fallback_seconds)
+            .field(
+                "war_details_interval_seconds",
+                &self.war_details_interval_seconds,
+            )
             .field("backup_enabled", &self.backup_enabled)
             .field("backup_cron", &self.backup_cron)
             .field("backup_dir", &self.backup_dir)

@@ -91,9 +91,9 @@ Steps:
    ```
 
    Expected: `/api/ready` reports `database: ok` (and `valkey: ok` on a healthy
-   stack); `/api/latest` has non-null `capturedAt`, and after startup polling
+   stack); `/api/latest` has non-null `capturedAt`, and after startup collection
    completes `ok: true`. The SSE endpoint stays open and emits `stats-updated`
-   events on polls plus keep-alive comments.
+   events on live updates/polls plus keep-alive comments.
 
 5. Put TLS in front of the frontend. Example Caddy:
 
@@ -136,7 +136,7 @@ The script checks `/api/health`, `/api/ready` (database + Valkey), `/api/latest`
 (timestamp present, `ok: true`, timestamp advancing), `/api/status/latest`, and
 `/api/history`. A 24-hour soak should show:
 
-- `capturedAt` advances at the configured `POLL_CRON` cadence (default 5 minutes)
+- `capturedAt` advances as live push/detail updates arrive; database samples advance at the configured `DB_WRITE_INTERVAL_SECONDS` cadence (default 5 minutes)
 - no error snapshots (`ok: false`) or missing poll intervals
 - `/api/ready` stays `200` with `database: ok` and `valkey: ok`
 - SSE reconnects automatically in a browser and updates the dashboard
@@ -223,11 +223,11 @@ Rotation procedure:
    recreate `backend` and `postgres` as needed. The init env only runs on first
    volume creation.
 3. **`HNG_PASS`**: update the burner account password in `.env`, then
-   `docker compose up -d backend`; verify the next poll has `ok: true`.
+   `docker compose up -d backend`; verify the live refresh has `ok: true`.
 4. **`REFRESH_TOKEN`**: generate a new random token, update `.env`, recreate
    `backend`; callers must use `Authorization: Bearer <new token>`.
 5. **`ALERT_WEBHOOK_URL`**: update `.env`, recreate `backend`; trigger a test
-   alert/failed poll if desired.
+   alert/failed refresh if desired.
 6. Never commit `.env` or `.dev.vars`; they are gitignored. Rotate credentials
    immediately if a secret is ever exposed.
 

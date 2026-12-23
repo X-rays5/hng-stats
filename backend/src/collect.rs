@@ -139,7 +139,7 @@ fn error_message(err: &anyhow::Error) -> String {
     err.to_string()
 }
 
-fn split_host_port(value: &str, default_port: u16) -> ServerAddress {
+pub(crate) fn split_host_port(value: &str, default_port: u16) -> ServerAddress {
     if let Some(idx) = value.rfind(':') {
         if idx > 0 {
             if let Ok(port) = value[idx + 1..].parse::<u16>() {
@@ -378,7 +378,7 @@ pub fn dedupe_waiting_times(waiting_times: &[MonitorWaitingTime]) -> Vec<Monitor
     groups.into_values().collect()
 }
 
-fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<MonitorSnapshot> {
+pub(crate) fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<MonitorSnapshot> {
     let monitor = monitor?;
     let hosting = MonitorHostingSummary {
         centers: monitor.hosting_centers.len() as i64,
@@ -1003,7 +1003,7 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
 const MISSION_STATUS_RUNNING: i32 = 2;
 const MISSION_STATUS_ENDING: i32 = 3;
 
-fn qualify_action_game(
+pub(crate) fn qualify_action_game(
     battlefield_id: &str,
     details: &crate::hng::proto::wire::GetMissionDetailsResponse,
 ) -> Option<WarMapActionGame> {
@@ -1029,7 +1029,7 @@ fn qualify_action_game(
     })
 }
 
-fn convert_mission_resources(
+pub(crate) fn convert_mission_resources(
     details: &crate::hng::proto::wire::GetMissionDetailsResponse,
     war: &WarStats,
 ) -> Vec<WarMapFactionResources> {

@@ -56,14 +56,14 @@ The map background images (`frontend/public/warmap-background.webp` and `warmap-
 `bash scripts/e2e-compose.sh` builds and starts the compose stack with a deliberately unreachable `SETTINGS_URL` (so no live game credentials are required) and verifies:
 
 - frontend SPA routes and `/api` proxy through nginx
-- migrations + startup error-snapshot polling
+- migrations + startup error-snapshot collection
 - refresh auth (`403` without bearer)
 - SSE event through nginx on manual refresh
 - Valkey outage fallback (reads still served from Postgres)
 - local disk backup creation, `pg_restore --list` validation, and restore into a scratch database
 - Postgres outage readiness failure (`/api/ready` returns `503`)
 
-`bash scripts/soak-compose.sh` is a read-only health/polling soak checker for a running stack (`REQUIRE_LIVE=true` for production cutover verification; see [DEPLOYMENT.md](DEPLOYMENT.md)).
+`bash scripts/soak-compose.sh` is a read-only health/live-collection soak checker for a running stack (`REQUIRE_LIVE=true` for production cutover verification; see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ## CI/CD
 

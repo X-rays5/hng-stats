@@ -1,28 +1,39 @@
 use futures::StreamExt;
 use redis::{AsyncCommands, Client};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use tracing::{info, warn};
 
 use crate::cache::EVENTS_CHANNEL;
+
+fn default_event_kind() -> String {
+    "live".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatsEvent {
     pub captured_at: i64,
     pub ok: bool,
+    #[serde(default = "default_event_kind")]
+    pub kind: String,
 }
 
 #[derive(Clone)]
 pub struct EventBus {
     tx: broadcast::Sender<StatsEvent>,
+    last: Arc<Mutex<Option<(i64, bool, String, Instant)>>>,
 }
 
 impl EventBus {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(128);
-        Self { tx }
+        Self {
+            tx,
+            last: Arc::new(Mutex::new(None)),
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StatsEvent> {
@@ -30,6 +41,23 @@ impl EventBus {
     }
 
     pub fn publish(&self, event: StatsEvent) {
+        if let Ok(mut last) = self.last.lock() {
+            if let Some((captured_at, ok, kind, at)) = last.as_ref() {
+                if *captured_at == event.captured_at
+                    && *ok == event.ok
+                    && *kind == event.kind
+                    && at.elapsed() < Duration::from_secs(5)
+                {
+                    return;
+                }
+            }
+            *last = Some((
+                event.captured_at,
+                event.ok,
+                event.kind.clone(),
+                Instant::now(),
+            ));
+        }
         let _ = self.tx.send(event);
     }
 

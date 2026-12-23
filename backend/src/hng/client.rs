@@ -33,8 +33,8 @@ pub const MONITOR_LOAD_TIMEOUT: Duration = Duration::from_secs(8);
 pub const WAR_MAP_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct HngClient {
-    conn: BufferedTcp,
-    cmd_id: u32,
+    pub(crate) conn: BufferedTcp,
+    pub(crate) cmd_id: u32,
 }
 
 pub struct HngSession {
@@ -526,7 +526,7 @@ impl HngClient {
     }
 }
 
-fn encode_varint_field(field: u32, value: i32) -> Vec<u8> {
+pub(crate) fn encode_varint_field(field: u32, value: i32) -> Vec<u8> {
     let mut out = Vec::new();
     prost::encoding::encode_key(field, prost::encoding::WireType::Varint, &mut out);
     prost::encoding::encode_varint(value as u64, &mut out);
@@ -604,7 +604,7 @@ fn convert_war(war: WarCatalogue) -> crate::models::WarStats {
     }
 }
 
-fn convert_monitor_load(response: MonitorLoadResponse) -> MonitorLoad {
+pub(crate) fn convert_monitor_load(response: MonitorLoadResponse) -> MonitorLoad {
     let hosting_centers = response
         .hosting_centers
         .into_iter()

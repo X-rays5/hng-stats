@@ -71,7 +71,7 @@ echo "== status/history/trends API through nginx =="
 curl -fsS http://127.0.0.1:8080/api/status/latest | grep -q '"overallStatus"'
 curl -fsS 'http://127.0.0.1:8080/api/history?hours=24' | grep -q '"bucketMs"'
 curl -fsS 'http://127.0.0.1:8080/api/status/trends?hours=24' | grep -q '"points"'
-curl -fsS http://127.0.0.1:8080/api/config | grep -q '"pollCron"'
+curl -fsS http://127.0.0.1:8080/api/config | grep -q '"maxRangeDays"'
 curl -fsS http://127.0.0.1:8080/api/wars | grep -q '"wars"'
 curl -fsS 'http://127.0.0.1:8080/api/wars/history?warId=none' | grep -q '"rows"'
 WAR_HISTORY_MISSING=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/wars/history)

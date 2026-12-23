@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 use tracing_subscriber::FmtSubscriber;
@@ -41,6 +41,7 @@ mod db;
 mod events;
 mod geo;
 mod hng;
+mod live;
 mod metrics;
 mod models;
 mod net;
@@ -52,6 +53,7 @@ mod state;
 use cache::Cache;
 use config::Config;
 use events::EventBus;
+use live::LiveHandle;
 use state::AppState;
 
 #[tokio::main]
@@ -113,7 +115,7 @@ async fn build_http_client() -> Result<reqwest::Client> {
         .context("failed to build HTTP client")
 }
 
-async fn build_state(config: Config) -> Result<AppState> {
+async fn build_state(config: Config, live: Option<Arc<LiveHandle>>) -> Result<AppState> {
     let pool = db::create_pool(&config.database_url)?;
     let cache = Arc::new(Cache::new(config.valkey_url.clone()));
     let http_client = Arc::new(build_http_client().await?);
@@ -131,6 +133,7 @@ async fn build_state(config: Config) -> Result<AppState> {
         hng_session: Arc::new(Mutex::new(None)),
         shutdown,
         metrics: Arc::new(metrics::Metrics::new()),
+        live,
     })
 }
 
@@ -146,10 +149,20 @@ async fn run_server() -> Result<()> {
 
     db::run_migrations(migrate_url.clone()).await?;
     db::ensure_app_role(&migrate_url, &app_url).await?;
-    let state = build_state(config).await?;
+    let poller_enabled = config.poller_enabled;
+    let (state, live_rx) = if poller_enabled {
+        let (live_tx, live_rx) = mpsc::channel(16);
+        let live_handle = Arc::new(LiveHandle::new(live_tx));
+        let state = build_state(config, Some(live_handle)).await?;
+        (state, Some(live_rx))
+    } else {
+        (build_state(config, None).await?, None)
+    };
     let mut scheduler = scheduler::start_scheduler(state.clone()).await?;
     scheduler::spawn_session_keepalive(state.clone());
-    scheduler::spawn_startup_poll(state.clone()).await;
+    if let Some(live_rx) = live_rx {
+        live::spawn_live_collector(state.clone(), live_rx);
+    }
 
     let app = api::build_router(state.clone());
     let listener = TcpListener::bind(("0.0.0.0", port))
@@ -195,7 +208,7 @@ async fn wait_for_signal() {
 
 async fn run_backup_once() -> Result<()> {
     let config = Config::from_env()?;
-    let state = build_state(config).await?;
+    let state = build_state(config, None).await?;
     let path = scheduler::run_backup(&state).await?;
     println!("{}", path.display());
     Ok(())
