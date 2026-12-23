@@ -40,43 +40,15 @@ import {
   type SkirmishRow,
   type StaticBattlefield,
 } from "@/lib/warMap";
-
-const MIN_VIEW_SIZE = 140;
-
-interface MapView {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-function fitView(aspect: number): MapView {
-  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
-  if (safeAspect >= 1) {
-    return { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE / safeAspect };
-  }
-  const width = MAP_SIZE * safeAspect;
-  return { x: (MAP_SIZE - width) / 2, y: 0, width, height: MAP_SIZE };
-}
-
-function fitWidthFor(aspect: number): number {
-  return aspect >= 1 ? MAP_SIZE : MAP_SIZE * aspect;
-}
-
-function minWidthFor(aspect: number): number {
-  const fitWidth = fitWidthFor(aspect);
-  return aspect >= 1
-    ? Math.min(fitWidth, MIN_VIEW_SIZE * aspect)
-    : Math.min(fitWidth, MIN_VIEW_SIZE);
-}
-
-function clampView(view: MapView): MapView {
-  return {
-    ...view,
-    x: clamp(view.x, 0, Math.max(0, MAP_SIZE - view.width)),
-    y: clamp(view.y, 0, Math.max(0, MAP_SIZE - view.height)),
-  };
-}
+import {
+  clampView,
+  fitView,
+  fitWidthFor,
+  minWidthFor,
+  zoomViewAt,
+  zoomViewBy,
+  type MapView,
+} from "@/lib/warMapViewport";
 
 interface WarMapPanelProps {
   latest: Snapshot | null | undefined;
@@ -358,44 +330,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
       const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
       const factor = event.deltaY > 0 ? 1.18 : 1 / 1.18;
-      setView((previous) => {
-        const worldX = previous.x + px * previous.width;
-        const worldY = previous.y + py * previous.height;
-        const nextWidth = clamp(
-          previous.width * factor,
-          minWidthFor(aspect),
-          fitWidthFor(aspect),
-        );
-        const nextHeight = nextWidth / aspect;
-        return clampView({
-          x: worldX - px * nextWidth,
-          y: worldY - py * nextHeight,
-          width: nextWidth,
-          height: nextHeight,
-        });
-      });
+      setView((previous) => zoomViewAt(previous, aspect, factor, px, py));
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
   }, [aspect]);
 
   const zoomBy = (factor: number) => {
-    setView((previous) => {
-      const nextWidth = clamp(
-        previous.width * factor,
-        minWidthFor(aspect),
-        fitWidthFor(aspect),
-      );
-      const nextHeight = nextWidth / aspect;
-      const centerX = previous.x + previous.width / 2;
-      const centerY = previous.y + previous.height / 2;
-      return clampView({
-        x: centerX - nextWidth / 2,
-        y: centerY - nextHeight / 2,
-        width: nextWidth,
-        height: nextHeight,
-      });
-    });
+    setView((previous) => zoomViewBy(previous, aspect, factor));
   };
 
   const focusOn = (x: number, y: number, size = 760) => {
