@@ -192,17 +192,41 @@ export interface WarMapSupplyLine {
   factionTemplateId: number;
 }
 
+export interface WarMapAssaultTeamCount {
+  commandNodeTemplateId: number;
+  count: number;
+}
+
+export interface WarMapResourceCount {
+  armyResourceCategoryId: string;
+  count: number;
+}
+
+export interface WarMapFactionResources {
+  factionTemplateId: number;
+  assaultTeamCount: number;
+  assaultTeams: WarMapAssaultTeamCount[];
+  resources?: WarMapResourceCount[];
+}
+
+export interface WarMapBattleResources {
+  battlefieldId: string;
+  resources: WarMapFactionResources[];
+}
+
 export interface WarMapSkirmish {
   battleId?: string;
   supplyLineId: string;
   position: number;
   excludedFactionTemplateId?: number;
+  resources?: WarMapFactionResources[];
 }
 
 export interface WarMapSnapshot {
   battlefields: WarMapBattlefield[];
   supplyLines?: WarMapSupplyLine[];
   activeBattles: string[];
+  battleResources?: WarMapBattleResources[];
   skirmishes?: WarMapSkirmish[];
   actionGames: WarMapActionGame[];
 }

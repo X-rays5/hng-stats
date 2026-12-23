@@ -16,7 +16,8 @@ use crate::hng::client::{
 use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
     MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot,
-    WarMapActionGame, WarMapBattlefield, WarMapSkirmish, WarMapSnapshot, WarMapSupplyLine,
+    WarMapActionGame, WarMapAssaultTeamCount, WarMapBattleResources, WarMapBattlefield,
+    WarMapFactionResources, WarMapResourceCount, WarMapSkirmish, WarMapSnapshot, WarMapSupplyLine,
     WarStats,
 };
 use crate::net::BufferedTcp;
@@ -813,6 +814,10 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         match session.client.query_war_map(WAR_MAP_TIMEOUT).await {
             Ok(map) => {
                 let mut action_games: BTreeMap<String, WarMapActionGame> = BTreeMap::new();
+                let mut battle_resources: HashMap<String, Vec<WarMapFactionResources>> =
+                    HashMap::new();
+                let mut skirmish_resources: HashMap<String, Vec<WarMapFactionResources>> =
+                    HashMap::new();
                 for battle in &map.active_battles {
                     let Ok(battle_id) = battle.battle_id.parse::<i64>() else {
                         warn!(battle_id = %battle.battle_id, "Invalid battle id");
@@ -824,6 +829,10 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                         .await
                     {
                         Ok(details) => {
+                            let resources = convert_mission_resources(&details, wars);
+                            if !resources.is_empty() {
+                                battle_resources.insert(battle.battlefield_id.clone(), resources);
+                            }
                             if let Some(game) =
                                 qualify_action_game(&battle.battlefield_id, &details)
                             {
@@ -844,10 +853,36 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                         ),
                     }
                 }
+                for skirmish in &map.skirmishes {
+                    let Ok(battle_id) = skirmish.battle_id.parse::<i64>() else {
+                        warn!(battle_id = %skirmish.battle_id, "Invalid skirmish battle id");
+                        continue;
+                    };
+                    match session
+                        .client
+                        .query_battle_details(battle_id, REQUEST_TIMEOUT)
+                        .await
+                    {
+                        Ok(details) => {
+                            let resources = convert_mission_resources(&details, wars);
+                            if !resources.is_empty() {
+                                skirmish_resources.insert(skirmish.battle_id.clone(), resources);
+                            }
+                        }
+                        Err(err) => warn!(
+                            battle_id = %skirmish.battle_id,
+                            supply_line_id = %skirmish.supply_line_id,
+                            error = %err,
+                            "Skirmish details query failed"
+                        ),
+                    }
+                }
                 snapshot.war_map = Some(convert_war_map(
                     map,
                     wars,
                     action_games.into_values().collect(),
+                    &battle_resources,
+                    &skirmish_resources,
                 ));
             }
             Err(err) => warn!(error = %err, "War map query failed"),
@@ -994,16 +1029,121 @@ fn qualify_action_game(
     })
 }
 
+fn convert_mission_resources(
+    details: &crate::hng::proto::wire::GetMissionDetailsResponse,
+    war: &WarStats,
+) -> Vec<WarMapFactionResources> {
+    let faction_templates: HashMap<&str, i64> = war
+        .factions
+        .iter()
+        .map(|f| (f.faction_id.as_str(), f.faction_template_id))
+        .collect();
+    let mut team_counts: BTreeMap<i64, BTreeMap<i64, i64>> = BTreeMap::new();
+    for team in &details.assaultteams {
+        let faction_id = team.factionid.to_string();
+        let faction_template_id = faction_templates
+            .get(faction_id.as_str())
+            .copied()
+            .unwrap_or(0);
+        if faction_template_id == 0 {
+            continue;
+        }
+        *team_counts
+            .entry(faction_template_id)
+            .or_default()
+            .entry(team.commandnodetemplateid)
+            .or_insert(0) += 1;
+    }
+    let mut resource_counts: BTreeMap<i64, BTreeMap<i64, i64>> = BTreeMap::new();
+    for resource in &details.armyresources {
+        if resource.count <= 0 {
+            continue;
+        }
+        let faction_id = resource.factionid.to_string();
+        let faction_template_id = faction_templates
+            .get(faction_id.as_str())
+            .copied()
+            .unwrap_or(0);
+        if faction_template_id == 0 {
+            continue;
+        }
+        *resource_counts
+            .entry(faction_template_id)
+            .or_default()
+            .entry(resource.armyresourcecategoryid)
+            .or_insert(0) += resource.count;
+    }
+    let mut faction_template_ids: Vec<i64> = team_counts
+        .keys()
+        .chain(resource_counts.keys())
+        .copied()
+        .collect();
+    faction_template_ids.sort();
+    faction_template_ids.dedup();
+    faction_template_ids
+        .into_iter()
+        .map(|faction_template_id| {
+            let assault_teams: Vec<WarMapAssaultTeamCount> = team_counts
+                .get(&faction_template_id)
+                .map(|teams| {
+                    teams
+                        .iter()
+                        .map(|(template_id, count)| WarMapAssaultTeamCount {
+                            command_node_template_id: *template_id,
+                            count: *count,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let resources: Vec<WarMapResourceCount> = resource_counts
+                .get(&faction_template_id)
+                .map(|counts| {
+                    counts
+                        .iter()
+                        .map(|(category_id, count)| WarMapResourceCount {
+                            army_resource_category_id: category_id.to_string(),
+                            count: *count,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            WarMapFactionResources {
+                faction_template_id,
+                assault_team_count: assault_teams.iter().map(|team| team.count).sum(),
+                assault_teams,
+                resources,
+            }
+        })
+        .filter(|resources| !resources.assault_teams.is_empty() || !resources.resources.is_empty())
+        .collect()
+}
+
 fn convert_war_map(
     map: WarMapData,
     war: &WarStats,
     action_games: Vec<WarMapActionGame>,
+    battle_resources_by_battlefield: &HashMap<String, Vec<WarMapFactionResources>>,
+    skirmish_resources_by_battle: &HashMap<String, Vec<WarMapFactionResources>>,
 ) -> WarMapSnapshot {
     let faction_templates: HashMap<&str, i64> = war
         .factions
         .iter()
         .map(|f| (f.faction_id.as_str(), f.faction_template_id))
         .collect();
+    let mut battle_resources: Vec<WarMapBattleResources> = map
+        .active_battles
+        .iter()
+        .filter_map(|battle| {
+            let resources = battle_resources_by_battlefield
+                .get(&battle.battlefield_id)?
+                .clone();
+            Some(WarMapBattleResources {
+                battlefield_id: battle.battlefield_id.clone(),
+                resources,
+            })
+        })
+        .collect();
+    battle_resources.sort_by(|a, b| a.battlefield_id.cmp(&b.battlefield_id));
     let battlefields = map
         .battlefield_statuses
         .into_iter()
@@ -1059,11 +1199,16 @@ fn convert_war_map(
                     .copied()
                     .unwrap_or(0)
             };
+            let resources = skirmish_resources_by_battle
+                .get(&skirmish.battle_id)
+                .cloned()
+                .unwrap_or_default();
             WarMapSkirmish {
                 battle_id: skirmish.battle_id,
                 supply_line_id: skirmish.supply_line_id,
                 position: skirmish.position as f64,
                 excluded_faction_template_id,
+                resources,
             }
         })
         .collect();
@@ -1071,6 +1216,7 @@ fn convert_war_map(
         battlefields,
         supply_lines,
         active_battles,
+        battle_resources,
         skirmishes,
         action_games,
     }
@@ -1155,6 +1301,7 @@ mod tests {
                 faction_id: 1,
                 players: vec![Vec::new(); players],
             }],
+            ..Default::default()
         };
 
         assert!(qualify_action_game("1", &details(1, 0, 1)).is_none());

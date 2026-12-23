@@ -150,7 +150,7 @@ select {
 }
 
 .hng-view-enter {
-  animation: hng-fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: hng-fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hng-enter {

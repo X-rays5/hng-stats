@@ -248,6 +248,39 @@ pub struct WarMapSupplyLine {
     pub faction_template_id: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapAssaultTeamCount {
+    pub command_node_template_id: i64,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapResourceCount {
+    pub army_resource_category_id: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapFactionResources {
+    pub faction_template_id: i64,
+    #[serde(default)]
+    pub assault_team_count: i64,
+    #[serde(default)]
+    pub assault_teams: Vec<WarMapAssaultTeamCount>,
+    #[serde(default)]
+    pub resources: Vec<WarMapResourceCount>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WarMapBattleResources {
+    pub battlefield_id: String,
+    pub resources: Vec<WarMapFactionResources>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WarMapSkirmish {
@@ -256,6 +289,8 @@ pub struct WarMapSkirmish {
     pub position: f64,
     #[serde(default)]
     pub excluded_faction_template_id: i64,
+    #[serde(default)]
+    pub resources: Vec<WarMapFactionResources>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -265,6 +300,8 @@ pub struct WarMapSnapshot {
     #[serde(default)]
     pub supply_lines: Vec<WarMapSupplyLine>,
     pub active_battles: Vec<String>,
+    #[serde(default)]
+    pub battle_resources: Vec<WarMapBattleResources>,
     #[serde(default)]
     pub skirmishes: Vec<WarMapSkirmish>,
     pub action_games: Vec<WarMapActionGame>,

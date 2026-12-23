@@ -44,6 +44,19 @@ const SUPPLYLINE_FIELDS = {
   4: { name: "accesspoint2Id", type: "int64" },
 };
 
+const COMMAND_NODE_TEMPLATE_FIELDS = {
+  1: { name: "id", type: "int64" },
+  2: { name: "name", type: "string" },
+  3: { name: "factionTemplateId", type: "int64" },
+};
+
+const COMMAND_NODE_RESOURCE_FIELDS = {
+  1: { name: "id", type: "int64" },
+  2: { name: "armyResourceCategoryId", type: "int64" },
+  3: { name: "commandNodeTemplateId", type: "int64" },
+  4: { name: "count", type: "int64" },
+};
+
 function usage(message) {
   if (message) console.error(`error: ${message}`);
   console.error(
@@ -276,10 +289,54 @@ function buildWarMap(sourceDir) {
   return { mapSize: MAP_SIZE, battlefields, capitals, connections };
 }
 
+function buildArmyComposition(sourceDir) {
+  const templatesRaw = readTable(
+    sourceDir,
+    "commandnodetemplate",
+    "commandnodetemplate",
+    COMMAND_NODE_TEMPLATE_FIELDS,
+  );
+  const relationsRaw = readTable(
+    sourceDir,
+    "commandnodetemplatearmyresourcetemplaterelation",
+    "commandnodetemplatearmyresourcetemplaterelation",
+    COMMAND_NODE_RESOURCE_FIELDS,
+  );
+
+  const byId = new Map();
+  for (const template of templatesRaw) {
+    const id = template.id.toString();
+    byId.set(id, {
+      name: template.name ?? "",
+      factionTemplateId: Number(template.factionTemplateId ?? 0n),
+      resources: [],
+    });
+  }
+  for (const relation of relationsRaw) {
+    const templateId = relation.commandNodeTemplateId.toString();
+    const template = byId.get(templateId);
+    if (!template) continue;
+    template.resources.push({
+      categoryId: relation.armyResourceCategoryId.toString(),
+      count: Number(relation.count ?? 0n),
+    });
+  }
+  const templates = {};
+  for (const id of [...byId.keys()].sort((a, b) => Number(a) - Number(b))) {
+    const template = byId.get(id);
+    template.resources.sort((a, b) => Number(a.categoryId) - Number(b.categoryId));
+    templates[id] = template;
+  }
+  return { templates };
+}
+
 function main() {
   const { source, out, check } = parseArgs(process.argv.slice(2));
   const generated = buildWarMap(source);
   const generatedText = JSON.stringify(generated);
+  const armyOut = path.join(path.dirname(out), "armyComposition.json");
+  const generatedArmy = buildArmyComposition(source);
+  const generatedArmyText = JSON.stringify(generatedArmy);
 
   if (check) {
     if (!fs.existsSync(out)) {
@@ -291,16 +348,29 @@ function main() {
       console.error(`war map is out of date: ${out}`);
       process.exit(1);
     }
+    if (!fs.existsSync(armyOut)) {
+      console.error(`army composition file is missing: ${armyOut}`);
+      process.exit(1);
+    }
+    const currentArmy = JSON.parse(fs.readFileSync(armyOut, "utf8"));
+    if (JSON.stringify(currentArmy) !== generatedArmyText) {
+      console.error(`army composition file is out of date: ${armyOut}`);
+      process.exit(1);
+    }
     console.log(
-      `war map is up to date: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals, ${generated.connections.length} connections`,
+      `war map is up to date: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals, ${generated.connections.length} connections, ${Object.keys(generatedArmy.templates).length} assault team templates`,
     );
     return;
   }
 
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, generatedText, "utf8");
+  fs.writeFileSync(armyOut, generatedArmyText, "utf8");
   console.log(
     `updated ${out}: ${generated.battlefields.length} battlefields, ${generated.capitals.length} capitals, ${generated.connections.length} connections`,
+  );
+  console.log(
+    `updated ${armyOut}: ${Object.keys(generatedArmy.templates).length} assault team templates`,
   );
 }
 

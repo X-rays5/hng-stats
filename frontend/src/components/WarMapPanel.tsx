@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Delaunay } from "d3-delaunay";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { WarMapBattleModal } from "@/components/WarMapBattleModal";
 import warMapData from "@/data/warMap.json";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
@@ -121,6 +122,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const [view, setView] = useState<MapView>(() => fitView(1));
   const [dragging, setDragging] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedBattleId, setSelectedBattleId] = useState<string | null>(null);
   const [mapWidth, setMapWidth] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const mapRef = useRef<HTMLDivElement | null>(null);
@@ -198,6 +200,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
         supplyLineId: skirmish.supplyLineId,
         position,
         excludedFactionTemplateId: skirmish.excludedFactionTemplateId ?? 0,
+        resources: skirmish.resources ?? [],
         from,
         to,
         x: from.x + (to.x - from.x) * position,
@@ -213,13 +216,37 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   );
 
   const skirmishByBattlefieldId = useMemo(() => {
-    const map = new Map<string, { otherName: string }>();
+    const map = new Map<
+      string,
+      {
+        otherName: string;
+        resources: {
+          factionTemplateId: number;
+          assaultTeamCount: number;
+          assaultTeams: { commandNodeTemplateId: number; count: number }[];
+        }[];
+      }
+    >();
     for (const skirmish of skirmishRows) {
-      map.set(skirmish.from.id, { otherName: skirmish.to.name });
-      map.set(skirmish.to.id, { otherName: skirmish.from.name });
+      map.set(skirmish.from.id, {
+        otherName: skirmish.to.name,
+        resources: skirmish.resources,
+      });
+      map.set(skirmish.to.id, {
+        otherName: skirmish.from.name,
+        resources: skirmish.resources,
+      });
     }
     return map;
   }, [skirmishRows]);
+
+  const resourcesByBattlefield = useMemo(
+    () =>
+      new Map(
+        (warMap?.battleResources ?? []).map((battle) => [battle.battlefieldId, battle.resources]),
+      ),
+    [warMap],
+  );
 
   const ownerByBattlefield = useMemo(() => {
     const owners = new Map<string, number>();
@@ -550,9 +577,24 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   };
 
   const endDrag = (event: PointerEvent<SVGSVGElement>) => {
-    if (dragRef.current?.pointerId === event.pointerId) {
+    const drag = dragRef.current;
+    if (drag?.pointerId === event.pointerId) {
       dragRef.current = null;
       setDragging(false);
+      if (!drag.moved) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+          const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
+          const nearest = pickNearestBattlefield(
+            view.x + px * view.width,
+            view.y + py * view.height,
+          );
+          if (nearest && activeBattles.has(nearest.id)) {
+            setSelectedBattleId(nearest.id);
+          }
+        }
+      }
     }
   };
 
@@ -563,6 +605,30 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const hoveredSkirmish = hoveredBattlefield
     ? skirmishByBattlefieldId.get(hoveredBattlefield.id)
     : undefined;
+  const hoveredResources = hoveredBattlefield
+    ? (resourcesByBattlefield.get(hoveredBattlefield.id) ?? [])
+    : [];
+  const selectedBattlefield = selectedBattleId ? battlefieldsById.get(selectedBattleId) : undefined;
+
+  const renderResources = (
+    resources:
+      | {
+          factionTemplateId: number;
+          assaultTeamCount: number;
+        }[]
+      | undefined,
+  ) => {
+    if (!resources || resources.length === 0) return null;
+    return resources.map((resource) => (
+      <span key={resource.factionTemplateId} className="flex items-center gap-1">
+        <span
+          className="inline-block h-2 w-2 border border-[var(--border-hard)]"
+          style={{ backgroundColor: factionColor(resource.factionTemplateId) }}
+        />
+        {factionShort(resource.factionTemplateId)} {formatNumber(resource.assaultTeamCount)}
+      </span>
+    ));
+  };
   const hoveredStyle = hoveredBattlefield
     ? {
         left: `clamp(110px, ${((hoveredBattlefield.x - view.x) / view.width) * 100}%, calc(100% - 110px))`,
@@ -1043,11 +1109,25 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </div>
                 ) : null}
                 {hoveredSkirmish ? (
-                  <div
-                    className="mt-1 font-mono text-[9px] font-black uppercase tracking-wider"
-                    style={{ color: SKIRMISH_COLOR }}
-                  >
-                    SKIRMISH // {hoveredSkirmish.otherName}
+                  <div className="mt-1">
+                    <div
+                      className="font-mono text-[9px] font-black uppercase tracking-wider"
+                      style={{ color: SKIRMISH_COLOR }}
+                    >
+                      SKIRMISH // {hoveredSkirmish.otherName}
+                    </div>
+                    {hoveredSkirmish.resources.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                        <span className="text-[var(--text-muted)]">SKIRMISH ATs:</span>
+                        {renderResources(hoveredSkirmish.resources)}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {hoveredResources.length > 0 ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                    <span className="text-[var(--text-muted)]">BATTLE ATs:</span>
+                    {renderResources(hoveredResources)}
                   </div>
                 ) : null}
               </div>
@@ -1102,34 +1182,50 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--border)]">
-                      {liveActionRows.map(({ battlefield, game }) => (
-                        <button
-                          key={`live-row-${battlefield.id}`}
-                          type="button"
-                          onMouseEnter={() => setHoveredId(battlefield.id)}
-                          onMouseLeave={() => setHoveredId((current) => (current === battlefield.id ? null : current))}
-                          onClick={() => focusOn(battlefield.x, battlefield.y)}
-                          className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
-                          title={`Zoom to ${battlefield.name}`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center">
-                              <span className="absolute inset-0 rounded-full border-2 border-[#00e5ff]" />
-                              <span className="absolute inset-[3px] rounded-full bg-[#00e5ff]" />
-                            </span>
-                            <span className="truncate font-medium text-[11px] text-[var(--text)]">
-                              {battlefield.name}
-                            </span>
-                          </span>
-                          <span
-                            className="shrink-0 font-mono text-[8px] font-black uppercase tracking-wider"
-                            style={{ color: LIVE_ACTION_COLOR }}
+                      {liveActionRows.map(({ battlefield, game }) => {
+                        const resources = resourcesByBattlefield.get(battlefield.id);
+                        return (
+                          <button
+                            key={`live-row-${battlefield.id}`}
+                            type="button"
+                            onMouseEnter={() => setHoveredId(battlefield.id)}
+                            onMouseLeave={() =>
+                              setHoveredId((current) => (current === battlefield.id ? null : current))
+                            }
+                            onClick={() => {
+                              focusOn(battlefield.x, battlefield.y);
+                              setSelectedBattleId(battlefield.id);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
+                            title={`Battle resources: ${battlefield.name}`}
                           >
-                            {game.ending ? "ENDING // " : ""}
-                            {formatNumber(game.players)} PLAYERS
-                          </span>
-                        </button>
-                      ))}
+                            <span className="flex min-w-0 flex-col gap-0.5">
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="relative inline-flex h-3 w-3 shrink-0 items-center justify-center">
+                                  <span className="absolute inset-0 rounded-full border-2 border-[#00e5ff]" />
+                                  <span className="absolute inset-[3px] rounded-full bg-[#00e5ff]" />
+                                </span>
+                                <span className="truncate font-medium text-[11px] text-[var(--text)]">
+                                  {battlefield.name}
+                                </span>
+                              </span>
+                              {resources && resources.length > 0 ? (
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 font-mono text-[8px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                  <span className="text-[var(--text-secondary)]">ATs:</span>
+                                  {renderResources(resources)}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span
+                              className="shrink-0 font-mono text-[8px] font-black uppercase tracking-wider"
+                              style={{ color: LIVE_ACTION_COLOR }}
+                            >
+                              {game.ending ? "ENDING // " : ""}
+                              {formatNumber(game.players)} PLAYERS
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1150,6 +1246,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     <div className="divide-y divide-[var(--border)]">
                       {startingBattleRows.map((battlefield) => {
                         const live = actionGames.has(battlefield.id);
+                        const resources = resourcesByBattlefield.get(battlefield.id);
                         return (
                           <button
                             key={`active-row-${battlefield.id}`}
@@ -1158,15 +1255,26 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                             onMouseLeave={() =>
                               setHoveredId((current) => (current === battlefield.id ? null : current))
                             }
-                            onClick={() => focusOn(battlefield.x, battlefield.y)}
+                            onClick={() => {
+                              focusOn(battlefield.x, battlefield.y);
+                              setSelectedBattleId(battlefield.id);
+                            }}
                             className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-[var(--surface-muted)]"
-                            title={`Zoom to ${battlefield.name}`}
+                            title={`Battle resources: ${battlefield.name}`}
                           >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
-                              <span className="truncate font-medium text-[11px] text-[var(--text)]">
-                                {battlefield.name}
+                            <span className="flex min-w-0 flex-col gap-0.5">
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--border-hard)] bg-[#ff4d00]" />
+                                <span className="truncate font-medium text-[11px] text-[var(--text)]">
+                                  {battlefield.name}
+                                </span>
                               </span>
+                              {resources && resources.length > 0 ? (
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[18px] font-mono text-[8px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                  <span className="text-[var(--text-secondary)]">ATs:</span>
+                                  {renderResources(resources)}
+                                </span>
+                              ) : null}
                             </span>
                             <span
                               className={cn(
@@ -1201,9 +1309,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         onMouseLeave={() =>
                           setHoveredId((current) => (current === capital.battlefieldId ? null : current))
                         }
-                        onClick={() => focusOn(capital.x, capital.y)}
+                        onClick={() => {
+                          focusOn(capital.x, capital.y);
+                          if (capital.inBattle) setSelectedBattleId(capital.battlefieldId);
+                        }}
                         className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[var(--surface-muted)]"
-                        title={`Zoom to ${capital.name}`}
+                        title={capital.inBattle ? `Battle resources: ${capital.name}` : `Zoom to ${capital.name}`}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
@@ -1237,6 +1348,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
         </div>
       </CardContent>
       </Card>
+      {selectedBattlefield ? (
+        <WarMapBattleModal
+          battlefieldName={selectedBattlefield.name}
+          owner={ownerByBattlefield.get(selectedBattlefield.id) ?? 0}
+          actionGame={actionGames.get(selectedBattlefield.id)}
+          resources={resourcesByBattlefield.get(selectedBattlefield.id)}
+          palette={palette}
+          onClose={() => setSelectedBattleId(null)}
+        />
+      ) : null}
     </div>
   );
 }

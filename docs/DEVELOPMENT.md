@@ -39,13 +39,13 @@ npm run build
 
 ## Updating the static war map layout
 
-`frontend/src/data/warMap.json` is generated offline from the H&G client's `WarDatabase` binary tables (`battlefield`, `capital`, `accesspoint`, and `supplyline`). It needs access to the game install's `WarDatabase` files, not a live game account.
+`frontend/src/data/warMap.json` is generated offline from the H&G client's `WarDatabase` binary tables (`battlefield`, `capital`, `accesspoint`, and `supplyline`). `frontend/src/data/armyComposition.json` is also generated from `commandnodetemplate` and `commandnodetemplatearmyresourcetemplaterelation` to label assault team types and describe their force composition. It needs access to the game install's `WarDatabase` files, not a live game account.
 
-After a game update, regenerate it from the updated client data:
+After a game update, regenerate both files from the updated client data:
 
 ```powershell
 node scripts/update-warmap.mjs "D:\Games\HnG\WarDatabase"
-# verify the committed file matches the supplied WarDatabase:
+# verify the committed files match the supplied WarDatabase:
 node scripts/update-warmap.mjs "D:\Games\HnG\WarDatabase" --check
 ```
 
