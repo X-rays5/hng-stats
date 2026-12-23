@@ -32,7 +32,7 @@ Every 5 minutes (configurable with `POLL_CRON`):
 - **Geo/ISP enrichment:** DNS-over-HTTPS + `ip-api.com/batch` (fallback `ipwho.is`) cached in Valkey.
 - **Waiting queue fix:** `MonitorLoadResponse.waitingTimes` repeats queue entries per hosting center; the backend deduplicates queue dimensions and sums the max count per group instead of double-counting across centers.
 - **Persistent game session:** the backend keeps the authenticated game TCP session open between polls, answers server keepalives, unsubscribes view subscriptions after each poll, and only re-authenticates if the session is lost or the war catalogue request fails.
-- **War map:** static battlefield positions/capitals are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war when needed, subscribes to `subscribewarmapview`, and includes live `battlefieldstatus` control plus active battle markers in the latest snapshot (`warMap`).
+- **War map:** static battlefield positions, capitals, and supplyline connections are embedded from the client `WarDatabase` layout; the collector joins the burner account to the active war when needed, subscribes to `subscribewarmapview`, and includes live `battlefieldstatus` control, `supplylinestatus` ownership, and active battle markers in the latest snapshot (`warMap`).
 
 Contract notes:
 
@@ -46,7 +46,7 @@ No individual/identifying player data is stored - only aggregate counts and serv
 ## Features
 
 - **Overview** tab: live KPIs including in-match/in-launcher counts and peak players for the selected period, active players, faction online, faction war signups, battlefields.
-- **War** tab: live interactive war map with scroll-wheel zoom, drag pan, zoom controls, hover tooltips for capitals/active battles, pulsing/rotating battle markers, faction-controlled Voronoi territory, and capitals rendered from the client WarDatabase layout + live `subscribewarmapview` status; faction snapshot with win rate, signup/victory/battlefield trends, casualties, command points, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
+- **War** tab: live interactive war map with scroll-wheel zoom, drag pan, zoom controls, hover tooltips for all cities, pulsing/rotating battle markers, faction-controlled Voronoi territory with empty-gap coverage, every battlefield city and supplyline connection drawn, and capitals rendered from the client WarDatabase layout + live `subscribewarmapview` status; faction snapshot with win rate, signup/victory/battlefield trends, casualties, command points, war history with per-war evolution charts, army resources grouped by category (General excluded as non-deployable), and war army totals.
 - **Activity** tab: sessions, deduplicated waiting queue, wait times, action capacity/utilisation, missions, server-created missions, monitor wars.
 - **Currency** tab: gold, credits, and warfunds average/median current balances and balance history charts.
 - **Servers** tab: single filterable status table (`All`, `Game`, `Chat`, `File`, `Action`, `Web`), uptime/latency charts, country distribution, ISP, HTTP status history, gateway versions/clock offsets.
@@ -109,7 +109,7 @@ npm run build
 
 ### Updating the static war map layout
 
-`frontend/src/data/warMap.json` is generated offline from the H&G client's `WarDatabase` binary tables (`battlefield` and `capital`). It needs access to the game install's `WarDatabase` files, not a live game account.
+`frontend/src/data/warMap.json` is generated offline from the H&G client's `WarDatabase` binary tables (`battlefield`, `capital`, `accesspoint`, and `supplyline`). It needs access to the game install's `WarDatabase` files, not a live game account.
 
 After a game update, regenerate it from the updated client data:
 

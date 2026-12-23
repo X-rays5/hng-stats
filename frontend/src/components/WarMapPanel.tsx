@@ -23,14 +23,24 @@ interface StaticCapital {
   victoryPoints: number;
 }
 
+interface StaticConnection {
+  id: string;
+  from: string;
+  to: string;
+}
+
 const MAP_DATA = warMapData as {
   mapSize: number;
   battlefields: StaticBattlefield[];
   capitals: StaticCapital[];
+  connections?: StaticConnection[];
 };
 
 const MAP_SIZE = MAP_DATA.mapSize;
 const MIN_VIEW_SIZE = 360;
+// Battlefield spacing is normally <35 map units; long Delaunay edges are empty
+// corridors, so omit them from the territory coverage mask to leave real gaps.
+const MAX_COVERAGE_EDGE = 80;
 const INITIAL_VIEW = { x: 0, y: 0, size: MAP_SIZE };
 const BATTLE_MARKER_COLOR = "#ff4d00";
 const LIVE_ACTION_COLOR = "#00e5ff";
@@ -57,6 +67,10 @@ function factionShort(templateId: number): string {
   return "NEUTRAL";
 }
 
+function pointDistance(a: StaticBattlefield, b: StaticBattlefield): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
 interface WarMapPanelProps {
   latest: Snapshot | null | undefined;
   palette: Palette;
@@ -80,15 +94,39 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     moved: boolean;
   } | null>(null);
 
-  const voronoi = useMemo(() => {
-    const points = MAP_DATA.battlefields.map((battlefield) => [battlefield.x, battlefield.y] as [number, number]);
+  // WarDatabase also contains tutorial/test battlefields parked far outside the
+  // playable theatre. Live war-map status only reports real war battlefields.
+  const mapBattlefields = useMemo(() => {
+    const liveIds = new Set((warMap?.battlefields ?? []).map((status) => status.battlefieldId));
+    if (liveIds.size > 0) {
+      const live = MAP_DATA.battlefields.filter((battlefield) => liveIds.has(battlefield.id));
+      if (live.length >= 3) return live;
+    }
+    return MAP_DATA.battlefields.filter(
+      (battlefield) => battlefield.x < MAP_SIZE * 0.72 && battlefield.y < MAP_SIZE * 0.6,
+    );
+  }, [warMap]);
+
+  const { voronoi, coveragePath } = useMemo(() => {
+    const points = mapBattlefields.map((battlefield) => [battlefield.x, battlefield.y] as [number, number]);
     const delaunay = Delaunay.from(points);
-    return delaunay.voronoi([0, 0, MAP_SIZE, MAP_SIZE]);
-  }, []);
+    const diagram = delaunay.voronoi([0, 0, MAP_SIZE, MAP_SIZE]);
+    const fragments: string[] = [];
+    for (let index = 0; index < delaunay.triangles.length; index += 3) {
+      const a = mapBattlefields[delaunay.triangles[index]];
+      const b = mapBattlefields[delaunay.triangles[index + 1]];
+      const c = mapBattlefields[delaunay.triangles[index + 2]];
+      const maxEdge = Math.max(pointDistance(a, b), pointDistance(b, c), pointDistance(c, a));
+      if (maxEdge <= MAX_COVERAGE_EDGE) {
+        fragments.push(`M${a.x} ${a.y}L${b.x} ${b.y}L${c.x} ${c.y}Z`);
+      }
+    }
+    return { voronoi: diagram, coveragePath: fragments.join("") };
+  }, [mapBattlefields]);
 
   const cellPaths = useMemo(
-    () => MAP_DATA.battlefields.map((_, index) => voronoi.renderCell(index) ?? ""),
-    [voronoi],
+    () => mapBattlefields.map((_, index) => voronoi.renderCell(index) ?? ""),
+    [mapBattlefields, voronoi],
   );
 
   const battlefieldsById = useMemo(
@@ -112,6 +150,33 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     }
     return owners;
   }, [war, warMap]);
+
+  const connectionPaths = useMemo(() => {
+    const liveIds = new Set(mapBattlefields.map((battlefield) => battlefield.id));
+    const lineOwners = new Map(
+      (warMap?.supplyLines ?? []).map((line) => [line.supplyLineId, line.factionTemplateId]),
+    );
+    const byFaction = new Map<number, string[]>();
+    for (const connection of MAP_DATA.connections ?? []) {
+      if (!liveIds.has(connection.from) || !liveIds.has(connection.to)) continue;
+      const from = battlefieldsById.get(connection.from);
+      const to = battlefieldsById.get(connection.to);
+      if (!from || !to) continue;
+      const owner =
+        lineOwners.get(connection.id) ??
+        ownerByBattlefield.get(connection.from) ??
+        ownerByBattlefield.get(connection.to) ??
+        0;
+      const fragment = `M${from.x} ${from.y}L${to.x} ${to.y}`;
+      const fragments = byFaction.get(owner);
+      if (fragments) fragments.push(fragment);
+      else byFaction.set(owner, [fragment]);
+    }
+    return [...byFaction.entries()].map(([owner, fragments]) => ({
+      owner,
+      path: fragments.join(""),
+    }));
+  }, [battlefieldsById, mapBattlefields, ownerByBattlefield, warMap]);
 
   const activeBattles = useMemo(() => new Set(warMap?.activeBattles ?? []), [warMap]);
 
@@ -175,20 +240,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [actionGames, battlefieldsById],
   );
 
-  const hoverCandidates = useMemo(() => {
-    const candidates = new Map<string, StaticBattlefield>();
-    for (const capital of MAP_DATA.capitals) {
-      const battlefield = battlefieldsById.get(capital.battlefieldId);
-      if (battlefield) candidates.set(battlefield.id, battlefield);
-    }
-    for (const battlefield of activeBattleRows) {
-      candidates.set(battlefield.id, battlefield);
-    }
-    for (const { battlefield } of liveActionRows) {
-      candidates.set(battlefield.id, battlefield);
-    }
-    return [...candidates.values()];
-  }, [activeBattleRows, battlefieldsById, liveActionRows]);
+  const hoverCandidates = mapBattlefields;
 
   const ownedCounts = useMemo(() => {
     const counts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
@@ -388,6 +440,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 <filter id="warmap-live-glow-filter" x="-200%" y="-200%" width="500%" height="500%">
                   <feGaussianBlur stdDeviation={4.5 * markerScale} />
                 </filter>
+                <clipPath id="warmap-territory-clip">
+                  <path d={coveragePath} />
+                </clipPath>
               </defs>
               <image
                 href="/warmap-background.webp"
@@ -397,8 +452,8 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 height={MAP_SIZE}
                 preserveAspectRatio="none"
               />
-              <g opacity={0.45}>
-                {MAP_DATA.battlefields.map((battlefield, index) => (
+              <g opacity={0.35} clipPath="url(#warmap-territory-clip)">
+                {mapBattlefields.map((battlefield, index) => (
                   <path
                     key={battlefield.id}
                     d={cellPaths[index]}
@@ -416,6 +471,37 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 height={MAP_SIZE}
                 preserveAspectRatio="none"
               />
+              <g className="pointer-events-none">
+                {connectionPaths.map((connection) => (
+                  <path
+                    key={`connection-${connection.owner}`}
+                    d={connection.path}
+                    fill="none"
+                    stroke={factionColor(connection.owner)}
+                    strokeOpacity={connection.owner === 0 ? 0.3 : 0.55}
+                    strokeWidth={2 * markerScale}
+                    strokeLinecap="round"
+                  />
+                ))}
+              </g>
+              <g className="pointer-events-none">
+                {mapBattlefields.map((battlefield) => {
+                  if (capitalIds.has(battlefield.id)) return null;
+                  const owner = ownerByBattlefield.get(battlefield.id) ?? 0;
+                  const hovered = hoveredId === battlefield.id;
+                  return (
+                    <circle
+                      key={`city-${battlefield.id}`}
+                      cx={battlefield.x}
+                      cy={battlefield.y}
+                      r={(hovered ? 3.4 : 2.2) * markerScale}
+                      fill={factionColor(owner)}
+                      stroke={hovered ? "#ffffff" : "rgba(0,0,0,0.38)"}
+                      strokeWidth={(hovered ? 1.4 : 0.6) * markerScale}
+                    />
+                  );
+                })}
+              </g>
 
               {MAP_DATA.capitals.map((capital) => {
                 const battlefield = battlefieldsById.get(capital.battlefieldId);
