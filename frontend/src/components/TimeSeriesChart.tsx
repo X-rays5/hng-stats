@@ -9,6 +9,7 @@ import {
   YAxis,
 } from "recharts";
 import type { HistoryRow } from "@/lib/api";
+import { computeOutlierCap } from "@/lib/chartScale";
 import type { Palette } from "@/lib/colors";
 import { formatAverage, formatAxisTime, formatNumber, formatTooltipTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -112,6 +113,7 @@ function ChartTooltip(props: {
 
 export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 260 }: TimeSeriesChartProps) {
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const [showFullScale, setShowFullScale] = useState(false);
 
   if (rows.length === 0) {
     return (
@@ -139,6 +141,11 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
   };
   const visibleSeries = series.filter((s) => !hidden(s.key));
   const latestRow = rows[rows.length - 1];
+  const outlierCap = computeOutlierCap(
+    rows,
+    visibleSeries.map((s) => s.key),
+  );
+  const axisCapped = Boolean(outlierCap && !showFullScale);
 
   return (
     <div>
@@ -201,6 +208,8 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
               axisLine={false}
               width={48}
               allowDecimals={false}
+              domain={axisCapped && outlierCap ? [outlierCap.lower, outlierCap.upper] : undefined}
+              allowDataOverflow={axisCapped}
             />
             <Tooltip
               content={(props) => (
@@ -236,8 +245,40 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <div className="mt-1 text-right font-mono text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-        range {rangeLabel}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {outlierCap ? (
+            axisCapped ? (
+              <>
+                <span>
+                  Y-axis capped at {formatNumber(outlierCap.upper)} // {formatNumber(outlierCap.outlierCount)} outlier
+                  {outlierCap.outlierCount === 1 ? "" : "s"} above
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowFullScale(true)}
+                  title="Show the full y-axis including outlier spikes"
+                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]"
+                >
+                  Show full scale
+                </button>
+              </>
+            ) : (
+              <>
+                <span>Full scale // max {formatNumber(outlierCap.maxValue)}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowFullScale(false)}
+                  title="Cap the y-axis to keep normal values readable"
+                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]"
+                >
+                  Cap y-axis
+                </button>
+              </>
+            )
+          ) : null}
+        </span>
+        <span>range {rangeLabel}</span>
       </div>
     </div>
   );
