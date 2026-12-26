@@ -1147,7 +1147,7 @@ function CandidateRow({
                     tone="solid"
                     title={`Your deployment commitments credit ${formatNumber(candidate.ownedAts)} ${poolLabel} AT(s) to you in this engagement. The battle stays eligible for adding more.`}
                   >
-                    Yours x{formatNumber(candidate.ownedAts)}
+                    Your x{formatNumber(candidate.ownedAts)}
                   </OpsTag>
                 ) : null}
                 {candidate.recommendedLines.length > 0 && !planRow
@@ -1221,7 +1221,7 @@ function CandidateRow({
                     tone="solid"
                     title={`${formatNumber(planRow.ownedAts)} existing AT(s) are already included as yours in this battle.`}
                   >
-                    YOURS x{formatNumber(planRow.ownedAts)} included
+                    Includes your x{formatNumber(planRow.ownedAts)}
                   </OpsTag>
                 ) : null}
               </div>
@@ -2825,7 +2825,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
         },
         {
           label: "Deployment commitments",
-          body: "Use I WILL SEND or Mark as my deployment to record ATs you are putting into an engagement, then manually enter your AT count for that specific unit type in the commitments panel. Counts never update automatically from live data; existing share = your ATs / current pool. Your existing ATs are included in plan shares and the battle stays in rankings, so it can still be recommended for more ATs.",
+          body: "Use Send xN or Mark as my deployment to record ATs you are putting into an engagement, then manually enter your AT count for that specific unit type in the commitments panel. Counts never update automatically from live data; existing share = your ATs / current pool. Your existing ATs are included in plan shares and the battle stays in rankings, so it can still be recommended for more ATs.",
         },
         {
           label: "Resupply investment & Veteran",
@@ -2862,8 +2862,8 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
           body: "P COVERS RESUPPLY = participation bonus p alone is at least full resupply D (if p is paid). LOW FRIENDLY RESOURCES = starting battle eligible for the emergency-reinforcement exception (friendly WF <=10,000 or <=25% of enemy WF).",
         },
         {
-          label: "PLAN xN / TOP PICK / I WILL SEND / YOURS xN",
-          body: "PLAN xN = number of ATs the distribution plan assigns here. TOP PICK = highest overall score under current settings. I WILL SEND xN marks N ATs of the selected unit type as your deployment commitment to this engagement; enter your AT count manually in the commitments panel. YOURS xN = existing ATs of the selected pool class credited to you by your commitments, included in your total share and plan shares. The battle stays eligible for adding more ATs.",
+          label: "PLAN xN / TOP PICK / SEND xN / YOUR xN",
+          body: "PLAN xN = number of ATs the distribution plan assigns here. TOP PICK = highest overall score under current settings. SEND xN marks N ATs of the selected unit type as your deployment commitment to this engagement; enter your AT count manually in the commitments panel. YOUR xN = existing ATs of the selected pool class credited to you by your commitments, included in your total share and plan shares; a plan row marked “Includes your xN” already counts those ATs. The battle stays eligible for adding more ATs.",
         },
       ],
     },
