@@ -48,8 +48,9 @@ Open `http://localhost:8080`.
 HNG // STATS is built around aggregate telemetry only. It does not store individual player profiles, usernames, chat messages, or any identifying player data. The dashboard reports counts and server/game statistics such as online players, faction totals, battle states, matchmaking queues, economy averages, and infrastructure health, including public endpoint details and ISP/country enrichment for monitored servers.
 
 - The site loads **Cloudflare Web Analytics** (`static.cloudflareinsights.com/beacon.min.js`) to collect cookieless page-view and performance metrics for the site operator. It is the only third-party analytics script on the page; there are no ads, tracking pixels, or player accounts.
-- Browser preferences (theme and active tab) stay in `localStorage`
-- Only aggregate counts and server/game stats are stored in PostgreSQL and cached live in Valkey
+- Browser preferences (theme, active tab, per-battle alert watchlist, and auto-alerts setting) stay in `localStorage`
+- **Optional Web Push alerts** store the browser push endpoint, its public `p256dh`/`auth` encryption keys, battlefield ID/name, war ID, and last alerted battle state in PostgreSQL (`push_subscriptions`). These records are used only to deliver battle ending/ended notifications, are deleted when alerts are disabled or the battle/war ends, and contain no player identifiers. Push payloads include only the battle name, state, and link path.
+- Only aggregate counts, server/game stats, and those optional Web Push subscription records are stored in PostgreSQL and cached live in Valkey
 - Compact 5-minute telemetry history is kept unlimited by default
 - Raw full JSON snapshots are pruned after 30 days by default
 - Live state is cached in Valkey and written through to PostgreSQL every 5 minutes by default
