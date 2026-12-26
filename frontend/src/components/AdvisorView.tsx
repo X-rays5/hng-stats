@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  Ban,
   ChevronDown,
   ChevronRight,
   Crosshair,
@@ -127,6 +128,7 @@ const DEPLOY_PRESETS = [1, 5, 10, 30];
 const ADVISOR_STORAGE_KEY = "hng-stats-advisor-settings";
 const ADVISOR_COMMITMENTS_STORAGE_KEY = "hng-stats-advisor-commitments";
 const ADVISOR_LINE_EXCLUSIONS_STORAGE_KEY = "hng-stats-advisor-line-exclusions";
+const ADVISOR_EXCLUDED_BATTLES_STORAGE_KEY = "hng-stats-advisor-excluded-battles";
 type AdvisorLineExclusions = Record<string, string[]>;
 
 type AdvisorSection = "board" | "commitments" | "manual";
@@ -335,6 +337,19 @@ function readStoredLineExclusions(): AdvisorLineExclusions {
     return out;
   } catch {
     return {};
+  }
+}
+
+function readStoredExcludedBattles(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(ADVISOR_EXCLUDED_BATTLES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0))];
+  } catch {
+    return [];
   }
 }
 
@@ -1045,6 +1060,7 @@ interface CandidateRowProps {
   onToggle: () => void;
   onCommit: (count: number) => void;
   onToggleExcludedLine: (candidateId: string, accessPointTemplateId: string) => void;
+  onExcludeBattle: (candidateId: string) => void;
 }
 
 function CandidateRow({
@@ -1060,6 +1076,7 @@ function CandidateRow({
   onToggle,
   onCommit,
   onToggleExcludedLine,
+  onExcludeBattle,
 }: CandidateRowProps) {
   const poolClass = poolClassForUnitType(unitType.id);
   const poolLabel = POOL_CLASS_LABELS[poolClass];
@@ -1112,6 +1129,18 @@ function CandidateRow({
                 label={`town name ${candidate.title}`}
                 className="pointer-events-auto"
               />
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onExcludeBattle(candidate.id);
+                }}
+                aria-label={`Exclude ${candidate.title} from advisor`}
+                title="Exclude this battle from advisor rankings and plans"
+                className="pointer-events-auto inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] text-[var(--text-secondary)] shadow-[2px_2px_0_var(--shadow-hard)] transition-[background-color,color,transform,box-shadow] duration-150 ease-out hover:-translate-y-px hover:bg-[var(--error-tint)] hover:text-[var(--error)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
+              >
+                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
               <StatusTag candidate={candidate} />
               {rank === 1 ? (
                 <OpsTag tone="solid" title={TAG_DESCRIPTIONS["TOP PICK"]}>
@@ -1975,6 +2004,8 @@ function AssaultBoardPanel({
   onToggleCandidate,
   onCommit,
   onToggleExcludedLine,
+  excludedCandidates,
+  onToggleExcludedBattle,
   ownedAtsTotal,
   excludedEnding,
   excludedUnreachable,
@@ -1990,6 +2021,8 @@ function AssaultBoardPanel({
   onToggleCandidate: (candidateId: string) => void;
   onCommit: (candidateId: string, title: string, count: number) => void;
   onToggleExcludedLine: (candidateId: string, accessPointTemplateId: string) => void;
+  excludedCandidates: AdvisorCandidate[];
+  onToggleExcludedBattle: (candidateId: string) => void;
   ownedAtsTotal: number;
   excludedEnding: number;
   excludedUnreachable: number;
@@ -2169,6 +2202,7 @@ function AssaultBoardPanel({
               onToggle={() => onToggleCandidate(candidate.id)}
               onCommit={(count) => onCommit(candidate.id, candidate.title, count)}
               onToggleExcludedLine={onToggleExcludedLine}
+              onExcludeBattle={onToggleExcludedBattle}
             />
           ))}
           {planFilter === "all" && candidates.length > 12 ? (
@@ -2184,6 +2218,44 @@ function AssaultBoardPanel({
           ) : null}
         </>
       )}
+
+      {excludedCandidates.length > 0 ? (
+        <details className="group border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+            <span>Excluded battles // {formatNumber(excludedCandidates.length)} // show to restore</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-2.5 space-y-2 border-t border-[var(--border)] pt-2.5">
+            <p className="font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
+              Excluded battles are removed from advisor rankings and plans for this war. Restore any battle below.
+            </p>
+            {excludedCandidates.map((candidate) => (
+              <div
+                key={candidate.id}
+                className="flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-sans text-[13px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
+                    {candidate.title}
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                    {candidate.subtitle}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggleExcludedBattle(candidate.id)}
+                  aria-label={`Include ${candidate.title} in advisor recommendations`}
+                  title="Restore this battle to advisor rankings and plans"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.03em] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                >
+                  Include battle
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
 
       <details className="group border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
@@ -2625,6 +2697,9 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const [lineExclusions, setLineExclusions] = useState<AdvisorLineExclusions>(
     readStoredLineExclusions,
   );
+  const [excludedBattles, setExcludedBattles] = useState<string[]>(
+    readStoredExcludedBattles,
+  );
   const warKey = latest?.wars?.[0]?.id ?? "live";
   const scopedLineExclusions = useMemo<AdvisorLineExclusions>(() => {
     const prefix = `${warKey}:`;
@@ -2742,7 +2817,21 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const highlights = useMemo(() => unitCounterHighlights(unitType.id), [unitType.id]);
   const unitEcon = useMemo(() => unitEconomicsFor(unitType.id, factionId), [factionId, unitType.id]);
   const veteranMultiplier = veteran ? VETERAN_WARFUND_MULTIPLIER : 1;
-  const candidates = result.candidates;
+  const excludedBattleKeySet = useMemo(() => new Set(excludedBattles), [excludedBattles]);
+  const candidates = useMemo(
+    () =>
+      result.candidates.filter(
+        (candidate) => !excludedBattleKeySet.has(`${warKey}:${candidate.id}`),
+      ),
+    [excludedBattleKeySet, result.candidates, warKey],
+  );
+  const excludedCandidates = useMemo(
+    () =>
+      result.candidates.filter((candidate) =>
+        excludedBattleKeySet.has(`${warKey}:${candidate.id}`),
+      ),
+    [excludedBattleKeySet, result.candidates, warKey],
+  );
   const allocationPlan = useMemo(
     () => buildAllocationPlan(candidates, deployCount),
     [candidates, deployCount],
@@ -3002,6 +3091,16 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     );
   };
 
+  const toggleExcludedBattle = (candidateId: string) => {
+    const key = `${warKey}:${candidateId}`;
+    setExcludedBattles((current) =>
+      current.includes(key)
+        ? current.filter((entry) => entry !== key)
+        : [...current, key].sort(),
+    );
+    setExpandedId((current) => (current === candidateId ? null : current));
+  };
+
   const toggleExcludedLine = (candidateId: string, accessPointTemplateId: string) => {
     const key = `${warKey}:${candidateId}`;
     setLineExclusions((current) => {
@@ -3037,6 +3136,17 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       // ignore storage failures
     }
   }, [lineExclusions]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        ADVISOR_EXCLUDED_BATTLES_STORAGE_KEY,
+        JSON.stringify(excludedBattles),
+      );
+    } catch {
+      // ignore storage failures
+    }
+  }, [excludedBattles]);
 
   useEffect(() => {
     try {
@@ -3155,6 +3265,8 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
                   }
                   onCommit={commitCandidate}
                   onToggleExcludedLine={toggleExcludedLine}
+                  excludedCandidates={excludedCandidates}
+                  onToggleExcludedBattle={toggleExcludedBattle}
                   ownedAtsTotal={ownedAtsTotal}
                   excludedEnding={summary.excludedEnding}
                   excludedUnreachable={summary.excludedUnreachable}
