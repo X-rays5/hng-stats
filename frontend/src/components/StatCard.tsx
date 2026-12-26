@@ -1,3 +1,4 @@
+import { AnimatedValue } from "@/components/ui/animated-value";
 import { cn } from "@/lib/utils";
 
 interface StatCardProps {
@@ -29,7 +30,7 @@ export function StatCard({ label, value, sublabel, markColor, className }: StatC
         {label}
       </div>
       <div className="mt-2.5 font-sans text-[26px] leading-[0.95] font-black tracking-[-0.04em] break-words tabular-nums text-[var(--text)] sm:text-[31px]">
-        {value}
+        <AnimatedValue value={value} />
       </div>
       {sublabel ? (
         <div className="mt-auto pt-2.5 font-mono text-[10px] leading-snug font-medium uppercase tracking-[0.04em] text-[var(--text-muted)] sm:text-[11px]">

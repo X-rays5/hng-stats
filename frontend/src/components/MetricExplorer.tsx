@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { AnimatedValue } from "@/components/ui/animated-value";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -215,7 +216,11 @@ export function MetricExplorer({
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <div className="font-sans text-[26px] leading-none font-black tracking-[-0.04em] text-[var(--text)] tabular-nums sm:text-[30px]">
-                      {latest !== null ? `${formatAverage(latest)}${deltaSuffix}` : "—"}
+                      {latest !== null ? (
+                        <AnimatedValue value={`${formatAverage(latest)}${deltaSuffix}`} />
+                      ) : (
+                        "—"
+                      )}
                     </div>
                     {delta !== null ? (
                       <span

@@ -1,3 +1,4 @@
+import { AnimatedValue } from "@/components/ui/animated-value";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { WarStats } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
@@ -51,7 +52,7 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
                       </span>
                       <span className="flex shrink-0 items-baseline gap-1.5">
                         <span className="font-sans text-[22px] leading-none font-black tracking-[-0.04em] text-[var(--text)] tabular-nums">
-                          {formatNumber(vp)}
+                          <AnimatedValue value={formatNumber(vp)} />
                         </span>
                         <span className="font-mono text-[10px] font-bold text-[var(--text-muted)] uppercase">VP</span>
                       </span>
@@ -81,7 +82,7 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
                   <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-secondary)] uppercase">
                     <span>Victory race</span>
                     <span className="tabular-nums">
-                      {formatNumber(leader.victoryPoints)} / {formatNumber(target)} VP
+                      <AnimatedValue value={`${formatNumber(leader.victoryPoints)} / ${formatNumber(target)} VP`} />
                     </span>
                   </div>
                   <div className="mt-2 h-1.5 w-full bg-[var(--surface-muted)]">
@@ -91,7 +92,7 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
                     />
                   </div>
                   <div className="mt-2 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
-                    {formatNumber(Math.max(0, target - leader.victoryPoints))} VP needed to win
+                    <AnimatedValue value={`${formatNumber(Math.max(0, target - leader.victoryPoints))} VP needed to win`} />
                   </div>
                 </>
               ) : (

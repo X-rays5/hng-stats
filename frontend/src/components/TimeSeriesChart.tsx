@@ -238,7 +238,11 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                   strokeDasharray={dashForSeries(index, s.dashed)}
                   dot={false}
                   activeDot={<SquareActiveDot color={s.color} />}
-                  isAnimationActive={false}
+                  isAnimationActive="auto"
+                  animationDuration={650}
+                  animationEasing="ease-out"
+                  animationBegin={Math.min(index, 5) * 55}
+                  animateNewValues
                   connectNulls
                 />
               ),

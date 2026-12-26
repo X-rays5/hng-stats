@@ -1,3 +1,4 @@
+import { AnimatedValue } from "@/components/ui/animated-value";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MonitorSnapshot } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
@@ -75,7 +76,7 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
                     Sessions
                   </div>
                   <div className="mt-1 font-sans text-[34px] leading-none font-black tracking-[-0.04em] text-[var(--text)] tabular-nums">
-                    {formatNumber(sessions)}
+                    <AnimatedValue value={formatNumber(sessions)} />
                   </div>
                 </div>
                 <div className="text-right font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
@@ -98,7 +99,7 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
                   Avg wait
                 </div>
                 <div className="mt-1 font-sans text-[22px] leading-none font-black tracking-[-0.03em] text-[var(--text)] tabular-nums">
-                  {avgWait !== null ? `${formatAverage(avgWait)}s` : "—"}
+                  {avgWait !== null ? <AnimatedValue value={`${formatAverage(avgWait)}s`} /> : "—"}
                 </div>
               </div>
               <div className="bg-[var(--surface)] px-3 py-3">
@@ -106,7 +107,7 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
                   Peak wait
                 </div>
                 <div className="mt-1 font-sans text-[22px] leading-none font-black tracking-[-0.03em] text-[var(--text)] tabular-nums">
-                  {peakWait !== null ? `${formatAverage(peakWait)}s` : "—"}
+                  {peakWait !== null ? <AnimatedValue value={`${formatAverage(peakWait)}s`} /> : "—"}
                 </div>
               </div>
             </div>
@@ -118,7 +119,7 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
                     Waiting players
                   </div>
                   <div className="mt-1 font-sans text-[30px] leading-none font-black tracking-[-0.04em] text-[var(--text)] tabular-nums">
-                    {formatNumber(monitor.waiting.count)}
+                    <AnimatedValue value={formatNumber(monitor.waiting.count)} />
                   </div>
                 </div>
                 <div className="text-right font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">

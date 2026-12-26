@@ -1,3 +1,4 @@
+import { AnimatedValue } from "@/components/ui/animated-value";
 import { cn } from "@/lib/utils";
 
 /** Compact label/value tile used inside summary strips (e.g. army totals, plan stats). */
@@ -18,7 +19,7 @@ export function MetricTile({
         {label}
       </div>
       <div className="mt-1.5 font-sans text-[22px] leading-none font-black tracking-[-0.03em] tabular-nums text-[var(--text)] sm:text-[24px]">
-        {value}
+        <AnimatedValue value={value} />
       </div>
       {hint ? (
         <div
