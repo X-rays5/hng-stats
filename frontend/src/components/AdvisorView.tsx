@@ -17,6 +17,7 @@ import { StatusBanner } from "@/components/StatusBanner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { MetricTile } from "@/components/ui/metric-tile";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Select } from "@/components/ui/select";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -1093,17 +1094,24 @@ function CandidateRow({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={expanded}
-          className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-[var(--surface-muted)] sm:flex-row sm:items-stretch"
-        >
-          <div className="min-w-0 flex-1">
+        <div className="relative flex min-w-0 flex-1 flex-col gap-3 px-4 py-4 transition-colors hover:bg-[var(--surface-muted)] sm:flex-row sm:items-stretch">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            aria-label={`${expanded ? "Hide" : "Show"} details for ${candidate.title}`}
+            className="absolute inset-0 z-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus)]"
+          />
+          <div className="pointer-events-none relative z-10 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-sans text-[15px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
                 {candidate.title}
               </span>
+              <CopyButton
+                value={candidate.title}
+                label={`town name ${candidate.title}`}
+                className="pointer-events-auto"
+              />
               <StatusTag candidate={candidate} />
               {rank === 1 ? (
                 <OpsTag tone="solid" title={TAG_DESCRIPTIONS["TOP PICK"]}>
@@ -1220,7 +1228,7 @@ function CandidateRow({
             ) : null}
           </div>
 
-          <div className="flex w-full shrink-0 flex-row items-center justify-between gap-3 border-t border-[var(--border)] pt-3 sm:w-[92px] sm:flex-col sm:items-end sm:justify-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
+          <div className="pointer-events-none relative z-10 flex w-full shrink-0 flex-row items-center justify-between gap-3 border-t border-[var(--border)] pt-3 sm:w-[92px] sm:flex-col sm:items-end sm:justify-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
             <div className="flex items-baseline gap-2 sm:flex-col sm:items-end sm:gap-1">
               <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 Score
@@ -1237,7 +1245,7 @@ function CandidateRow({
               <Chevron className="h-3.5 w-3.5" />
             </span>
           </div>
-        </button>
+        </div>
       </div>
 
       {expanded ? (
@@ -2420,8 +2428,16 @@ function DeploymentCommitmentsCard({
             >
               <div className="flex items-start justify-between gap-2 border-b border-[var(--border)] px-3 py-2.5">
                 <div className="min-w-0">
-                  <div className="truncate font-sans text-[14px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
-                    {commitment.title}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="truncate font-sans text-[14px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
+                      {commitment.title}
+                    </div>
+                    <CopyButton
+                      value={commitment.title}
+                      label={`town name ${commitment.title}`}
+                      className="h-6 w-6 shadow-none"
+                      iconClassName="h-3 w-3"
+                    />
                   </div>
                   <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
                     {commitment.ats.length} AT TYPE(S) // ONE ENTRY FOR THIS CITY // MANUAL AT COUNTS
