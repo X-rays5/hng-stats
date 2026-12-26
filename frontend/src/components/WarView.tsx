@@ -166,40 +166,41 @@ export function WarView({
   const cpAirSeries = factionSeries("CpAir");
 
   const resourceRows = useMemo<ResourceRow[]>(() => {
-    if (!monitor) return [];
+    const activeMonitorWar = war
+      ? monitor?.wars.find((mWar) => mWar.name === war.name)
+      : null;
+    if (!activeMonitorWar) return [];
     const map = new Map<string, ResourceRow>();
-    for (const mWar of monitor.wars) {
-      for (const resource of mWar.resources) {
-        const id = resource.armyResourceCategoryId;
-        if (!isDeployableArmyResource(id)) continue;
-        let row = map.get(id);
-        if (!row) {
-          const meta = armyResourceMeta(id);
-          row = {
-            id,
-            label: meta.label,
-            groupKey: meta.groupKey,
-            groupLabel: meta.groupLabel,
-            groupOrder: meta.groupOrder,
-            order: meta.order,
-            totals: {},
-          };
-          map.set(id, row);
-        }
-        const key = String(resource.factionTemplateId);
-        const current = row.totals[key] ?? { deployed: 0, stockpile: 0 };
-        if (resource.hq) {
-          current.stockpile += resource.count;
-        } else {
-          current.deployed += resource.count;
-        }
-        row.totals[key] = current;
+    for (const resource of activeMonitorWar.resources) {
+      const id = resource.armyResourceCategoryId;
+      if (!isDeployableArmyResource(id)) continue;
+      let row = map.get(id);
+      if (!row) {
+        const meta = armyResourceMeta(id);
+        row = {
+          id,
+          label: meta.label,
+          groupKey: meta.groupKey,
+          groupLabel: meta.groupLabel,
+          groupOrder: meta.groupOrder,
+          order: meta.order,
+          totals: {},
+        };
+        map.set(id, row);
       }
+      const key = String(resource.factionTemplateId);
+      const current = row.totals[key] ?? { deployed: 0, stockpile: 0 };
+      if (resource.hq) {
+        current.stockpile += resource.count;
+      } else {
+        current.deployed += resource.count;
+      }
+      row.totals[key] = current;
     }
     return [...map.values()].sort(
       (a, b) => a.groupOrder - b.groupOrder || a.order - b.order || Number(a.id) - Number(b.id),
     );
-  }, [monitor]);
+  }, [monitor, war]);
 
   return (
     <div className="space-y-4">
@@ -465,13 +466,13 @@ export function WarView({
         <CardHeader className="flex-row items-center justify-between gap-2">
           <CardTitle>Army Resources</CardTitle>
           <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-            CURRENT SNAPSHOT
+            {war ? `ACTIVE WAR // ${war.name}` : "NO ACTIVE WAR"}
           </span>
         </CardHeader>
         <CardContent className="p-0">
           {resourceRows.length === 0 ? (
             <div className="px-4 py-8 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              NO MONITOR RESOURCE DATA YET
+              NO MONITOR RESOURCE DATA FOR ACTIVE WAR
             </div>
           ) : (
             <div className="overflow-x-auto">

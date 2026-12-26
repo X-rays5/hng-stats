@@ -73,7 +73,7 @@ No individual/identifying player data is stored - only aggregate counts and serv
 | `/api/health` | GET | Liveness check |
 | `/api/ready` | GET | Readiness: Postgres hard requirement, Valkey reported as degraded if unavailable |
 | `/api/latest` | GET | Latest live snapshot JSON or `null` (Valkey first, Postgres fallback only when Valkey has no cached snapshot) |
-| `/api/history?hours=24` | GET | Downsampled numeric history; supports `from`/`to` epoch ms, max 720 hours |
+| `/api/history?hours=24` | GET | Downsampled numeric history; supports `from`/`to` epoch ms, max 720 hours, and optional `warId` to scope rows to one war |
 | `/api/status/latest` | GET | Latest per-server status, overall status, summary counts |
 | `/api/status/history?hours=24&address=...` | GET | Per-server status/latency history |
 | `/api/status/trends?hours=24` | GET | Aggregated uptime/latency buckets by category + per-server summaries/HTTP status counts |

@@ -428,8 +428,9 @@ export function fetchLatest(): Promise<Snapshot | null> {
   return getJson<Snapshot | null>("/api/latest");
 }
 
-export function fetchHistory(range: TimeRange): Promise<HistoryResponse> {
-  return getJson<HistoryResponse>(`/api/history?${rangeQuery(range)}`);
+export function fetchHistory(range: TimeRange, warId?: string | null): Promise<HistoryResponse> {
+  const warQuery = warId ? `&warId=${encodeURIComponent(warId)}` : "";
+  return getJson<HistoryResponse>(`/api/history?${rangeQuery(range)}${warQuery}`);
 }
 
 export function fetchWars(): Promise<WarHistoryListResponse> {

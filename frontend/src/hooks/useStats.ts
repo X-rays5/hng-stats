@@ -34,17 +34,23 @@ export function useLatest(refetchInterval = DEFAULT_REFETCH_MS) {
   });
 }
 
-export function useHistory(range: TimeRange, refetchInterval = DEFAULT_REFETCH_MS) {
+export function useHistory(
+  range: TimeRange,
+  refetchInterval = DEFAULT_REFETCH_MS,
+  options?: { warId?: string | null; enabled?: boolean },
+) {
   const key =
     range.from !== undefined && range.to !== undefined
       ? `${range.from}:${range.to}`
       : `h:${range.hours ?? 24}`;
+  const warId = options?.warId ?? null;
   return useQuery({
-    queryKey: ["history", key],
-    queryFn: () => fetchHistory(range),
+    queryKey: ["history", key, warId ?? "all"],
+    queryFn: () => fetchHistory(range, warId),
+    enabled: options?.enabled ?? true,
     refetchInterval,
     refetchOnWindowFocus: false,
-    placeholderData: (previous) => previous,
+    placeholderData: warId ? undefined : (previous) => previous,
   });
 }
 

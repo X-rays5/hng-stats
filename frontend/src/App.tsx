@@ -135,7 +135,11 @@ export default function App() {
   const liveConnected = useLiveEvents(queryClient);
   const pollInterval = liveConnected ? 300_000 : 60_000;
   const latestQuery = useLatest(pollInterval);
-  const historyQuery = useHistory(range, pollInterval);
+  const activeWarId = latestQuery.data?.wars?.[0]?.id ?? null;
+  const historyQuery = useHistory(range, pollInterval, {
+    warId: view === "war" ? activeWarId : null,
+    enabled: view !== "war" || Boolean(activeWarId),
+  });
   const statusQuery = useStatusLatest(pollInterval);
   const { notify, dismiss } = useNotifications();
 
@@ -202,7 +206,9 @@ export default function App() {
                 latestError={errText(latestQuery.error)}
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
-                historyLoading={historyQuery.isLoading}
+                historyLoading={
+                  historyQuery.isLoading || (!activeWarId && latestQuery.isLoading)
+                }
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}

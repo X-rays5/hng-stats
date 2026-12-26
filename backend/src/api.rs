@@ -196,12 +196,29 @@ async fn history(
         Ok(range) => range,
         Err(response) => return response,
     };
+    let war_id = match params.get("warId").map(|value| value.trim()) {
+        None | Some("") => None,
+        Some(value)
+            if value.len() <= 200
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) =>
+        {
+            Some(value)
+        }
+        Some(_) => return json_error(StatusCode::BAD_REQUEST, "Invalid warId"),
+    };
     let generation = state
         .cache
         .get_string(GENERATION_KEY)
         .await
         .unwrap_or_else(|| "0".to_string());
-    let cache_key = hours_opt.map(|hours| format!("hng-stats:history:v1:{hours}:{generation}"));
+    let cache_key = hours_opt.map(|hours| {
+        format!(
+            "hng-stats:history:v2:{hours}:{}:{generation}",
+            war_id.unwrap_or("all")
+        )
+    });
     if let Some(key) = &cache_key {
         if let Some(cached) = state.cache.get_json::<HistoryResponse>(key).await {
             Metrics::inc(&state.metrics.cache_hits_total);
@@ -209,7 +226,7 @@ async fn history(
         }
         Metrics::inc(&state.metrics.cache_misses_total);
     }
-    match get_history_response(&state.pool, from, to, None, 1500).await {
+    match get_history_response(&state.pool, from, to, war_id, 1500).await {
         Ok(response) => {
             if let Some(key) = &cache_key {
                 state
