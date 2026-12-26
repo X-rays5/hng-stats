@@ -35,11 +35,48 @@ export interface StaticConnection {
   toAccessPointAbbr?: string;
 }
 
-export const MAP_DATA = warMapData as {
+interface RawStaticConnection {
+  id: string;
+  from: string;
+  to: string;
+  fromAccessPointTemplateId?: string;
+  toAccessPointTemplateId?: string;
+  fromAccessPointAbbr?: string;
+  toAccessPointAbbr?: string;
+}
+
+const rawWarMapData = warMapData as {
   mapSize: number;
   battlefields: StaticBattlefield[];
   capitals: StaticCapital[];
-  connections?: StaticConnection[];
+  accessPointAbbr?: Record<string, string>;
+  connections?: RawStaticConnection[];
+};
+
+const accessPointAbbr = rawWarMapData.accessPointAbbr ?? {};
+
+export const MAP_DATA: {
+  mapSize: number;
+  battlefields: StaticBattlefield[];
+  capitals: StaticCapital[];
+  connections: StaticConnection[];
+} = {
+  mapSize: rawWarMapData.mapSize,
+  battlefields: rawWarMapData.battlefields,
+  capitals: rawWarMapData.capitals,
+  connections: (rawWarMapData.connections ?? []).map((connection) => ({
+    ...connection,
+    fromAccessPointAbbr:
+      connection.fromAccessPointAbbr ??
+      (connection.fromAccessPointTemplateId
+        ? accessPointAbbr[connection.fromAccessPointTemplateId]
+        : undefined),
+    toAccessPointAbbr:
+      connection.toAccessPointAbbr ??
+      (connection.toAccessPointTemplateId
+        ? accessPointAbbr[connection.toAccessPointTemplateId]
+        : undefined),
+  })),
 };
 
 /** Sentinel access-point template used by mission details for defender/objective pools. */

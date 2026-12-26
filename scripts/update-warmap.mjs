@@ -291,6 +291,7 @@ function buildWarMap(sourceDir) {
     accesspointsRaw.map((accesspoint) => [accesspoint.id.toString(), accesspoint]),
   );
   const connections = [];
+  const usedAccessPointTemplateIds = new Set();
   for (const supplyline of supplylinesRaw) {
     const fromAccessPoint = accesspointsById.get(supplyline.accesspoint1Id.toString());
     const toAccessPoint = accesspointsById.get(supplyline.accesspoint2Id.toString());
@@ -301,18 +302,23 @@ function buildWarMap(sourceDir) {
     if (!battlefieldNames.has(from) || !battlefieldNames.has(to)) continue;
     const fromAccessPointTemplateId = fromAccessPoint.template.toString();
     const toAccessPointTemplateId = toAccessPoint.template.toString();
+    usedAccessPointTemplateIds.add(fromAccessPointTemplateId);
+    usedAccessPointTemplateIds.add(toAccessPointTemplateId);
     connections.push({
       id: supplyline.id.toString(),
       from,
       to,
       fromAccessPointTemplateId,
       toAccessPointTemplateId,
-      fromAccessPointAbbr: accesspointTemplateAbbr.get(fromAccessPointTemplateId) ?? "",
-      toAccessPointAbbr: accesspointTemplateAbbr.get(toAccessPointTemplateId) ?? "",
     });
   }
+  const accessPointAbbr = Object.fromEntries(
+    [...usedAccessPointTemplateIds]
+      .sort()
+      .map((templateId) => [templateId, accesspointTemplateAbbr.get(templateId) ?? ""]),
+  );
 
-  return { mapSize: MAP_SIZE, battlefields, capitals, connections };
+  return { mapSize: MAP_SIZE, battlefields, capitals, accessPointAbbr, connections };
 }
 
 function buildArmyComposition(sourceDir) {
