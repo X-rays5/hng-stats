@@ -14,11 +14,11 @@ alias dc='docker compose --env-file .env.prod'
 
 ## 1. Release artifact verification
 
-The workflow `.github/workflows/build-and-release.yml` first runs the same CI checks
-as pull requests (Rust fmt/clippy/tests + Diesel migrations, frontend
-typecheck/build, Docker image builds, Compose config validation, and
-`scripts/e2e-compose.sh`) and only builds/publishes images when they pass. Images
-are built in parallel for `linux/amd64` and `linux/arm64` on pinned Alpine bases
+The workflow `.github/workflows/build-and-release.yml` does not re-run CI or
+rebuild amd64 images. It builds multi-arch images once by digest, then runs the
+compose e2e/failure-injection suite against those exact built amd64 digests
+before moving release/nightly tags or publishing the GitHub Release. Images are
+built in parallel for `linux/amd64` and `linux/arm64` on pinned Alpine bases
 (PostgreSQL 19, Valkey 9, Rust 1.91, Node 24, nginx 1.29):
 
 - `ghcr.io/x-rays5/hng-stats-backend`
