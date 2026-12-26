@@ -62,7 +62,7 @@ npm run build       # runs tsc --noEmit typecheck and vite build
 
 ## Updating the static war map layout
 
-`frontend/src/data/warMap.json` is generated offline from the H&G client's `WarDatabase` binary tables (`battlefield`, `capital`, `accesspoint`, and `supplyline`). `frontend/src/data/armyComposition.json` is also generated from `commandnodetemplate` and `commandnodetemplatearmyresourcetemplaterelation` to label assault team types, describe their force composition, and store their participation/victory Warfund bonuses. It needs access to the game install's `WarDatabase` files, not a live game account.
+`backend/assets/warMap.json` is generated offline from the H&G client's `WarDatabase` binary tables (`battlefield`, `capital`, `accesspoint`, and `supplyline`). `backend/assets/armyComposition.json` is also generated from `commandnodetemplate` and `commandnodetemplatearmyresourcetemplaterelation` to label assault team types, describe their force composition, and store their participation/victory Warfund bonuses. The backend embeds these files in its binary and serves them together at `/api/wardata`; the frontend loads that payload before rendering, so the static layout and live backend data always ship from the same version. Regenerating the files needs access to the game install's `WarDatabase` files, not a live game account.
 
 After a game update, regenerate both files from the updated client data:
 

@@ -1,4 +1,3 @@
-import warMapData from "@/data/warMap.json";
 import type { Palette } from "@/lib/colors";
 import type {
   WarMapActionGame,
@@ -7,6 +6,7 @@ import type {
   WarMapSnapshot,
   WarMapSupplyLine,
 } from "@/lib/api";
+import { getWardata } from "@/lib/wardata";
 
 export { battleParticipantIds, skirmishParticipantIds } from "@/lib/warMapFactions";
 
@@ -46,7 +46,7 @@ interface RawStaticConnection {
   toAccessPointAbbr?: string;
 }
 
-const rawWarMapData = warMapData as {
+const rawWarMapData = getWardata().warMap as {
   mapSize: number;
   battlefields: StaticBattlefield[];
   capitals: StaticCapital[];

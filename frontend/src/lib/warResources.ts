@@ -1,6 +1,6 @@
-import armyCompositionData from "@/data/armyComposition.json";
 import type { WarMapFactionResources } from "@/lib/api";
 import { armyResourceMeta, type ArmyResourceMeta } from "@/lib/stats";
+import { getWardata } from "@/lib/wardata";
 
 interface ArmyCompositionTemplate {
   name: string;
@@ -8,9 +8,10 @@ interface ArmyCompositionTemplate {
   resources: Array<{ categoryId: string; count: number }>;
 }
 
-const COMPOSITION_TEMPLATES = (
-  armyCompositionData as { templates: Record<string, ArmyCompositionTemplate> }
-).templates;
+const COMPOSITION_TEMPLATES = getWardata().armyComposition.templates as Record<
+  string,
+  ArmyCompositionTemplate
+>;
 
 export interface ActualResourceRow extends ArmyResourceMeta {
   count: number;

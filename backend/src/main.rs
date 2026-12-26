@@ -50,6 +50,7 @@ mod push;
 mod scheduler;
 mod settings;
 mod state;
+mod wardata;
 
 use cache::Cache;
 use config::Config;

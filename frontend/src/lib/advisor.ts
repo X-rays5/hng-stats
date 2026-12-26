@@ -1,4 +1,3 @@
-import armyCompositionData from "@/data/armyComposition.json";
 import type {
   Snapshot,
   WarMapActionGame,
@@ -6,6 +5,7 @@ import type {
   WarMapFactionResources,
 } from "@/lib/api";
 import { armyResourceMeta } from "@/lib/stats";
+import { getWardata } from "@/lib/wardata";
 import {
   BATTLEFIELDS_BY_ID,
   CONNECTIONS_BY_ID,
@@ -898,9 +898,10 @@ interface CompositionTemplate {
   resources: Array<{ categoryId: string; count: number }>;
 }
 
-const COMPOSITION_TEMPLATES = (
-  armyCompositionData as { templates: Record<string, CompositionTemplate> }
-).templates;
+const COMPOSITION_TEMPLATES = getWardata().armyComposition.templates as Record<
+  string,
+  CompositionTemplate
+>;
 
 const INFANTRY_TEMPLATES = new Set([
   "guard",

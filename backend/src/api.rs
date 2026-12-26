@@ -39,6 +39,7 @@ use crate::push::{
     validate_unsubscribe_request,
 };
 use crate::state::AppState;
+use crate::wardata;
 
 const MAX_RANGE_DAYS: i64 = 365;
 const MAX_RANGE_HOURS: f64 = (MAX_RANGE_DAYS * 24) as f64;
@@ -147,9 +148,43 @@ async fn health() -> Json<Value> {
             "/api/events",
             "/api/refresh",
             "/api/metrics",
-            "/api/config"
+            "/api/config",
+            "/api/wardata"
         ]
     }))
+}
+
+async fn wardata_asset(headers: HeaderMap) -> Response {
+    let etag = wardata::etag();
+    let cache_control = "public, max-age=300";
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        == Some(etag)
+    {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        response
+            .headers_mut()
+            .insert(header::ETAG, HeaderValue::from_static(etag));
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(cache_control),
+        );
+        return response;
+    }
+    let mut response = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, cache_control),
+        ],
+        wardata::body(),
+    )
+        .into_response();
+    response
+        .headers_mut()
+        .insert(header::ETAG, HeaderValue::from_static(etag));
+    response
 }
 
 async fn runtime_config(State(state): State<AppState>) -> Json<Value> {
@@ -889,6 +924,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/refresh", post(refresh))
         .route("/api/metrics", get(metrics))
         .route("/api/config", get(runtime_config))
+        .route("/api/wardata", get(wardata_asset))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())

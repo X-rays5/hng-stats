@@ -16,8 +16,9 @@ COPY proto ./proto
 RUN mkdir -p src && printf 'fn main() {}\n' > src/main.rs && \
     cargo build --release --locked --bin hng-stats
 
-# Only the application crate should rebuild when source/migrations change.
+# Only the application crate should rebuild when source/migrations/assets change.
 COPY migrations ./migrations
+COPY assets ./assets
 COPY src ./src
 RUN find src -type f -exec touch {} + && \
     cargo build --release --locked --bin hng-stats && \

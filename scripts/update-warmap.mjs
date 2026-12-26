@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Regenerate frontend/src/data/warMap.json from an updated H&G client WarDatabase.
+// Regenerate backend/assets/warMap.json and armyComposition.json from an updated
+// H&G client WarDatabase. The backend embeds and serves this data at /api/wardata.
 // Usage:
 //   node scripts/update-warmap.mjs <WarDatabaseDir> [--out <path>] [--check]
 // The directory must contain the client's `battlefield` and `capital` files.
@@ -10,7 +11,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_OUT = path.resolve(__dirname, "../frontend/src/data/warMap.json");
+const DEFAULT_OUT = path.resolve(__dirname, "../backend/assets/warMap.json");
 const MAP_SIZE = 2048;
 const COORD_DIVISOR = 8;
 

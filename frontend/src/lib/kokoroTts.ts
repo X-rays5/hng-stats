@@ -95,7 +95,10 @@ export function ensureKokoroLoaded(): Promise<{ tts: KokoroTtsInstance; device: 
     message: "Loading Kokoro model...",
   });
   enginePromise = (async () => {
-    const { KokoroTTS, env } = await import("kokoro-js");
+    const kokoroUrl = new URL("/kokoro/kokoro.web.js", window.location.origin).href;
+    const { KokoroTTS, env } = (await import(
+      /* @vite-ignore */ kokoroUrl
+    )) as typeof import("kokoro-js");
     // Serve ONNX Runtime Web's JS/WASM from our own origin instead of the
     // library's default jsDelivr CDN (keeps CSP strict and offline-capable).
     if (typeof window !== "undefined") {
