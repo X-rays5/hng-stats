@@ -37,6 +37,9 @@ export interface AlertAudioSettings {
   kokoroVoice: string;
   speechRate: number;
   volume: number;
+  notifyRunning: boolean;
+  notifyEnding: boolean;
+  notifyEnded: boolean;
 }
 
 function clampSpeechRate(value: unknown): number {
@@ -60,6 +63,9 @@ function readAlertSettings(): AlertAudioSettings {
     kokoroVoice: "af_heart",
     speechRate: 1,
     volume: 0.8,
+    notifyRunning: true,
+    notifyEnding: true,
+    notifyEnded: true,
   };
   if (typeof window === "undefined") return defaults;
   try {
@@ -80,6 +86,9 @@ function readAlertSettings(): AlertAudioSettings {
           : defaults.kokoroVoice,
       speechRate: clampSpeechRate(value.speechRate),
       volume: clampVolume(value.volume),
+      notifyRunning: value.notifyRunning !== false,
+      notifyEnding: value.notifyEnding !== false,
+      notifyEnded: value.notifyEnded !== false,
     };
   } catch {
     return defaults;
@@ -265,8 +274,10 @@ function primeAlertAudio() {
   }
 }
 
+type BattleAlertEvent = "running" | "ending" | "ended";
+
 function playAlertPing(
-  state: "ending" | "ended",
+  state: BattleAlertEvent,
   settings: AlertAudioSettings = {
     soundEnabled: true,
     ttsEnabled: false,
@@ -275,6 +286,9 @@ function playAlertPing(
     kokoroVoice: "af_heart",
     speechRate: 1,
     volume: 0.8,
+    notifyRunning: true,
+    notifyEnding: true,
+    notifyEnded: true,
   },
 ) {
   if (!settings.soundEnabled) return;
@@ -286,15 +300,20 @@ function playAlertPing(
   const schedule = () => {
     const now = context.currentTime;
     const tones =
-      state === "ending"
+      state === "running"
         ? [
-            { frequency: 880, at: 0, duration: 0.18 },
-            { frequency: 1174.66, at: 0.22, duration: 0.3 },
+            { frequency: 659.25, at: 0, duration: 0.14 },
+            { frequency: 880, at: 0.17, duration: 0.22 },
           ]
-        : [
-            { frequency: 783.99, at: 0, duration: 0.18 },
-            { frequency: 587.33, at: 0.22, duration: 0.4 },
-          ];
+        : state === "ending"
+          ? [
+              { frequency: 880, at: 0, duration: 0.18 },
+              { frequency: 1174.66, at: 0.22, duration: 0.3 },
+            ]
+          : [
+              { frequency: 783.99, at: 0, duration: 0.18 },
+              { frequency: 587.33, at: 0, duration: 0.22 + 0.18 },
+            ];
     for (const tone of tones) {
       const oscillator = context.createOscillator();
       const gain = context.createGain();
@@ -364,13 +383,15 @@ function speakAlertText(text: string, settings: AlertAudioSettings) {
 
 function speakBattleAlert(
   watched: WatchedBattle,
-  state: "ending" | "ended",
+  state: BattleAlertEvent,
   settings: AlertAudioSettings,
 ) {
   const text =
-    state === "ending"
-      ? `Battle ending: ${watched.name}`
-      : `Battle ended: ${watched.name}`;
+    state === "running"
+      ? `Battle in action: ${watched.name}`
+      : state === "ending"
+        ? `Battle ending: ${watched.name}`
+        : `Battle ended: ${watched.name}`;
   speakAlertText(text, settings);
 }
 
@@ -429,7 +450,7 @@ async function getExistingPushSubscription(): Promise<PushSubscription | null> {
   }
 }
 
-function sendBrowserNotification(watched: WatchedBattle, state: "ending" | "ended") {
+function sendBrowserNotification(watched: WatchedBattle, state: BattleAlertEvent) {
   if (
     typeof window === "undefined" ||
     !("Notification" in window) ||
@@ -438,13 +459,17 @@ function sendBrowserNotification(watched: WatchedBattle, state: "ending" | "ende
     return;
   }
   const title =
-    state === "ending"
-      ? `Battle ending: ${watched.name}`
-      : `Battle ended: ${watched.name}`;
+    state === "running"
+      ? `Battle in action: ${watched.name}`
+      : state === "ending"
+        ? `Battle ending: ${watched.name}`
+        : `Battle ended: ${watched.name}`;
   const body =
-    state === "ending"
-      ? `${watched.name} has entered the ending phase.`
-      : `${watched.name} is no longer active.`;
+    state === "running"
+      ? `${watched.name} now has an active action game.`
+      : state === "ending"
+        ? `${watched.name} has entered the ending phase.`
+        : `${watched.name} is no longer active.`;
   try {
     const notification = new Notification(title, {
       body,
@@ -527,6 +552,12 @@ export function BattleAlertsProvider({
             : previous.speechRate,
         volume:
           patch.volume !== undefined ? clampVolume(patch.volume) : previous.volume,
+        notifyRunning:
+          patch.notifyRunning !== undefined ? patch.notifyRunning : previous.notifyRunning,
+        notifyEnding:
+          patch.notifyEnding !== undefined ? patch.notifyEnding : previous.notifyEnding,
+        notifyEnded:
+          patch.notifyEnded !== undefined ? patch.notifyEnded : previous.notifyEnded,
       };
       alertSettingsRef.current = next;
       writeAlertSettings(next);
@@ -561,12 +592,13 @@ export function BattleAlertsProvider({
 
     let changed = false;
     const next: WatchedBattle[] = [];
-    const alerts: Array<{ watch: WatchedBattle; state: "ending" | "ended" }> = [];
+    const alerts: Array<{ watch: WatchedBattle; state: BattleAlertEvent }> = [];
+    const settings = alertSettingsRef.current;
 
     for (const watch of current) {
       if (watch.warId && activeWarId && watch.warId !== activeWarId) {
         changed = true;
-        alerts.push({ watch, state: "ended" });
+        if (settings.notifyEnded) alerts.push({ watch, state: "ended" });
         continue;
       }
       const resolved = resolveBattleWatchState(warMap, watch.battlefieldId);
@@ -575,10 +607,12 @@ export function BattleAlertsProvider({
         continue;
       }
       changed = true;
-      if (resolved === "ending" && watch.state !== "ending" && watch.state !== "ended") {
-        alerts.push({ watch, state: "ending" });
+      if (resolved === "running" && watch.state === "starting") {
+        if (settings.notifyRunning) alerts.push({ watch, state: "running" });
+      } else if (resolved === "ending" && watch.state !== "ending" && watch.state !== "ended") {
+        if (settings.notifyEnding) alerts.push({ watch, state: "ending" });
       } else if (resolved === "ended") {
-        alerts.push({ watch, state: "ended" });
+        if (settings.notifyEnded) alerts.push({ watch, state: "ended" });
         continue;
       }
       next.push({ ...watch, state: resolved });
@@ -587,22 +621,32 @@ export function BattleAlertsProvider({
     if (!changed) return;
     commitWatches(next);
     for (const alert of alerts) {
+      const title =
+        alert.state === "running"
+          ? `Battle in action: ${alert.watch.name}`
+          : alert.state === "ending"
+            ? `Battle ending: ${alert.watch.name}`
+            : `Battle ended: ${alert.watch.name}`;
+      const message =
+        alert.state === "running"
+          ? `${alert.watch.name} now has an active action game.`
+          : alert.state === "ending"
+            ? `${alert.watch.name} has entered the ending phase.`
+            : `${alert.watch.name} is no longer active.`;
       notify({
         key: `battle-alert-${alert.watch.battlefieldId}-${alert.state}`,
-        title:
-          alert.state === "ending"
-            ? `Battle ending: ${alert.watch.name}`
-            : `Battle ended: ${alert.watch.name}`,
-        message:
-          alert.state === "ending"
-            ? `${alert.watch.name} has entered the ending phase.`
-            : `${alert.watch.name} is no longer active.`,
-        variant: alert.state === "ending" ? "warning" : "default",
+        title,
+        message,
+        variant:
+          alert.state === "running"
+            ? "success"
+            : alert.state === "ending"
+              ? "warning"
+              : "default",
       });
       if (!alert.watch.push) {
         sendBrowserNotification(alert.watch, alert.state);
       }
-      const settings = alertSettingsRef.current;
       playAlertPing(alert.state, settings);
       speakBattleAlert(alert.watch, alert.state, settings);
     }

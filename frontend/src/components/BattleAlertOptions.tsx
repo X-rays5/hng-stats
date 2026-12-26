@@ -83,7 +83,7 @@ export function BattleAlertOptions() {
         <div
           role="dialog"
           aria-label="Alert sound and text-to-speech options"
-          className="hng-popover-in absolute top-[calc(100%+8px)] right-0 z-50 w-[min(310px,calc(100vw-2rem))] border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 text-left shadow-[4px_4px_0_var(--shadow-hard)]"
+          className="hng-popover-in absolute top-[calc(100%+8px)] right-0 z-50 max-h-[min(640px,calc(100vh-120px))] w-[min(310px,calc(100vw-2rem))] overflow-y-auto border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 text-left shadow-[4px_4px_0_var(--shadow-hard)]"
         >
           <div className="font-mono text-[11px] font-black tracking-[0.08em] text-[var(--text)] uppercase">
             Alert options
@@ -127,6 +127,45 @@ export function BattleAlertOptions() {
               className="h-2 w-full cursor-pointer accent-[var(--accent)]"
             />
           </label>
+
+          <div className="mt-3 border-t border-[var(--border)] pt-3">
+            <div className="font-mono text-[10px] font-black tracking-[0.08em] text-[var(--text-secondary)] uppercase">
+              Notify me when
+            </div>
+            <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-secondary)] uppercase">
+              <span>Battle goes into action</span>
+              <input
+                type="checkbox"
+                checked={alertSettings.notifyRunning}
+                onChange={(event) =>
+                  updateAlertSettings({ notifyRunning: event.target.checked })
+                }
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+            </label>
+            <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-secondary)] uppercase">
+              <span>Battle enters ending phase</span>
+              <input
+                type="checkbox"
+                checked={alertSettings.notifyEnding}
+                onChange={(event) =>
+                  updateAlertSettings({ notifyEnding: event.target.checked })
+                }
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+            </label>
+            <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-secondary)] uppercase">
+              <span>Battle ends</span>
+              <input
+                type="checkbox"
+                checked={alertSettings.notifyEnded}
+                onChange={(event) =>
+                  updateAlertSettings({ notifyEnded: event.target.checked })
+                }
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+            </label>
+          </div>
 
           <label className="mt-3 flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
             Engine
