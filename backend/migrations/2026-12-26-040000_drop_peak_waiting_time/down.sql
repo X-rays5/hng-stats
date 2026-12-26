@@ -1,0 +1,1 @@
+ALTER TABLE monitor_samples ADD COLUMN IF NOT EXISTS peak_waiting_time DOUBLE PRECISION;

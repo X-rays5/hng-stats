@@ -58,7 +58,6 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
   const reserved = monitor?.hosting.reserved ?? 0;
   const running = monitor?.hosting.runningServers ?? 0;
   const avgWait = monitor?.waiting.avgWait ?? null;
-  const peakWait = monitor?.waiting.peakWait ?? null;
 
   return (
     <Card className={cn("flex min-w-0 flex-col", className)}>
@@ -93,21 +92,13 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-px border border-[var(--border)] bg-[var(--border)]">
+            <div className="grid grid-cols-1 gap-px border border-[var(--border)] bg-[var(--border)]">
               <div className="bg-[var(--surface)] px-3 py-3">
                 <div className="font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
                   Avg wait
                 </div>
                 <div className="mt-1 font-sans text-[22px] leading-none font-black tracking-[-0.03em] text-[var(--text)] tabular-nums">
-                  {avgWait !== null ? <AnimatedValue value={`${formatAverage(avgWait)}s`} /> : "—"}
-                </div>
-              </div>
-              <div className="bg-[var(--surface)] px-3 py-3">
-                <div className="font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
-                  Peak wait
-                </div>
-                <div className="mt-1 font-sans text-[22px] leading-none font-black tracking-[-0.03em] text-[var(--text)] tabular-nums">
-                  {peakWait !== null ? <AnimatedValue value={`${formatAverage(peakWait)}s`} /> : "—"}
+                  {avgWait !== null ? <AnimatedValue value={`${formatAverage(avgWait)}s`} /> : "-"}
                 </div>
               </div>
             </div>

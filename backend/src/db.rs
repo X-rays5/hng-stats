@@ -175,7 +175,6 @@ pub const MONITOR_COLUMNS: &[&str] = &[
     "waiting_entries",
     "waiting_count",
     "avg_waiting_time",
-    "peak_waiting_time",
     "auto_open_training",
     "auto_running_training",
     "auto_open_capture_infantry",
@@ -285,7 +284,6 @@ pub const HISTORY_KEYS: &[&str] = &[
     "waitingEntries",
     "waitingCount",
     "avgWaitingTime",
-    "peakWaitingTime",
     "autoOpenTraining",
     "autoRunningTraining",
     "autoOpenCaptureInfantry",
@@ -1138,11 +1136,6 @@ pub fn build_monitor_json(snapshot: &Snapshot) -> Option<Value> {
         &mut map,
         "avg_waiting_time",
         monitor.and_then(|m| m.waiting.avg_wait),
-    );
-    insert_f64(
-        &mut map,
-        "peak_waiting_time",
-        monitor.and_then(|m| m.waiting.peak_wait),
     );
     let auto = monitor.and_then(|m| m.auto_generated.as_ref());
     insert_i64(

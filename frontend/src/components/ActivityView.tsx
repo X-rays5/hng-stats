@@ -97,11 +97,8 @@ export function ActivityView({
         tag: "03",
         group: "matchmaking",
         label: "Waiting Time",
-        description: "Average and peak queue wait time in seconds.",
-        series: [
-          seriesDef("avgWaitingTime", "Average wait", palette.accent, false, "s"),
-          seriesDef("peakWaitingTime", "Peak wait", palette.warning, false, "s"),
-        ],
+        description: "Average queue wait time in seconds.",
+        series: [seriesDef("avgWaitingTime", "Average wait", palette.accent, false, "s")],
         summary: { key: "avgWaitingTime", label: "Latest average wait" },
       },
       {
@@ -217,11 +214,7 @@ export function ActivityView({
                 ? `${formatAverage(monitor.waiting.avgWait)}s`
                 : "-"
             }
-            sublabel={
-              monitor?.waiting.peakWait !== null && monitor?.waiting.peakWait !== undefined
-                ? `peak ${formatAverage(monitor.waiting.peakWait)}s`
-                : "peak wait unavailable"
-            }
+            sublabel="weighted across queue entries"
             markColor={palette.warning}
           />
           <StatCard

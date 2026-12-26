@@ -206,7 +206,6 @@ pub struct MonitorWaitingSummary {
     pub entries: i64,
     pub count: i64,
     pub avg_wait: Option<f64>,
-    pub peak_wait: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

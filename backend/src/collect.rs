@@ -357,7 +357,7 @@ pub fn dedupe_waiting_times(waiting_times: &[MonitorWaitingTime]) -> Vec<Monitor
     let mut groups: HashMap<String, MonitorWaitingTime> = HashMap::new();
     for waiting in waiting_times {
         let key = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}",
             waiting.character_template_id,
             waiting.faction_template_id,
             waiting.command_template_id,
@@ -365,8 +365,7 @@ pub fn dedupe_waiting_times(waiting_times: &[MonitorWaitingTime]) -> Vec<Monitor
             waiting.mission_preset_id,
             waiting.player_tier,
             if waiting.only_war_missions { 1 } else { 0 },
-            canonical_wait_float(waiting.average_waiting_time),
-            canonical_wait_float(waiting.peak_waiting_time)
+            canonical_wait_float(waiting.average_waiting_time)
         );
         match groups.get(&key) {
             Some(existing) if existing.count >= waiting.count => {}
@@ -459,7 +458,7 @@ pub(crate) fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<Mon
     let waiting_count: i64 = waiting_groups.iter().map(|w| w.count.max(0)).sum();
     let finite_wait_groups: Vec<&MonitorWaitingTime> = waiting_groups
         .iter()
-        .filter(|w| w.average_waiting_time.is_finite() && w.peak_waiting_time.is_finite())
+        .filter(|w| w.average_waiting_time.is_finite())
         .collect();
     let weighted_wait: f64 = finite_wait_groups
         .iter()
@@ -472,14 +471,6 @@ pub(crate) fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<Mon
     } else {
         None
     };
-    let peak_values: Vec<f64> = waiting_groups
-        .iter()
-        .map(|w| w.peak_waiting_time as f64)
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .collect();
-    let peak_wait = peak_values
-        .into_iter()
-        .fold(None::<f64>, |acc, v| Some(acc.map_or(v, |a| a.max(v))));
 
     Some(MonitorSnapshot {
         players_in_queue: monitor.players_in_queue,
@@ -492,7 +483,6 @@ pub(crate) fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<Mon
             entries: waiting_groups.len() as i64,
             count: waiting_count,
             avg_wait,
-            peak_wait,
         },
         auto_generated: monitor.auto_generated_missions,
         currency: monitor.currency,
@@ -1559,7 +1549,6 @@ mod tests {
         let monitor = MonitorLoad {
             waiting_times: vec![MonitorWaitingTime {
                 average_waiting_time: f32::NAN,
-                peak_waiting_time: f32::INFINITY,
                 count: 3,
                 ..Default::default()
             }],
@@ -1567,7 +1556,6 @@ mod tests {
         };
         let snapshot = build_monitor_snapshot(Some(monitor)).expect("monitor snapshot");
         assert!(snapshot.waiting.avg_wait.is_none());
-        assert!(snapshot.waiting.peak_wait.is_none());
     }
 
     #[test]
@@ -1580,7 +1568,7 @@ mod tests {
             mission_preset_id: "300".to_string(),
             player_tier: 2,
             average_waiting_time: 12.5,
-            peak_waiting_time: 45.25,
+            peak_waiting_time: 0.0,
             count: 8,
             only_war_missions: true,
             hosting_center_name: "center-a".to_string(),
