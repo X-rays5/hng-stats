@@ -1,0 +1,15 @@
+# HNG // Stats
+
+> Live Heroes & Generals war telemetry, interactive war map, and assault deployment advisor.
+
+## Application views
+
+- War map: faction territory, battlefields, skirmishes, and live action-game markers.
+- Deployment advisor: ranked assault targets, distribution plans, manual deployment commitments, and per-line battle advice.
+- War history: faction standings, victory points, casualties, and war playback.
+
+## Resources
+
+- [Repository](https://github.com/X-Rays5/hng-stats)
+- [README](https://github.com/X-Rays5/hng-stats/blob/main/README.md)
+- [Technical Reference](https://github.com/X-Rays5/hng-stats/blob/main/docs/REFERENCE.md)

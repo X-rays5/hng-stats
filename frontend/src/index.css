@@ -13,7 +13,7 @@
   --invert-fg: #fafafa;
   --text: #09090b;
   --text-secondary: #52525b;
-  --text-muted: #71717a;
+  --text-muted: #6b6b73;
   --accent: #18181b;
   --accent-fg: #fafafa;
   --success: #00a86b;
@@ -39,7 +39,7 @@
   --invert-fg: #fafafa;
   --text: #f5f5f5;
   --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-muted: #8a8a95;
   --accent: #a1a1aa;
   --accent-fg: #09090b;
   --success: #2bd576;
@@ -63,6 +63,10 @@
 * {
   border-color: var(--border);
   border-radius: 0;
+}
+
+html {
+  scrollbar-gutter: stable;
 }
 
 html,

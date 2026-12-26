@@ -1,0 +1,20 @@
+{
+  "specVersion": "0.91",
+  "entries": [
+    {
+      "identifier": "urn:air:sunrise.scheenen.dev:hng-stats:web",
+      "displayName": "HNG // Stats",
+      "type": "application/agent-skills+md",
+      "url": "https://sunrise.scheenen.dev/llms.txt",
+      "description": "Live Heroes & Generals war telemetry dashboard, interactive war map, war history, and assault deployment advisor.",
+      "capabilities": ["WarStats", "WarMap", "DeploymentAdvisor"],
+      "representativeQueries": [
+        "Show live Heroes & Generals war stats and faction standings",
+        "Open the interactive Heroes & Generals war map",
+        "Which assault battles should I deploy my ATs to?",
+        "Show recent war history and victory point trends",
+        "Check live server status and players online"
+      ]
+    }
+  ]
+}

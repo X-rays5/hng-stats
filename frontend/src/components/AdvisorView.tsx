@@ -499,9 +499,9 @@ function DetailPanel({
 }) {
   return (
     <div className={cn("border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4", className)}>
-      <h4 className="border-b border-[var(--border)] pb-2 font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
+      <h3 className="border-b border-[var(--border)] pb-2 font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
         {title}
-      </h4>
+      </h3>
       <div className="mt-2.5 space-y-1.5">{children}</div>
     </div>
   );
@@ -539,9 +539,9 @@ function Panel({
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--border-hard)] px-4 py-3">
-        <h3 className="font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
+        <h2 className="font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
           {title}
-        </h3>
+        </h2>
         {meta ? <div className="flex flex-wrap items-center gap-2">{meta}</div> : null}
       </div>
       <div className={bodyClassName}>{children}</div>
@@ -1746,9 +1746,9 @@ function CandidateDetails({
 
           <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5">
-              <h4 className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
+              <h3 className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
                 Resource ledger
-              </h4>
+              </h3>
               <span className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 Weights: WF {weights.warfund}% / Material {weights.material}% / Activity {weights.activity}%
               </span>
@@ -1936,9 +1936,9 @@ function AssaultBoardPanel({
       <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h4 className="font-sans text-[12px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
+            <h3 className="font-sans text-[12px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
               Distribution Plan
-            </h4>
+            </h3>
             <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[var(--text-secondary)]">
               Greedy marginal allocation by expected net WF. Planned battles are marked inside the ranked list with
               their line, pool shift, captured share, net WF, and morale cost.
@@ -1997,9 +1997,9 @@ function AssaultBoardPanel({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
-        <h4 className="font-sans text-[11px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
+        <h3 className="font-sans text-[11px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
           {planFilter === "planned" ? `Planned Deployments // ${unitType.label}` : `Ranked Battles // ${unitType.label}`}
-        </h4>
+        </h3>
         <span className="font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
           {planFilter === "planned"
             ? `${formatNumber(plannedEntries.length)} PLANNED // SORTED BY EXPECTED NET WF`
