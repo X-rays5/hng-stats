@@ -86,10 +86,12 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-button,
-input,
-select {
-  font: inherit;
+@layer base {
+  button,
+  input,
+  select {
+    font: inherit;
+  }
 }
 
 .tabular-nums {
