@@ -88,6 +88,7 @@ export function ActivityView({
         series("actionSessions", "In match", palette.success),
         series("lobbySessions", "In launcher", palette.neutral),
       ],
+      summary: { key: "concurrentSessions", label: "Latest concurrent sessions" },
     },
     {
       id: "queue",
@@ -96,6 +97,7 @@ export function ActivityView({
       label: "Matchmaking Queue",
       description: "Players waiting in the matchmaking queue.",
       series: [series("waitingCount", "Waiting players", palette.warning)],
+      summary: { label: "Latest waiting players" },
     },
     {
       id: "wait",
@@ -107,6 +109,7 @@ export function ActivityView({
         series("avgWaitingTime", "Average wait", palette.accent, false, "s"),
         series("peakWaitingTime", "Peak wait", palette.warning, false, "s"),
       ],
+      summary: { key: "avgWaitingTime", label: "Latest average wait" },
     },
     {
       id: "capacity",
@@ -120,6 +123,7 @@ export function ActivityView({
         series("actionCapacityReserved", "Reserved", palette.warning),
         series("actionRunningServers", "Action servers", palette.neutral),
       ],
+      summary: { key: "actionRunningServers", label: "Latest running servers" },
     },
     {
       id: "utilisation",
@@ -128,6 +132,7 @@ export function ActivityView({
       label: "Action Utilisation",
       description: "Share of action-server capacity currently in use.",
       series: [series("actionUtilizationPct", "Utilisation", palette.accent, false, "%")],
+      summary: { key: "actionUtilizationPct", label: "Latest utilisation" },
     },
     {
       id: "players",
@@ -136,6 +141,7 @@ export function ActivityView({
       label: "Players in Action",
       description: "Players currently inside running action games.",
       series: [series("actionPlayers", "Players in action", palette.accent)],
+      summary: { key: "actionPlayers", label: "Latest players in action" },
     },
     {
       id: "missions",
@@ -149,6 +155,11 @@ export function ActivityView({
         series("totalAssaultMissions", "Assault total", palette.neutralSoft, true),
         series("activeAssaultMissions", "Assault active", palette.warning),
       ],
+      summary: {
+        mode: "sumKeys",
+        keys: ["activeSkirmishMissions", "activeAssaultMissions"],
+        label: "Latest active missions",
+      },
     },
     {
       id: "auto",
@@ -157,6 +168,7 @@ export function ActivityView({
       label: "Server-Created Action Games",
       description: "Running auto-generated action games across all mission types.",
       series: [series("autoRunningTotal", "Running action games", palette.accent)],
+      summary: { key: "autoRunningTotal", label: "Latest running games" },
     },
   ];
 

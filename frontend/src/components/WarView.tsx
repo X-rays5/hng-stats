@@ -168,21 +168,21 @@ export function WarView({
   ];
 
   const trendMetrics: ExplorerMetric[] = [
-    { id: "online", tag: "01", group: "territory", label: "Faction Online", description: "Faction online counts from the game monitor.", series: monitorOnlineSeries },
-    { id: "signups", tag: "02", group: "territory", label: "Faction War Signups", description: "War signups and share by faction.", series: factionSeries("WarPlayers", undefined, "WarShare") },
-    { id: "victory", tag: "03", group: "territory", label: "Faction Victory Points", description: "Victory points and share by faction.", series: factionSeries("VictoryPoints", undefined, "VpShare") },
-    { id: "battlefields", tag: "04", group: "territory", label: "Battlefields Controlled", description: "Battlefields held and share by faction.", series: factionSeries("Battlefields", undefined, "BfShare") },
-    { id: "won", tag: "05", group: "battles", label: "Battles Won", description: "Battles won by faction.", series: factionSeries("BattlesWon") },
-    { id: "lost", tag: "06", group: "battles", label: "Battles Lost", description: "Battles lost by faction.", series: factionSeries("BattlesLost") },
-    { id: "casualties", tag: "07", group: "losses", label: "Total Casualties", description: "All casualties by faction.", series: factionSeries("Casualties") },
-    { id: "infantry-lost", tag: "08", group: "losses", label: "Infantry Lost", description: "Infantry losses by faction.", series: factionSeries("InfantryLost") },
-    { id: "vehicles-lost", tag: "09", group: "losses", label: "Vehicles Lost", description: "Vehicle losses by faction.", series: factionSeries("VehiclesLost") },
-    { id: "tanks-lost", tag: "10", group: "losses", label: "Tanks Lost", description: "Tank losses by faction.", series: factionSeries("TanksLost") },
-    { id: "planes-lost", tag: "11", group: "losses", label: "Planes Lost", description: "Aircraft losses by faction.", series: factionSeries("PlanesLost") },
-    { id: "cp-total", tag: "12", group: "command", label: "Command Points Deployed", description: "Total command points deployed by faction.", series: factionSeries("CpTotal") },
-    { id: "cp-infantry", tag: "13", group: "command", label: "Command Points: Infantry", description: "Infantry command points deployed.", series: factionSeries("CpInfantry") },
-    { id: "cp-armor", tag: "14", group: "command", label: "Command Points: Armor", description: "Armor command points deployed.", series: factionSeries("CpArmor") },
-    { id: "cp-air", tag: "15", group: "command", label: "Command Points: Air", description: "Air command points deployed.", series: factionSeries("CpAir") },
+    { id: "online", tag: "01", group: "territory", label: "Faction Online", description: "Faction online counts from the game monitor.", series: monitorOnlineSeries, summary: { mode: "sum", label: "Latest total online" } },
+    { id: "signups", tag: "02", group: "territory", label: "Faction War Signups", description: "War signups and share by faction.", series: factionSeries("WarPlayers", undefined, "WarShare"), summary: { mode: "sum", label: "Latest total signups" } },
+    { id: "victory", tag: "03", group: "territory", label: "Faction Victory Points", description: "Victory points and share by faction.", series: factionSeries("VictoryPoints", undefined, "VpShare"), summary: { mode: "sum", label: "Latest total victory points" } },
+    { id: "battlefields", tag: "04", group: "territory", label: "Battlefields Controlled", description: "Battlefields held and share by faction.", series: factionSeries("Battlefields", undefined, "BfShare"), summary: { mode: "sum", label: "Latest total battlefields" } },
+    { id: "won", tag: "05", group: "battles", label: "Battles Won", description: "Battles won by faction.", series: factionSeries("BattlesWon"), summary: { mode: "sum", label: "Latest total battles won" } },
+    { id: "lost", tag: "06", group: "battles", label: "Battles Lost", description: "Battles lost by faction.", series: factionSeries("BattlesLost"), summary: { mode: "sum", label: "Latest total battles lost" } },
+    { id: "casualties", tag: "07", group: "losses", label: "Total Casualties", description: "All casualties by faction.", series: factionSeries("Casualties"), summary: { mode: "sum", label: "Latest total casualties" } },
+    { id: "infantry-lost", tag: "08", group: "losses", label: "Infantry Lost", description: "Infantry losses by faction.", series: factionSeries("InfantryLost"), summary: { mode: "sum", label: "Latest infantry losses" } },
+    { id: "vehicles-lost", tag: "09", group: "losses", label: "Vehicles Lost", description: "Vehicle losses by faction.", series: factionSeries("VehiclesLost"), summary: { mode: "sum", label: "Latest vehicle losses" } },
+    { id: "tanks-lost", tag: "10", group: "losses", label: "Tanks Lost", description: "Tank losses by faction.", series: factionSeries("TanksLost"), summary: { mode: "sum", label: "Latest tank losses" } },
+    { id: "planes-lost", tag: "11", group: "losses", label: "Planes Lost", description: "Aircraft losses by faction.", series: factionSeries("PlanesLost"), summary: { mode: "sum", label: "Latest plane losses" } },
+    { id: "cp-total", tag: "12", group: "command", label: "Command Points Deployed", description: "Total command points deployed by faction.", series: factionSeries("CpTotal"), summary: { mode: "sum", label: "Latest command points" } },
+    { id: "cp-infantry", tag: "13", group: "command", label: "Command Points: Infantry", description: "Infantry command points deployed.", series: factionSeries("CpInfantry"), summary: { mode: "sum", label: "Latest infantry command points" } },
+    { id: "cp-armor", tag: "14", group: "command", label: "Command Points: Armor", description: "Armor command points deployed.", series: factionSeries("CpArmor"), summary: { mode: "sum", label: "Latest armor command points" } },
+    { id: "cp-air", tag: "15", group: "command", label: "Command Points: Air", description: "Air command points deployed.", series: factionSeries("CpAir"), summary: { mode: "sum", label: "Latest air command points" } },
   ];
 
   const resourceRows = useMemo<ResourceRow[]>(() => {

@@ -112,6 +112,7 @@ export function Dashboard({
       label: "Faction Online",
       description: "Online players by game faction plus players outside a faction.",
       series: factionOnlineSeries,
+      summary: { mode: "sum", label: "Latest total online" },
     },
     {
       id: "war-signups",
@@ -119,6 +120,7 @@ export function Dashboard({
       label: "Faction War Signups",
       description: "War signups and current share by faction.",
       series: factionWarSeries,
+      summary: { mode: "sum", label: "Latest total signups" },
     },
     {
       id: "battlefields",
@@ -126,6 +128,7 @@ export function Dashboard({
       label: "Battlefields Controlled",
       description: "Battlefield control over the selected range.",
       series: battlefieldSeries,
+      summary: { mode: "sum", label: "Latest total battlefields" },
     },
   ];
 

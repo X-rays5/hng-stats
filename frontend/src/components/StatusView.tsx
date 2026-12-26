@@ -283,6 +283,7 @@ export function StatusView({
       label: "Fleet Uptime",
       description: "Overall monitored fleet uptime percentage across the selected range.",
       series: uptimeSeries,
+      summary: { key: "uptimePct", label: "Latest fleet uptime" },
     },
     {
       id: "category-uptime",
@@ -290,6 +291,7 @@ export function StatusView({
       label: "Uptime by Category",
       description: "Uptime split by game, chat, file, action, and web services.",
       series: categoryUptimeSeries,
+      summary: { key: "gameUptime", label: "Latest Game uptime" },
     },
     {
       id: "category-latency",
@@ -297,6 +299,7 @@ export function StatusView({
       label: "Average Latency by Category",
       description: "Average probing latency in milliseconds for each service category.",
       series: categoryLatencySeries,
+      summary: { key: "gameLatency", label: "Latest Game latency" },
     },
   ];
 

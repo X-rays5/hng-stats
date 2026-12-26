@@ -10,6 +10,16 @@ import type { Palette } from "@/lib/colors";
 import { formatAverage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+export interface ExplorerMetricSummary {
+  /** series = one series (default first / key); sum = all series; sumKeys = specific keys. */
+  mode?: "series" | "sum" | "sumKeys";
+  key?: string;
+  keys?: string[];
+  /** Label shown above the headline number, e.g. "Latest total signups". */
+  label?: string;
+  suffix?: string;
+}
+
 export interface ExplorerMetric {
   id: string;
   label: string;
@@ -17,6 +27,7 @@ export interface ExplorerMetric {
   description?: string;
   group?: string;
   series: SeriesDef[];
+  summary?: ExplorerMetricSummary;
 }
 
 export interface ExplorerGroup {
@@ -43,6 +54,36 @@ function latestValueFor(row: HistoryRow | undefined, key: string): number | null
   if (!row) return null;
   const value = row[key];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function summaryValueFor(metric: ExplorerMetric, row: HistoryRow | undefined): number | null {
+  if (!row) return null;
+  const summary = metric.summary;
+  const mode = summary?.mode ?? "series";
+  const keys =
+    mode === "sum"
+      ? metric.series.map((series) => series.key)
+      : mode === "sumKeys"
+        ? summary?.keys ?? []
+        : [summary?.key ?? metric.series[0]?.key ?? ""];
+  let total = 0;
+  let found = false;
+  for (const key of keys) {
+    const value = latestValueFor(row, key);
+    if (value !== null) {
+      total += value;
+      found = true;
+    }
+  }
+  return found ? total : null;
+}
+
+function summarySuffixFor(metric: ExplorerMetric): string {
+  const summary = metric.summary;
+  if (summary?.suffix) return summary.suffix;
+  if ((summary?.mode ?? "series") !== "series") return "";
+  const key = summary?.key ?? metric.series[0]?.key;
+  return metric.series.find((series) => series.key === key)?.suffix ?? metric.series[0]?.suffix ?? "";
 }
 
 /**
@@ -83,11 +124,11 @@ export function MetricExplorer({
 
   const latestRow = rows[rows.length - 1];
   const firstRow = rows[0];
-  const primarySeries = activeMetric?.series[0];
-  const latest = primarySeries ? latestValueFor(latestRow, primarySeries.key) : null;
-  const first = primarySeries ? latestValueFor(firstRow, primarySeries.key) : null;
+  const latest = activeMetric ? summaryValueFor(activeMetric, latestRow) : null;
+  const first = activeMetric ? summaryValueFor(activeMetric, firstRow) : null;
   const delta = latest !== null && first !== null ? latest - first : null;
-  const deltaSuffix = primarySeries?.suffix ?? "";
+  const deltaSuffix = activeMetric ? summarySuffixFor(activeMetric) : "";
+  const summaryLabel = activeMetric?.summary?.label ?? "Latest";
 
   return (
     <Card className={cn("overflow-hidden", className)}>
@@ -142,9 +183,15 @@ export function MetricExplorer({
                   {emptyLabel}
                 </div>
               ) : (
-                visibleMetrics.map((metric, index) => {
+                <>
+                  <div className="flex items-center justify-between px-1 pb-1 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
+                    <span>Metric</span>
+                    <span>Latest</span>
+                  </div>
+                {visibleMetrics.map((metric, index) => {
                   const active = metric.id === activeMetric?.id;
-                  const value = latestValueFor(latestRow, metric.series[0]?.key ?? "");
+                  const value = summaryValueFor(metric, latestRow);
+                  const valueSuffix = summarySuffixFor(metric);
                   return (
                     <button
                       key={metric.id}
@@ -183,18 +230,20 @@ export function MetricExplorer({
                       </span>
                       {value !== null ? (
                         <span
+                          title={metric.summary?.label ?? "Latest"}
                           className={cn(
                             "shrink-0 font-mono text-[10px] font-bold tabular-nums",
                             active ? "opacity-90" : "text-[var(--text-secondary)]",
                           )}
                         >
                           {formatAverage(value)}
-                          {metric.series[0]?.suffix ?? ""}
+                          {valueSuffix}
                         </span>
                       ) : null}
                     </button>
                   );
-                })
+                })}
+                </>
               )}
             </div>
           </div>
@@ -214,7 +263,10 @@ export function MetricExplorer({
                       </p>
                     ) : null}
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
+                  <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                    <div className="font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
+                      {summaryLabel}
+                    </div>
                     <div className="font-sans text-[26px] leading-none font-black tracking-[-0.04em] text-[var(--text)] tabular-nums sm:text-[30px]">
                       {latest !== null ? (
                         <AnimatedValue value={`${formatAverage(latest)}${deltaSuffix}`} />
@@ -240,7 +292,7 @@ export function MetricExplorer({
                         ) : null}
                         {delta > 0 ? "+" : delta < 0 ? "−" : ""}
                         {formatAverage(Math.abs(delta))}
-                        {deltaSuffix} over range
+                        {deltaSuffix} since range start
                       </span>
                     ) : null}
                   </div>

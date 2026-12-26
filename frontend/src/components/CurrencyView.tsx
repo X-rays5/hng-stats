@@ -65,6 +65,7 @@ export function CurrencyView({
         series("avgGoldAvailable", "Average", palette.warning),
         series("medianGoldAvailable", "Median", palette.neutralSoft, true),
       ],
+      summary: { key: "avgGoldAvailable", label: "Latest average Gold" },
     },
     {
       id: "credits",
@@ -75,6 +76,7 @@ export function CurrencyView({
         series("avgCreditsAvailable", "Average", palette.accent),
         series("medianCreditsAvailable", "Median", palette.neutralSoft, true),
       ],
+      summary: { key: "avgCreditsAvailable", label: "Latest average Credits" },
     },
     {
       id: "warfunds",
@@ -85,6 +87,7 @@ export function CurrencyView({
         series("avgWarfundsAvailable", "Average", palette.success),
         series("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
       ],
+      summary: { key: "avgWarfundsAvailable", label: "Latest average Warfunds" },
     },
   ];
 

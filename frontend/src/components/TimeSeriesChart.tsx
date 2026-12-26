@@ -113,7 +113,7 @@ function ChartTooltip(props: {
 
 export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 260 }: TimeSeriesChartProps) {
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
-  const [showFullScale, setShowFullScale] = useState(false);
+  const [showFullScale, setShowFullScale] = useState(true);
 
   if (rows.length === 0) {
     return (
@@ -154,6 +154,9 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
         {series.map((s) => {
           const isHidden = hidden(s.key);
           const latestShare = s.shareKey ? latestRow[s.shareKey] : null;
+          const rawLatest = latestRow[s.key];
+          const latestValue =
+            typeof rawLatest === "number" && Number.isFinite(rawLatest) ? rawLatest : null;
           return (
             <button
               key={s.key}
@@ -177,9 +180,15 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                 style={isHidden ? undefined : { backgroundColor: s.color }}
               />
               <span className={isHidden ? "line-through" : undefined}>{s.label}</span>
-              {typeof latestShare === "number" && Number.isFinite(latestShare) ? (
+              {latestValue !== null ? (
                 <span className="font-medium">
-                  {formatAverage(latestShare)}%
+                  {formatAverage(latestValue)}
+                  {s.suffix ?? ""}
+                </span>
+              ) : null}
+              {typeof latestShare === "number" && Number.isFinite(latestShare) ? (
+                <span className="font-medium text-[var(--text-muted)]">
+                  ({formatAverage(latestShare)}%)
                 </span>
               ) : null}
             </button>
@@ -256,13 +265,13 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
             axisCapped ? (
               <>
                 <span>
-                  Y-axis capped at {formatNumber(outlierCap.upper)} // {formatNumber(outlierCap.outlierCount)} outlier
-                  {outlierCap.outlierCount === 1 ? "" : "s"} above
+                  Y-axis capped at {formatNumber(outlierCap.upper)} // {formatNumber(outlierCap.outlierCount)} value
+                  {outlierCap.outlierCount === 1 ? "" : "s"} above cap hidden
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowFullScale(true)}
-                  title="Show the full y-axis including outlier spikes"
+                  title="Show all values, including spikes above the cap"
                   className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--accent)] underline decoration-dotted underline-offset-2 hover:text-[var(--accent-strong)]"
                 >
                   Show full scale
@@ -274,10 +283,10 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                 <button
                   type="button"
                   onClick={() => setShowFullScale(false)}
-                  title="Cap the y-axis to keep normal values readable"
+                  title={`Cap the y-axis at ${formatNumber(outlierCap.upper)} to focus on the normal range; values above the cap are hidden`}
                   className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--accent)] underline decoration-dotted underline-offset-2 hover:text-[var(--accent-strong)]"
                 >
-                  Cap y-axis
+                  Cap outliers
                 </button>
               </>
             )

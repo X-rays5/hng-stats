@@ -79,11 +79,11 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
   const commandPointsSeries = series("CpTotal");
 
   const historyMetrics: ExplorerMetric[] = [
-    { id: "victory", tag: "H01", label: "Victory Points", description: "Victory points by faction across this war.", series: victorySeries },
-    { id: "battlefields", tag: "H02", label: "Battlefields Controlled", description: "Battlefields held by faction across this war.", series: battlefieldsSeries },
-    { id: "signups", tag: "H03", label: "Faction War Signups", description: "War signups by faction across this war.", series: warPlayersSeries },
-    { id: "casualties", tag: "H04", label: "Faction Total Casualties", description: "Total casualties by faction across this war.", series: casualtySeries },
-    { id: "command", tag: "H05", label: "Command Points Deployed", description: "Command points deployed by faction across this war.", series: commandPointsSeries },
+    { id: "victory", tag: "H01", label: "Victory Points", description: "Victory points by faction across this war.", series: victorySeries, summary: { mode: "sum", label: "Latest total victory points" } },
+    { id: "battlefields", tag: "H02", label: "Battlefields Controlled", description: "Battlefields held by faction across this war.", series: battlefieldsSeries, summary: { mode: "sum", label: "Latest total battlefields" } },
+    { id: "signups", tag: "H03", label: "Faction War Signups", description: "War signups by faction across this war.", series: warPlayersSeries, summary: { mode: "sum", label: "Latest total signups" } },
+    { id: "casualties", tag: "H04", label: "Faction Total Casualties", description: "Total casualties by faction across this war.", series: casualtySeries, summary: { mode: "sum", label: "Latest total casualties" } },
+    { id: "command", tag: "H05", label: "Command Points Deployed", description: "Command points deployed by faction across this war.", series: commandPointsSeries, summary: { mode: "sum", label: "Latest command points" } },
   ];
 
   const toggleWar = (warId: string) => {
