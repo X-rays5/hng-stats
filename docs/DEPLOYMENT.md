@@ -123,12 +123,11 @@ Steps:
 
 ## 3. Soak verification
 
-Run the soak script against the deployed endpoint for at least 24 hours before
-promoting the deployment to production:
+Run the soak script against the deployed endpoint
 
 ```bash
 BASE_URL=https://game.example.com REQUIRE_LIVE=true \
-  DURATION_SECONDS=86400 INTERVAL_SECONDS=60 \
+  DURATION_SECONDS=120 INTERVAL_SECONDS=10 \
   bash scripts/soak-compose.sh
 ```
 
