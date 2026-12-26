@@ -1366,12 +1366,14 @@ interface ReachabilityContext {
   battlefields: Map<string, number>;
   lineOwners: Map<string, number>;
   reachable: Set<string>;
+  activeBattles: Set<string>;
 }
 
 function buildReachabilityContext(
   snapshot: Snapshot | null | undefined,
   warMap: Snapshot["warMap"] | null | undefined,
   factionTemplateId: number,
+  activeBattles: Set<string>,
 ): ReachabilityContext {
   const battlefields = new Map(
     (warMap?.battlefields ?? []).map((battlefield) => [
@@ -1385,7 +1387,7 @@ function buildReachabilityContext(
   const live = battlefields.size > 0 && lineOwners.size > 0;
   const reachable = new Set<string>();
   if (!live) {
-    return { live, factionTemplateId, battlefields, lineOwners, reachable };
+    return { live, factionTemplateId, battlefields, lineOwners, reachable, activeBattles };
   }
 
   const war = snapshot?.wars?.find((candidate) =>
@@ -1398,21 +1400,18 @@ function buildReachabilityContext(
     .filter((id) => battlefields.get(id) === factionTemplateId);
   if (roots.length === 0) {
     roots = MAP_DATA.capitals
-      .filter(
-        (capital) =>
-          capital.defaultFactionTemplateId === factionTemplateId &&
-          battlefields.get(capital.battlefieldId) === factionTemplateId,
-      )
+      .filter((capital) => battlefields.get(capital.battlefieldId) === factionTemplateId)
       .map((capital) => capital.battlefieldId);
   }
-  if (roots.length === 0) {
-    roots = [...battlefields.entries()]
-      .filter(([, owner]) => owner === factionTemplateId)
-      .map(([id]) => id);
-  }
 
-  const queue = [...roots];
-  for (const root of roots) reachable.add(root);
+  // A town with an active battle can still be reinforced as an endpoint, but it
+  // cannot forward supply to other towns. Major cities remain supply sources,
+  // but only non-contested ones can seed the traversal.
+  const queue: string[] = [];
+  for (const root of roots) {
+    reachable.add(root);
+    if (!activeBattles.has(root)) queue.push(root);
+  }
   while (queue.length > 0) {
     const current = queue.shift()!;
     for (const edge of CONNECTION_ADJACENCY.get(current) ?? []) {
@@ -1420,10 +1419,12 @@ function buildReachabilityContext(
       if (battlefields.get(edge.other) !== factionTemplateId) continue;
       if (lineOwners.get(edge.lineId) !== factionTemplateId) continue;
       reachable.add(edge.other);
-      queue.push(edge.other);
+      if (!activeBattles.has(edge.other)) {
+        queue.push(edge.other);
+      }
     }
   }
-  return { live, factionTemplateId, battlefields, lineOwners, reachable };
+  return { live, factionTemplateId, battlefields, lineOwners, reachable, activeBattles };
 }
 
 function canReinforceBattle(context: ReachabilityContext, battlefieldId: string): boolean {
@@ -1433,11 +1434,12 @@ function canReinforceBattle(context: ReachabilityContext, battlefieldId: string)
   if (owner === context.factionTemplateId) {
     return context.reachable.has(battlefieldId);
   }
-  // Enemy/neutral target: need a reachable friendly neighbor and a friendly-owned
-  // supply line into the target.
+  // Enemy/neutral target: need a reachable friendly neighbor that is not itself
+  // locked in a battle state, plus a friendly-owned supply line into the target.
   for (const edge of CONNECTION_ADJACENCY.get(battlefieldId) ?? []) {
     if (
       context.reachable.has(edge.other) &&
+      !context.activeBattles.has(edge.other) &&
       context.lineOwners.get(edge.lineId) === context.factionTemplateId
     ) {
       return true;
@@ -1450,7 +1452,9 @@ function canReinforceSkirmish(context: ReachabilityContext, supplyLineId: string
   if (!context.live) return true;
   const connection = CONNECTIONS_BY_ID.get(supplyLineId);
   if (!connection) return true;
-  return context.reachable.has(connection.from) || context.reachable.has(connection.to);
+  const reachableEndpoint = (battlefieldId: string) =>
+    context.reachable.has(battlefieldId) && !context.activeBattles.has(battlefieldId);
+  return reachableEndpoint(connection.from) || reachableEndpoint(connection.to);
 }
 
 function isFriendlyResourceCritical(
@@ -1558,7 +1562,11 @@ export function buildAdvisorCandidates(
 
   const { battlefields, activeBattles, actionGames } = buildSectionInfo(warMap);
   const allowedIds = new Set(battlefields.map((battlefield) => battlefield.id));
-  const reachability = buildReachabilityContext(snapshot, warMap, factionTemplateId);
+  const reachability = buildReachabilityContext(snapshot, warMap, factionTemplateId, activeBattles);
+  // Flying ATs (aircraft and airborne troops) launch from owned airfields and
+  // can reach battles cut off from the ground supply network, so the supply
+  // reachability filter only applies to grounded units.
+  const isAirUnit = unitType.role === "air";
   const raw: RawCandidate[] = [];
   let excludedEnding = 0;
   let excludedUnreachable = 0;
@@ -1848,7 +1856,7 @@ export function buildAdvisorCandidates(
         actionGame,
         excludedFactionTemplateId: 0,
         sides: battle.resources ?? [],
-        reachable: canReinforceBattle(reachability, battle.battlefieldId),
+        reachable: isAirUnit || canReinforceBattle(reachability, battle.battlefieldId),
         isDefender,
       });
     }
