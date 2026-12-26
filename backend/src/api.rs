@@ -277,7 +277,10 @@ async fn push_subscribe(
         return json_error(StatusCode::BAD_REQUEST, &err.to_string());
     }
     let Some(snapshot) = latest_snapshot_for_push(&state).await else {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "No live snapshot available");
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "No live snapshot available",
+        );
     };
     let Some(war_map) = snapshot.war_map.as_ref() else {
         return json_error(StatusCode::SERVICE_UNAVAILABLE, "No live war map available");
@@ -310,7 +313,10 @@ async fn push_subscribe(
         ),
         Err(err) => {
             warn!(error = %err, "Push subscribe failed");
-            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to store push subscription")
+            json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to store push subscription",
+            )
         }
     }
 }
@@ -336,7 +342,10 @@ async fn push_unsubscribe(
         ),
         Err(err) => {
             warn!(error = %err, "Push unsubscribe failed");
-            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to remove push subscription")
+            json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to remove push subscription",
+            )
         }
     }
 }

@@ -6,11 +6,11 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use diesel::sql_types::{BigInt, Nullable, Text};
 use diesel_async::RunQueryDsl;
 use hkdf::Hkdf;
+use p256::PublicKey;
 use p256::ecdh::EphemeralSecret;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::elliptic_curve::sec1::ToEncodedPoint;
-use p256::PublicKey;
 use rand::RngCore;
 use rand::rngs::OsRng;
 use serde::Deserialize;
@@ -231,11 +231,7 @@ pub fn resolve_battle_state(
     {
         return Some(if game.ending { "ending" } else { "running" });
     }
-    if war_map
-        .active_battles
-        .iter()
-        .any(|id| id == battlefield_id)
-    {
+    if war_map.active_battles.iter().any(|id| id == battlefield_id) {
         return Some("starting");
     }
     Some("ended")
@@ -339,15 +335,13 @@ async fn mark_subscription_state(pool: &DbPool, id: i64, state: &str) -> Result<
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    diesel::sql_query(
-        "UPDATE push_subscriptions SET state = $1, updated_at = $2 WHERE id = $3",
-    )
-    .bind::<Text, _>(state)
-    .bind::<BigInt, _>(now)
-    .bind::<BigInt, _>(id)
-    .execute(&mut conn)
-    .await
-    .map_err(|e| anyhow!("update push subscription state failed: {e}"))?;
+    diesel::sql_query("UPDATE push_subscriptions SET state = $1, updated_at = $2 WHERE id = $3")
+        .bind::<Text, _>(state)
+        .bind::<BigInt, _>(now)
+        .bind::<BigInt, _>(id)
+        .execute(&mut conn)
+        .await
+        .map_err(|e| anyhow!("update push subscription state failed: {e}"))?;
     Ok(())
 }
 
@@ -426,8 +420,8 @@ fn build_encrypted_push(
     plaintext.extend_from_slice(message);
     plaintext.push(0x02);
 
-    let cipher = Aes128Gcm::new_from_slice(&content_key)
-        .map_err(|_| anyhow!("invalid AES key length"))?;
+    let cipher =
+        Aes128Gcm::new_from_slice(&content_key).map_err(|_| anyhow!("invalid AES key length"))?;
     let ciphertext = cipher
         .encrypt(&Nonce::from(nonce), plaintext.as_slice())
         .map_err(|_| anyhow!("AES-GCM encrypt failed"))?;
@@ -698,25 +692,29 @@ mod tests {
         let signature_bytes = URL_SAFE_NO_PAD.decode(parts[2]).unwrap();
         let signature = Signature::from_slice(&signature_bytes).unwrap();
         let verifying_key = VerifyingKey::from_sec1_bytes(&client.public_key_bytes).unwrap();
-        verifying_key.verify(signing_input.as_bytes(), &signature).unwrap();
+        verifying_key
+            .verify(signing_input.as_bytes(), &signature)
+            .unwrap();
     }
 
     #[test]
     fn resolves_active_battle_states() {
-        let mut war_map = WarMapSnapshot::default();
-        war_map.active_battles = vec!["1".to_string(), "2".to_string(), "3".to_string()];
-        war_map.action_games = vec![
-            crate::models::WarMapActionGame {
-                battlefield_id: "2".to_string(),
-                players: 4,
-                ending: false,
-            },
-            crate::models::WarMapActionGame {
-                battlefield_id: "3".to_string(),
-                players: 4,
-                ending: true,
-            },
-        ];
+        let war_map = WarMapSnapshot {
+            active_battles: vec!["1".to_string(), "2".to_string(), "3".to_string()],
+            action_games: vec![
+                crate::models::WarMapActionGame {
+                    battlefield_id: "2".to_string(),
+                    players: 4,
+                    ending: false,
+                },
+                crate::models::WarMapActionGame {
+                    battlefield_id: "3".to_string(),
+                    players: 4,
+                    ending: true,
+                },
+            ],
+            ..Default::default()
+        };
         assert_eq!(resolve_battle_state(&war_map, "1"), Some("starting"));
         assert_eq!(resolve_battle_state(&war_map, "2"), Some("running"));
         assert_eq!(resolve_battle_state(&war_map, "3"), Some("ending"));

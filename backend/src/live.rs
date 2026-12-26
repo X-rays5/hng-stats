@@ -1097,8 +1097,12 @@ impl LiveCollector {
                             let (resources, lines) =
                                 convert_mission_resources_with_lines(&details, &war);
                             let game = qualify_action_game(battlefield_id, &details);
-                            successful_battlefields
-                                .push((battlefield_id.clone(), resources, lines, game));
+                            successful_battlefields.push((
+                                battlefield_id.clone(),
+                                resources,
+                                lines,
+                                game,
+                            ));
                         }
                         Err(err) => {
                             warn!(error = %err, battle_id = %battle_id, "Decode mission details failed");

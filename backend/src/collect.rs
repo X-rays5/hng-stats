@@ -17,8 +17,8 @@ use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
     MonitorWaitingSummary, ServerAddress, ServerDetails, ServerStatusSample, Snapshot,
     WarMapActionGame, WarMapAssaultTeamCount, WarMapBattleLine, WarMapBattleResources,
-    WarMapBattlefield, WarMapFactionResources, WarMapResourceCount, WarMapSkirmish,
-    WarMapSnapshot, WarMapSupplyLine, WarStats,
+    WarMapBattlefield, WarMapFactionResources, WarMapResourceCount, WarMapSkirmish, WarMapSnapshot,
+    WarMapSupplyLine, WarStats,
 };
 use crate::net::BufferedTcp;
 use crate::settings::{SettingsDiscovery, address_to_string};
