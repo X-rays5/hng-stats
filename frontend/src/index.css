@@ -287,6 +287,206 @@ tbody tr {
   transition: background-color 120ms ease;
 }
 
+/* ————— Premium motion primitives ————— */
+
+@keyframes hng-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hng-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes hng-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hng-modal-backdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hng-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hng-chart-swap {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hng-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hng-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes hng-rule-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hng-accent-bar {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes hng-pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.hng-page > * {
+  animation: hng-reveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-page > *:nth-child(2) {
+  animation-delay: 45ms;
+}
+.hng-page > *:nth-child(3) {
+  animation-delay: 90ms;
+}
+.hng-page > *:nth-child(4) {
+  animation-delay: 135ms;
+}
+.hng-page > *:nth-child(5) {
+  animation-delay: 180ms;
+}
+.hng-page > *:nth-child(6) {
+  animation-delay: 225ms;
+}
+.hng-page > *:nth-child(n + 7) {
+  animation-delay: 270ms;
+}
+
+.hng-reveal {
+  animation: hng-reveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-delay-1 {
+  animation-delay: 70ms;
+}
+.hng-delay-2 {
+  animation-delay: 140ms;
+}
+.hng-delay-3 {
+  animation-delay: 210ms;
+}
+.hng-delay-4 {
+  animation-delay: 280ms;
+}
+
+.hng-toast-in {
+  animation: hng-toast-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-popover-in {
+  animation: hng-popover-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  transform-origin: top right;
+}
+
+.hng-modal-backdrop {
+  animation: hng-modal-backdrop 0.2s ease-out backwards;
+}
+
+.hng-modal-in {
+  animation: hng-modal-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-chart-swap {
+  animation: hng-chart-swap 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-detail-in {
+  animation: hng-detail-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-bar-grow {
+  transform-origin: left center;
+  animation: hng-bar-grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-rule-grow {
+  transform-origin: left center;
+  animation: hng-rule-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-accent-bar {
+  transform-origin: top center;
+  animation: hng-accent-bar 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.hng-pulse-soft {
+  animation: hng-pulse-soft 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hng-spinner,
   .hng-view-enter,
@@ -294,12 +494,28 @@ tbody tr {
   .hng-fade-in,
   .hng-stagger > *,
   .hng-skeleton,
-  .hng-progress-bar {
+  .hng-progress-bar,
+  .hng-page > *,
+  .hng-reveal,
+  .hng-toast-in,
+  .hng-popover-in,
+  .hng-modal-backdrop,
+  .hng-modal-in,
+  .hng-chart-swap,
+  .hng-detail-in,
+  .hng-bar-grow,
+  .hng-rule-grow,
+  .hng-accent-bar,
+  .hng-pulse-soft {
     animation: none;
   }
 
   .hng-card {
     transition: none;
+  }
+
+  .hng-section-title::after {
+    animation: none;
   }
 }
 
@@ -403,6 +619,8 @@ tbody tr {
   height: 1px;
   flex: 1;
   background: var(--border);
+  transform-origin: left center;
+  animation: hng-rule-grow 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .hng-num {

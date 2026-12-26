@@ -6,18 +6,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
-import { ChartCard } from "@/components/ChartCard";
-import { ChartGrid } from "@/components/ChartGrid";
 import { DataErrorState } from "@/components/DataErrorState";
 import { RetryButton } from "@/components/RetryButton";
-import { LoadingPanel } from "@/components/LoadingPanel";
+import { MetricExplorer, type ExplorerMetric } from "@/components/MetricExplorer";
 import { SectionTabs } from "@/components/SectionTabs";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
-import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { type SeriesDef } from "@/components/TimeSeriesChart";
 import { useNow } from "@/hooks/useNow";
 import { useStatusTrends } from "@/hooks/useStats";
 import type { HistoryRow, ServerSampleRow, StatusCategory, StatusLatest, StatusTrends, TimeRange } from "@/lib/api";
@@ -278,6 +276,30 @@ export function StatusView({
     series("webLatency", "Web", catColor.web, false, "ms"),
   ];
 
+  const explorerMetrics: ExplorerMetric[] = [
+    {
+      id: "uptime",
+      tag: "01",
+      label: "Fleet Uptime",
+      description: "Overall monitored fleet uptime percentage across the selected range.",
+      series: uptimeSeries,
+    },
+    {
+      id: "category-uptime",
+      tag: "02",
+      label: "Uptime by Category",
+      description: "Uptime split by game, chat, file, action, and web services.",
+      series: categoryUptimeSeries,
+    },
+    {
+      id: "category-latency",
+      tag: "03",
+      label: "Average Latency by Category",
+      description: "Average probing latency in milliseconds for each service category.",
+      series: categoryLatencySeries,
+    },
+  ];
+
   const header = (
     <PageHeader
       eyebrow="Servers // Network status"
@@ -294,7 +316,7 @@ export function StatusView({
 
   if (error && !status) {
     return (
-      <div className="space-y-4 sm:space-y-5">
+      <div className="hng-page space-y-4 sm:space-y-5">
         {header}
         <DataErrorState title="Status data unavailable" message={error} onRetry={onRetry} />
       </div>
@@ -302,7 +324,7 @@ export function StatusView({
   }
   if (isLoading && !status) {
     return (
-      <div className="space-y-4 sm:space-y-5">
+      <div className="hng-page space-y-4 sm:space-y-5">
         {header}
         <StatGridSkeleton />
         <Skeleton className="h-72" />
@@ -311,7 +333,7 @@ export function StatusView({
   }
   if (!status || status.servers.length === 0) {
     return (
-      <div className="space-y-4 sm:space-y-5">
+      <div className="hng-page space-y-4 sm:space-y-5">
         {header}
         <EmptyState
           title="No server samples yet"
@@ -331,7 +353,7 @@ export function StatusView({
   const versionDrift = versions.length > 1;
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="hng-page space-y-4 sm:space-y-5">
       {header}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -386,17 +408,16 @@ export function StatusView({
           <span className="ml-2 font-medium normal-case tracking-normal">{trendsError}</span>
         </Alert>
       ) : (
-        <ChartGrid loading={trendsQuery.isLoading && !trends} skeletonCount={3}>
-          <ChartCard title="Fleet Uptime" tag="01" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={trendRows} series={uptimeSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Uptime by Category" tag="02" meta={pointMeta}>
-            <TimeSeriesChart rows={trendRows} series={categoryUptimeSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Average Latency by Category" tag="03" meta={pointMeta}>
-            <TimeSeriesChart rows={trendRows} series={categoryLatencySeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-        </ChartGrid>
+        <MetricExplorer
+          title="Network Trends"
+          metrics={explorerMetrics}
+          rows={trendRows}
+          palette={palette}
+          rangeLabel={chartRangeLabel}
+          meta={pointMeta}
+          height={320}
+          loading={trendsQuery.isLoading && !trends}
+        />
       )}
 
       <Card>

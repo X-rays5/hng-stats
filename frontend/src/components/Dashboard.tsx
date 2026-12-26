@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import { Alert } from "@/components/ui/alert";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ChartCard } from "@/components/ChartCard";
-import { ChartGrid } from "@/components/ChartGrid";
 import { DataErrorState } from "@/components/DataErrorState";
+import { FactionStandings } from "@/components/FactionStandings";
 import { LoadingPanel } from "@/components/LoadingPanel";
+import { MetricExplorer, type ExplorerMetric } from "@/components/MetricExplorer";
 import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
-import { SectionTitle } from "@/components/SectionTitle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
@@ -104,13 +105,37 @@ export function Dashboard({
     series(factionField(f.key, "Battlefields"), f.label, factionColor(palette, f.key)),
   );
 
+  const explorerMetrics: ExplorerMetric[] = [
+    {
+      id: "faction-online",
+      tag: "02",
+      label: "Faction Online",
+      description: "Online players by game faction plus players outside a faction.",
+      series: factionOnlineSeries,
+    },
+    {
+      id: "war-signups",
+      tag: "03",
+      label: "Faction War Signups",
+      description: "War signups and current share by faction.",
+      series: factionWarSeries,
+    },
+    {
+      id: "battlefields",
+      tag: "04",
+      label: "Battlefields Controlled",
+      description: "Battlefield control over the selected range.",
+      series: battlefieldSeries,
+    },
+  ];
+
   const waitingText =
     monitor?.waiting.avgWait !== null && monitor?.waiting.avgWait !== undefined
       ? `${formatAverage(monitor.waiting.avgWait)}s avg wait`
       : "matchmaking wait unavailable";
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="hng-page space-y-4 sm:space-y-5">
       <PageHeader
         eyebrow="Overview // Live telemetry"
         title="War Room"
@@ -171,8 +196,6 @@ export function Dashboard({
         <LoadingPanel label="WAITING FOR FIRST POLL" />
       )}
 
-      <SectionTitle>Population &amp; control</SectionTitle>
-
       {historyError ? (
         <Alert variant="warning">
           <span className="font-black">HISTORY UNAVAILABLE</span>
@@ -180,20 +203,34 @@ export function Dashboard({
         </Alert>
       ) : null}
 
-      <ChartGrid loading={historyLoading && !history} skeletonCount={4}>
-        <ChartCard title="Active Players" tag="01" meta={pointMeta} className="xl:col-span-2">
-          <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeLabel={chartRangeLabel} height={300} />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.62fr)_minmax(0,1fr)]">
+        <ChartCard title="Active Players" tag="01" meta={pointMeta} className="min-w-0">
+          {historyLoading && !history ? (
+            <Skeleton className="h-[330px] w-full border-0 bg-[var(--surface-muted)]" />
+          ) : (
+            <TimeSeriesChart
+              rows={chartRows}
+              series={activeSeries}
+              palette={palette}
+              rangeLabel={chartRangeLabel}
+              height={330}
+            />
+          )}
         </ChartCard>
-        <ChartCard title="Faction Online" tag="02" meta={pointMeta}>
-          <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
-        </ChartCard>
-        <ChartCard title="Faction War Signups" tag="03" meta={pointMeta}>
-          <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeLabel={chartRangeLabel} />
-        </ChartCard>
-        <ChartCard title="Battlefields Controlled" tag="04" meta={pointMeta} className="xl:col-span-2">
-          <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeLabel={chartRangeLabel} />
-        </ChartCard>
-      </ChartGrid>
+        <FactionStandings war={war} palette={palette} />
+      </div>
+
+      <MetricExplorer
+        title="Faction & Territory Trends"
+        eyebrow="Trend explorer"
+        metrics={explorerMetrics}
+        rows={chartRows}
+        palette={palette}
+        rangeLabel={chartRangeLabel}
+        meta={pointMeta}
+        height={320}
+        loading={historyLoading && !history}
+      />
     </div>
   );
 }

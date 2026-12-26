@@ -19,7 +19,7 @@ const ToggleGroupItem = React.forwardRef<
   <ToggleGroupPrimitive.Item
     ref={ref}
     className={cn(
-      "-ml-[2px] inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-none border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--text)] transition-colors duration-150 first:ml-0 hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--accent-fg)] data-[state=on]:hover:bg-[var(--accent)] data-[state=on]:hover:text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
+      "-ml-[2px] inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-none border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3.5 font-mono text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--text)] transition-[background-color,color,border-color,transform,box-shadow] duration-150 ease-out active:scale-[0.98] first:ml-0 hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--accent-fg)] data-[state=on]:hover:bg-[var(--accent)] data-[state=on]:hover:text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
       className,
     )}
     {...props}

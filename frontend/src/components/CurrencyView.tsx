@@ -1,17 +1,15 @@
 import { useMemo } from "react";
 import { Alert } from "@/components/ui/alert";
-import { ChartCard } from "@/components/ChartCard";
-import { ChartGrid } from "@/components/ChartGrid";
 import { DataErrorState } from "@/components/DataErrorState";
 import { LoadingPanel } from "@/components/LoadingPanel";
+import { MetricExplorer, type ExplorerMetric } from "@/components/MetricExplorer";
 import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
-import { SectionTitle } from "@/components/SectionTitle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
-import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import type { SeriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
@@ -57,27 +55,32 @@ export function CurrencyView({
     dashed,
   });
 
-  const chartDefs = [
+  const metrics: ExplorerMetric[] = [
     {
-      title: "Gold Balance",
+      id: "gold",
       tag: "01",
+      label: "Gold Balance",
+      description: "Average and median available Gold held by players.",
       series: [
         series("avgGoldAvailable", "Average", palette.warning),
         series("medianGoldAvailable", "Median", palette.neutralSoft, true),
       ],
     },
     {
-      title: "Credit Balance",
+      id: "credits",
       tag: "02",
+      label: "Credit Balance",
+      description: "Average and median available Credits held by players.",
       series: [
         series("avgCreditsAvailable", "Average", palette.accent),
         series("medianCreditsAvailable", "Median", palette.neutralSoft, true),
       ],
     },
     {
-      title: "Warfund Balance",
+      id: "warfunds",
       tag: "03",
-      className: "xl:col-span-2",
+      label: "Warfund Balance",
+      description: "Average and median available Warfunds held by players.",
       series: [
         series("avgWarfundsAvailable", "Average", palette.success),
         series("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
@@ -86,7 +89,7 @@ export function CurrencyView({
   ];
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="hng-page space-y-4 sm:space-y-5">
       <PageHeader
         eyebrow="Currency // Player balances"
         title="Currency"
@@ -132,15 +135,16 @@ export function CurrencyView({
         </Alert>
       ) : null}
 
-      <SectionTitle>Balance trends</SectionTitle>
-
-      <ChartGrid loading={historyLoading && !history} skeletonCount={3}>
-        {chartDefs.map((chart) => (
-          <ChartCard key={chart.tag} title={chart.title} tag={chart.tag} meta={pointMeta} className={chart.className}>
-            <TimeSeriesChart rows={chartRows} series={chart.series} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-        ))}
-      </ChartGrid>
+      <MetricExplorer
+        title="Balance Trends"
+        metrics={metrics}
+        rows={chartRows}
+        palette={palette}
+        rangeLabel={chartRangeLabel}
+        meta={pointMeta}
+        height={340}
+        loading={historyLoading && !history}
+      />
     </div>
   );
 }

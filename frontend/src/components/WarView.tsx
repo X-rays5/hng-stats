@@ -3,19 +3,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { MetricTile } from "@/components/ui/metric-tile";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
-import { ChartCard } from "@/components/ChartCard";
-import { ChartGrid } from "@/components/ChartGrid";
 import { DataErrorState } from "@/components/DataErrorState";
 import { LoadingPanel } from "@/components/LoadingPanel";
+import { MetricExplorer, type ExplorerGroup, type ExplorerMetric } from "@/components/MetricExplorer";
 import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
 import { SectionTabs } from "@/components/SectionTabs";
-import { SectionTitle } from "@/components/SectionTitle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
-import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import type { SeriesDef } from "@/components/TimeSeriesChart";
 import { WarHistoryPanel } from "@/components/WarHistoryPanel";
 import { WarMapPanel } from "@/components/WarMapPanel";
 import type { FactionStats, HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
@@ -57,7 +55,6 @@ interface ResourceRow {
 }
 
 type WarSection = "overview" | "map" | "trends" | "history" | "logistics";
-type TrendGroup = "all" | "territory" | "battles" | "losses" | "command";
 
 const WAR_SECTIONS: ReadonlyArray<{ value: WarSection; label: string }> = [
   { value: "overview", label: "Overview" },
@@ -65,14 +62,6 @@ const WAR_SECTIONS: ReadonlyArray<{ value: WarSection; label: string }> = [
   { value: "trends", label: "Trends" },
   { value: "history", label: "History" },
   { value: "logistics", label: "Army" },
-];
-
-const TREND_GROUPS: ReadonlyArray<{ value: TrendGroup; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "territory", label: "Territory" },
-  { value: "battles", label: "Battles" },
-  { value: "losses", label: "Losses" },
-  { value: "command", label: "Command" },
 ];
 
 function isWarSection(value: string): value is WarSection {
@@ -108,7 +97,6 @@ export function WarView({
   const chartRows = useMemo(() => rows.map(deriveHistoryRow), [rows]);
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
   const [section, setSection] = useState<WarSection>(warSectionFromLocation);
-  const [trendGroup, setTrendGroup] = useState<TrendGroup>("all");
 
   useEffect(() => {
     const onPopState = () => setSection(warSectionFromLocation());
@@ -172,30 +160,30 @@ export function WarView({
     return series(`monitor${cap}Online`, f.label, factionColor(palette, f.key));
   });
 
-  const trendCharts: Array<{
-    title: string;
-    tag: string;
-    group: Exclude<TrendGroup, "all">;
-    series: SeriesDef[];
-  }> = [
-    { title: "Faction Online", tag: "01", group: "territory", series: monitorOnlineSeries },
-    { title: "Faction War Signups", tag: "02", group: "territory", series: factionSeries("WarPlayers", undefined, "WarShare") },
-    { title: "Faction Victory Points", tag: "03", group: "territory", series: factionSeries("VictoryPoints", undefined, "VpShare") },
-    { title: "Battlefields Controlled", tag: "04", group: "territory", series: factionSeries("Battlefields", undefined, "BfShare") },
-    { title: "Battles Won", tag: "05", group: "battles", series: factionSeries("BattlesWon") },
-    { title: "Battles Lost", tag: "06", group: "battles", series: factionSeries("BattlesLost") },
-    { title: "Faction Total Casualties", tag: "07", group: "losses", series: factionSeries("Casualties") },
-    { title: "Infantry Lost", tag: "08", group: "losses", series: factionSeries("InfantryLost") },
-    { title: "Vehicles Lost", tag: "09", group: "losses", series: factionSeries("VehiclesLost") },
-    { title: "Tanks Lost", tag: "10", group: "losses", series: factionSeries("TanksLost") },
-    { title: "Planes Lost", tag: "11", group: "losses", series: factionSeries("PlanesLost") },
-    { title: "Command Points Deployed", tag: "12", group: "command", series: factionSeries("CpTotal") },
-    { title: "Command Points: Infantry", tag: "13", group: "command", series: factionSeries("CpInfantry") },
-    { title: "Command Points: Armor", tag: "14", group: "command", series: factionSeries("CpArmor") },
-    { title: "Command Points: Air", tag: "15", group: "command", series: factionSeries("CpAir") },
+  const trendGroups: ExplorerGroup[] = [
+    { id: "territory", label: "Territory" },
+    { id: "battles", label: "Battles" },
+    { id: "losses", label: "Losses" },
+    { id: "command", label: "Command" },
   ];
-  const visibleTrendCharts =
-    trendGroup === "all" ? trendCharts : trendCharts.filter((chart) => chart.group === trendGroup);
+
+  const trendMetrics: ExplorerMetric[] = [
+    { id: "online", tag: "01", group: "territory", label: "Faction Online", description: "Faction online counts from the game monitor.", series: monitorOnlineSeries },
+    { id: "signups", tag: "02", group: "territory", label: "Faction War Signups", description: "War signups and share by faction.", series: factionSeries("WarPlayers", undefined, "WarShare") },
+    { id: "victory", tag: "03", group: "territory", label: "Faction Victory Points", description: "Victory points and share by faction.", series: factionSeries("VictoryPoints", undefined, "VpShare") },
+    { id: "battlefields", tag: "04", group: "territory", label: "Battlefields Controlled", description: "Battlefields held and share by faction.", series: factionSeries("Battlefields", undefined, "BfShare") },
+    { id: "won", tag: "05", group: "battles", label: "Battles Won", description: "Battles won by faction.", series: factionSeries("BattlesWon") },
+    { id: "lost", tag: "06", group: "battles", label: "Battles Lost", description: "Battles lost by faction.", series: factionSeries("BattlesLost") },
+    { id: "casualties", tag: "07", group: "losses", label: "Total Casualties", description: "All casualties by faction.", series: factionSeries("Casualties") },
+    { id: "infantry-lost", tag: "08", group: "losses", label: "Infantry Lost", description: "Infantry losses by faction.", series: factionSeries("InfantryLost") },
+    { id: "vehicles-lost", tag: "09", group: "losses", label: "Vehicles Lost", description: "Vehicle losses by faction.", series: factionSeries("VehiclesLost") },
+    { id: "tanks-lost", tag: "10", group: "losses", label: "Tanks Lost", description: "Tank losses by faction.", series: factionSeries("TanksLost") },
+    { id: "planes-lost", tag: "11", group: "losses", label: "Planes Lost", description: "Aircraft losses by faction.", series: factionSeries("PlanesLost") },
+    { id: "cp-total", tag: "12", group: "command", label: "Command Points Deployed", description: "Total command points deployed by faction.", series: factionSeries("CpTotal") },
+    { id: "cp-infantry", tag: "13", group: "command", label: "Command Points: Infantry", description: "Infantry command points deployed.", series: factionSeries("CpInfantry") },
+    { id: "cp-armor", tag: "14", group: "command", label: "Command Points: Armor", description: "Armor command points deployed.", series: factionSeries("CpArmor") },
+    { id: "cp-air", tag: "15", group: "command", label: "Command Points: Air", description: "Air command points deployed.", series: factionSeries("CpAir") },
+  ];
 
   const resourceRows = useMemo<ResourceRow[]>(() => {
     const activeMonitorWar = war ? monitor?.wars.find((mWar) => mWar.name === war.name) : null;
@@ -305,7 +293,7 @@ export function WarView({
                         {share !== null ? (
                           <span className="hidden h-1.5 w-16 bg-[var(--surface-muted)] lg:inline-block" aria-hidden="true">
                             <span
-                              className="block h-full"
+                              className="hng-bar-grow block h-full"
                               style={{ width: `${Math.min(100, share)}%`, backgroundColor: color }}
                             />
                           </span>
@@ -405,7 +393,7 @@ export function WarView({
   );
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="hng-page space-y-4 sm:space-y-5">
       <PageHeader
         eyebrow="War // Active conflict"
         title="War & Factions"
@@ -507,31 +495,18 @@ export function WarView({
               </Alert>
             ) : null}
 
-            <SectionTitle
-              actions={
-                <SectionTabs
-                  value={trendGroup}
-                  options={TREND_GROUPS}
-                  onChange={setTrendGroup}
-                  ariaLabel="Filter war trends"
-                />
-              }
-            >
-              Trend charts
-            </SectionTitle>
-
-            <ChartGrid loading={historyLoading && !history} skeletonCount={8}>
-              {visibleTrendCharts.map((chart) => (
-                <ChartCard key={chart.tag} title={chart.title} tag={chart.tag} meta={pointMeta}>
-                  <TimeSeriesChart
-                    rows={chartRows}
-                    series={chart.series}
-                    palette={palette}
-                    rangeLabel={chartRangeLabel}
-                  />
-                </ChartCard>
-              ))}
-            </ChartGrid>
+            <MetricExplorer
+              title="War Trends"
+              eyebrow="Trend explorer"
+              metrics={trendMetrics}
+              groups={trendGroups}
+              rows={chartRows}
+              palette={palette}
+              rangeLabel={chartRangeLabel}
+              meta={pointMeta}
+              height={350}
+              loading={historyLoading && !history}
+            />
           </>
         ) : null}
 

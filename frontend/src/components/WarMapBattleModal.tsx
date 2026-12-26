@@ -126,7 +126,7 @@ export function WarMapBattleModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
+      className="hng-modal-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -135,7 +135,7 @@ export function WarMapBattleModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="flex max-h-[88vh] w-full max-w-5xl flex-col border-2 border-[var(--border-hard)] bg-[var(--surface)] shadow-[8px_8px_0_var(--shadow-hard)] outline-none"
+        className="hng-modal-in flex max-h-[88vh] w-full max-w-5xl flex-col border-2 border-[var(--border-hard)] bg-[var(--surface)] shadow-[8px_8px_0_var(--shadow-hard)] outline-none"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="relative flex shrink-0 flex-col gap-3 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">

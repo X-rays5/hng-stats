@@ -519,7 +519,7 @@ function ScoreBar({ value }: { value: number }) {
   return (
     <div className="h-1.5 w-full border border-[var(--border-hard)] bg-[var(--surface-muted)]">
       <div
-        className="h-full bg-[var(--accent)]"
+        className="hng-bar-grow h-full bg-[var(--accent)]"
         style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
       />
     </div>
@@ -954,7 +954,7 @@ function ReferenceSection({
         </button>
       </div>
       {open ? (
-        <div className="space-y-3 border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3.5">
+        <div className="hng-detail-in space-y-3 border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3.5">
           {section.items.map((item) => (
             <div key={item.label} className="border-l-2 border-[var(--border-hard)] pl-2.5">
               <div className="font-mono text-[10px] font-black uppercase leading-relaxed tracking-[0.04em] text-[var(--text)]">
@@ -1300,7 +1300,7 @@ function CandidateDetails({
   ];
 
   return (
-    <div className="border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
+    <div className="hng-detail-in border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Recommendation details" className="flex flex-wrap items-center gap-1.5">
           {tabs.map((tab) => (
@@ -2908,7 +2908,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   ]);
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="hng-page space-y-4 sm:space-y-5">
       <PageHeader
         eyebrow="Advisor // Assault planning"
         title="Deployment Advisor"
@@ -2949,7 +2949,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
         />
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[292px_minmax(0,1fr)]">
-          <aside className="min-w-0 space-y-4">
+          <aside className="min-w-0 space-y-4 xl:sticky xl:top-[84px] xl:max-h-[calc(100vh-100px)] xl:overflow-y-auto xl:pr-1 xl:pb-2">
             <MissionControlPanel
               factionId={factionId}
               role={role}

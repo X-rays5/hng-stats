@@ -25,7 +25,7 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="absolute inset-y-0 left-0 w-1.5 bg-[var(--accent)]" aria-hidden="true" />
+      <div className="hng-accent-bar absolute inset-y-0 left-0 w-1.5 bg-[var(--accent)]" aria-hidden="true" />
       <div className="flex flex-col gap-4 py-5 pr-5 pl-6 sm:flex-row sm:items-end sm:justify-between sm:py-6 sm:pr-6 sm:pl-7">
         <div className="min-w-0 max-w-3xl">
           <div className="hng-eyebrow">{eyebrow}</div>

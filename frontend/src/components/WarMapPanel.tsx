@@ -80,6 +80,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     viewHeight: number;
     moved: boolean;
   } | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const viewAnimRef = useRef<number | null>(null);
+  const cancelViewAnimation = () => {
+    if (viewAnimRef.current !== null) {
+      cancelAnimationFrame(viewAnimRef.current);
+      viewAnimRef.current = null;
+    }
+  };
+  useEffect(() => () => cancelViewAnimation(), []);
 
   // WarDatabase also contains tutorial/test battlefields parked far outside the
   // playable theatre. Live war-map status only reports real war battlefields.
@@ -310,6 +320,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   }, [fullscreen]);
 
   useEffect(() => {
+    cancelViewAnimation();
     setView(fitView(aspect));
   }, [aspect]);
 
@@ -328,6 +339,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     if (!element) return;
     const onWheel = (event: globalThis.WheelEvent) => {
       event.preventDefault();
+      cancelViewAnimation();
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
@@ -339,7 +351,39 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     return () => element.removeEventListener("wheel", onWheel);
   }, [aspect]);
 
+  const animateViewTo = (target: MapView, duration = 280) => {
+    cancelViewAnimation();
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const from = viewRef.current;
+    if (prefersReduced || duration <= 0) {
+      setView(target);
+      return;
+    }
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      if (progress < 1) {
+        setView({
+          x: from.x + (target.x - from.x) * eased,
+          y: from.y + (target.y - from.y) * eased,
+          width: from.width + (target.width - from.width) * eased,
+          height: from.height + (target.height - from.height) * eased,
+        });
+        viewAnimRef.current = requestAnimationFrame(step);
+      } else {
+        viewAnimRef.current = null;
+        setView(target);
+      }
+    };
+    viewAnimRef.current = requestAnimationFrame(step);
+  };
+
   const zoomBy = (factor: number) => {
+    cancelViewAnimation();
     setView((previous) => zoomViewBy(previous, aspect, factor));
   };
 
@@ -350,7 +394,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       fitWidthFor(aspect),
     );
     const nextHeight = nextWidth / aspect;
-    setView(
+    animateViewTo(
       clampView({
         x: x - nextWidth / 2,
         y: y - nextHeight / 2,
@@ -361,7 +405,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   };
 
   const fittedView = fitView(aspect);
-  const resetView = () => setView(fittedView);
+  const resetView = () => animateViewTo(fittedView);
 
   const pickNearestBattlefield = (worldX: number, worldY: number): StaticBattlefield | null => {
     const threshold = 30 * markerScale;
@@ -381,6 +425,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
   const handlePointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return;
+    cancelViewAnimation();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
       pointerId: event.pointerId,
@@ -858,7 +903,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
                 {hoveredBattlefield ? (
                   <div
-                    className="pointer-events-none absolute z-20 w-[250px] max-w-[calc(100%-16px)] -translate-x-1/2 -translate-y-[125%] border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3.5 py-3 shadow-[4px_4px_0_var(--shadow-hard)]"
+                    className="hng-popover-in pointer-events-none absolute z-20 w-[250px] max-w-[calc(100%-16px)] -translate-x-1/2 -translate-y-[125%] border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3.5 py-3 shadow-[4px_4px_0_var(--shadow-hard)]"
                     style={hoveredStyle}
                   >
                     <div className="font-sans text-[13px] leading-tight font-black tracking-[-0.01em] text-[var(--text)] uppercase">

@@ -105,13 +105,13 @@ export function Header({
                   aria-current={active ? "page" : undefined}
                   onClick={(event) => handleNav(event, item.value)}
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 px-3 font-mono text-[11px] font-bold tracking-[0.04em] whitespace-nowrap uppercase transition-colors",
+                    "group inline-flex h-9 items-center gap-1.5 px-3 font-mono text-[11px] font-bold tracking-[0.04em] whitespace-nowrap uppercase transition-[background-color,color,transform,box-shadow] duration-150 ease-out hover:-translate-y-px active:scale-[0.97]",
                     active
                       ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)]"
                       : "text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text)]",
                   )}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-105" aria-hidden="true" />
                   {item.label}
                 </a>
               );

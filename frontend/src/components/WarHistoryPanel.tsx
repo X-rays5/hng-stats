@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
 import { ChartCard } from "@/components/ChartCard";
 import { ChartGrid } from "@/components/ChartGrid";
+import { MetricExplorer, type ExplorerMetric } from "@/components/MetricExplorer";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
 import { WarMapPlayback } from "@/components/WarMapPlayback";
 import { useWarHistory, useWarMapHistory, useWars } from "@/hooks/useStats";
@@ -76,6 +77,14 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
   const warPlayersSeries = series("WarPlayers");
   const casualtySeries = series("Casualties");
   const commandPointsSeries = series("CpTotal");
+
+  const historyMetrics: ExplorerMetric[] = [
+    { id: "victory", tag: "H01", label: "Victory Points", description: "Victory points by faction across this war.", series: victorySeries },
+    { id: "battlefields", tag: "H02", label: "Battlefields Controlled", description: "Battlefields held by faction across this war.", series: battlefieldsSeries },
+    { id: "signups", tag: "H03", label: "Faction War Signups", description: "War signups by faction across this war.", series: warPlayersSeries },
+    { id: "casualties", tag: "H04", label: "Faction Total Casualties", description: "Total casualties by faction across this war.", series: casualtySeries },
+    { id: "command", tag: "H05", label: "Command Points Deployed", description: "Command points deployed by faction across this war.", series: commandPointsSeries },
+  ];
 
   const toggleWar = (warId: string) => {
     if (activeWarId === warId) {
@@ -149,48 +158,15 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                             <span className="ml-2 font-medium normal-case tracking-normal">{warHistoryError}</span>
                           </Alert>
                         ) : (
-                          <ChartGrid>
-                            <ChartCard title="Victory Points" tag="H01" meta={pointMeta}>
-                              <TimeSeriesChart
-                                rows={chartRows}
-                                series={victorySeries}
-                                palette={palette}
-                                rangeLabel={`${spanHours}H`}
-                              />
-                            </ChartCard>
-                            <ChartCard title="Battlefields Controlled" tag="H02" meta={pointMeta}>
-                              <TimeSeriesChart
-                                rows={chartRows}
-                                series={battlefieldsSeries}
-                                palette={palette}
-                                rangeLabel={`${spanHours}H`}
-                              />
-                            </ChartCard>
-                            <ChartCard title="Faction War Signups" tag="H03" meta={pointMeta}>
-                              <TimeSeriesChart
-                                rows={chartRows}
-                                series={warPlayersSeries}
-                                palette={palette}
-                                rangeLabel={`${spanHours}H`}
-                              />
-                            </ChartCard>
-                            <ChartCard title="Faction Total Casualties" tag="H04" meta={pointMeta}>
-                              <TimeSeriesChart
-                                rows={chartRows}
-                                series={casualtySeries}
-                                palette={palette}
-                                rangeLabel={`${spanHours}H`}
-                              />
-                            </ChartCard>
-                            <ChartCard title="Command Points Deployed" tag="H05" meta={pointMeta}>
-                              <TimeSeriesChart
-                                rows={chartRows}
-                                series={commandPointsSeries}
-                                palette={palette}
-                                rangeLabel={`${spanHours}H`}
-                              />
-                            </ChartCard>
-                          </ChartGrid>
+                          <MetricExplorer
+                            title="War Evolution"
+                            metrics={historyMetrics}
+                            rows={chartRows}
+                            palette={palette}
+                            rangeLabel={`${spanHours}H`}
+                            meta={pointMeta}
+                            height={300}
+                          />
                         )
                       }
                       playback={
@@ -287,7 +263,7 @@ function WarHistoryRow({
       {isExpanded ? (
         <TR id={detailId}>
           <TD colSpan={6} className="bg-[var(--surface-muted)] p-0">
-            <div className="space-y-4 border-t-2 border-[var(--border-hard)] p-4 sm:p-5">
+            <div className="hng-detail-in space-y-4 border-t-2 border-[var(--border-hard)] p-4 sm:p-5">
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <div className="font-sans text-[15px] font-black tracking-[-0.01em] text-[var(--text)] uppercase">

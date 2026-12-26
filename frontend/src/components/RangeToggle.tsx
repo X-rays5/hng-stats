@@ -145,7 +145,7 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
           id="range-toggle-panel"
           role="dialog"
           aria-label="Custom date range"
-          className="absolute top-[calc(100%+8px)] left-0 z-50 w-[min(340px,calc(100vw-2rem))] border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 shadow-[4px_4px_0_var(--shadow-hard)] sm:left-auto sm:right-0"
+          className="hng-popover-in absolute top-[calc(100%+8px)] left-0 z-50 w-[min(340px,calc(100vw-2rem))] border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 shadow-[4px_4px_0_var(--shadow-hard)] sm:left-auto sm:right-0"
         >
           <div className="font-mono text-[11px] font-black tracking-[0.08em] text-[var(--text)] uppercase">
             Custom range <span className="font-bold text-[var(--text-muted)]">// max {maxDays} days</span>
@@ -177,7 +177,7 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
           {error ? (
             <div
               role="alert"
-              className="mt-2.5 border-l-2 border-[var(--error)] pl-2 font-mono text-[11px] font-bold tracking-[0.02em] text-[var(--error)]"
+              className="hng-detail-in mt-2.5 border-l-2 border-[var(--error)] pl-2 font-mono text-[11px] font-bold tracking-[0.02em] text-[var(--error)]"
             >
               {error}
             </div>

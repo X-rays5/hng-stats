@@ -69,7 +69,7 @@ function NotificationCard({
     <div
       role={item.variant === "error" ? "alert" : "status"}
       className={cn(
-        "hng-enter pointer-events-auto flex items-start gap-3 border-2 border-l-[5px] border-[var(--border-hard)] bg-[var(--surface-raised)] px-3.5 py-3 shadow-[4px_4px_0_var(--shadow-hard)]",
+        "hng-toast-in pointer-events-auto flex items-start gap-3 border-2 border-l-[5px] border-[var(--border-hard)] bg-[var(--surface-raised)] px-3.5 py-3 shadow-[4px_4px_0_var(--shadow-hard)]",
         meta.accent,
       )}
     >
