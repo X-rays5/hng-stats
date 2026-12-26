@@ -9,7 +9,16 @@ import {
   Target,
   Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { DataErrorState } from "@/components/DataErrorState";
+import { LoadingPanel } from "@/components/LoadingPanel";
+import { PageHeader } from "@/components/PageHeader";
+import { SectionTabs } from "@/components/SectionTabs";
+import { StatusBanner } from "@/components/StatusBanner";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { MetricTile } from "@/components/ui/metric-tile";
+import { Select } from "@/components/ui/select";
+import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   ADVISOR_FOCUSES,
@@ -77,15 +86,14 @@ const POOL_CLASS_ICONS: Record<AdvisorPoolClass, typeof Crosshair> = {
   paratrooper: Target,
 };
 
-const STATUS_COLORS: Record<AdvisorCandidate["status"], { background: string; color: string; label: string }> = {
-  running: { background: "#00e5ff", color: "#001014", label: "BATTLE RUNNING" },
-  starting: { background: "var(--surface)", color: "var(--text)", label: "BATTLE STARTING" },
-  skirmish: { background: "#ffd400", color: "#1a1400", label: "SKIRMISH" },
+const STATUS_COLORS: Record<AdvisorCandidate["status"], { background: string; color: string; border: string; label: string }> = {
+  running: { background: "var(--live-tint)", color: "var(--live)", border: "var(--live)", label: "BATTLE RUNNING" },
+  starting: { background: "var(--starting-tint)", color: "var(--starting)", border: "var(--starting)", label: "BATTLE STARTING" },
+  skirmish: { background: "var(--skirmish-tint)", color: "var(--skirmish)", border: "var(--skirmish)", label: "SKIRMISH" },
 };
 
 const TAG_DESCRIPTIONS: Record<string, string> = {
   RUNNING: "Action server is live with players in this battle.",
-  STARTING: "Assault battle is active on the war map but has no action server yet.",
   SKIRMISH: "Supply-line skirmish between two battlefields.",
   "MATERIAL EDGE":
     "Friendly remaining resource WF value is at least 20% higher than the enemy's in this engagement.",
@@ -422,10 +430,10 @@ function OpsTag({
   className?: string;
 }) {
   const tones: Record<OpsTagTone, string> = {
-    solid: "border-[var(--border-hard)] bg-[var(--accent)] text-[var(--accent-fg)]",
-    muted: "border-[var(--border)] text-[var(--text-secondary)]",
-    cyan: "border-[#0097aa] bg-[#00e5ff] text-[#001014]",
-    yellow: "border-[#b39700] bg-[#ffd400] text-[#1a1400]",
+    solid: "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]",
+    muted: "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]",
+    cyan: "border-[var(--live)]/60 bg-[var(--live-tint)] text-[var(--live)]",
+    yellow: "border-[var(--skirmish)]/60 bg-[var(--skirmish-tint)] text-[var(--skirmish)]",
     outline: "border-[var(--border-hard)] bg-[var(--surface)] text-[var(--text)]",
     surface: "border-[var(--border-hard)] bg-[var(--surface-muted)] text-[var(--text)]",
   };
@@ -433,7 +441,7 @@ function OpsTag({
     <span
       title={title}
       className={cn(
-        "inline-flex items-center whitespace-nowrap border px-1.5 py-[3px] font-mono text-[8px] font-black uppercase leading-none tracking-[0.06em]",
+        "inline-flex items-center whitespace-nowrap border px-2 py-1 font-mono text-[10px] font-bold uppercase leading-none tracking-[0.04em]",
         tones[tone],
         className,
       )}
@@ -452,11 +460,11 @@ function SectionLabel({
 }) {
   return (
     <div className="mb-2 flex items-center justify-between gap-2">
-      <span className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+      <span className="font-mono text-[10px] font-black uppercase tracking-[0.08em] text-[var(--text-secondary)]">
         {children}
       </span>
       {hint ? (
-        <span className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
           {hint}
         </span>
       ) : null}
@@ -475,10 +483,10 @@ function DetailRow({
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <span className="text-[11px] leading-snug text-[var(--text-secondary)]">{label}</span>
+      <span className="text-[12px] leading-snug text-[var(--text-secondary)]">{label}</span>
       <span
         className={cn(
-          "text-right font-mono text-[11px] tabular-nums text-[var(--text)]",
+          "text-right font-mono text-[12px] tabular-nums text-[var(--text)]",
           strong ? "font-black" : "font-bold",
         )}
       >
@@ -498,11 +506,11 @@ function DetailPanel({
   className?: string;
 }) {
   return (
-    <div className={cn("border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4", className)}>
-      <h3 className="border-b border-[var(--border)] pb-2 font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
+    <div className={cn("border-2 border-[var(--border-hard)] bg-[var(--surface)]", className)}>
+      <h3 className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5 font-mono text-[10px] font-black uppercase tracking-[0.08em] text-[var(--text)]">
         {title}
       </h3>
-      <div className="mt-2.5 space-y-1.5">{children}</div>
+      <div className="space-y-1.5 p-4">{children}</div>
     </div>
   );
 }
@@ -538,8 +546,8 @@ function Panel({
         className,
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--border-hard)] px-4 py-3">
-        <h2 className="font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3.5 sm:px-5">
+        <h2 className="font-sans text-[14px] font-black uppercase tracking-[-0.01em] text-[var(--text)] sm:text-[15px]">
           {title}
         </h2>
         {meta ? <div className="flex flex-wrap items-center gap-2">{meta}</div> : null}
@@ -561,11 +569,11 @@ function ControlGroup({
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="font-mono text-[8px] font-black uppercase tracking-[0.12em] text-[var(--text-muted)]">
+        <span className="font-mono text-[10px] font-black uppercase tracking-[0.08em] text-[var(--text-secondary)]">
           {label}
         </span>
         {hint ? (
-          <span className="font-mono text-[8px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
             {hint}
           </span>
         ) : null}
@@ -576,12 +584,15 @@ function ControlGroup({
 }
 
 function StatusTag({ candidate }: { candidate: AdvisorCandidate }) {
+  // "Starting" is the default state for any battle that is not running or a skirmish.
+  // Showing a BATTLE STARTING tag on every such row adds noise without information.
+  if (candidate.status === "starting") return null;
   const status = STATUS_COLORS[candidate.status];
   return (
     <span
-      title={TAG_DESCRIPTIONS[candidate.status === "running" ? "RUNNING" : candidate.status === "starting" ? "STARTING" : "SKIRMISH"]}
-      className="inline-flex items-center whitespace-nowrap border border-transparent px-1.5 py-[3px] font-mono text-[8px] font-black uppercase leading-none tracking-[0.06em]"
-      style={{ backgroundColor: status.background, color: status.color }}
+      title={TAG_DESCRIPTIONS[candidate.status === "running" ? "RUNNING" : "SKIRMISH"]}
+      className="inline-flex items-center whitespace-nowrap border px-2 py-1 font-mono text-[10px] font-black uppercase leading-none tracking-[0.04em]"
+      style={{ backgroundColor: status.background, color: status.color, borderColor: status.border }}
     >
       {status.label}
     </span>
@@ -633,8 +644,8 @@ function MissionControlPanel({
   onDeployPreset,
   onVeteranChange,
 }: MissionControlPanelProps) {
-  const toggleItemClass = "ml-0 h-8 w-full justify-center px-1.5 text-[9px] tracking-[0.04em]";
-  const compactToggleClass = "ml-0 h-8 w-full justify-center px-0.5 text-[8px] tracking-[0.01em]";
+  const toggleItemClass = "ml-0 h-10 w-full justify-center px-2 text-[10px] tracking-[0.03em]";
+  const compactToggleClass = "ml-0 h-9 w-full justify-center px-1 text-[10px] tracking-[0.01em]";
 
   return (
     <Panel title="Mission Setup" meta={<OpsTag tone="surface">Controls</OpsTag>} bodyClassName="space-y-4 p-4">
@@ -651,13 +662,14 @@ function MissionControlPanel({
               key={faction.key}
               value={String(faction.templateId)}
               title={faction.label}
-              className="ml-0 h-8 w-full justify-center gap-1 px-0.5 text-[7.5px] tracking-[0]"
+              aria-label={faction.label}
+              className="ml-0 h-9 w-full justify-center gap-1.5 px-1 text-[10px] tracking-[0.03em]"
             >
               <span
-                className="inline-block h-1.5 w-1.5 shrink-0 border border-[var(--border-hard)]"
+                className="inline-block h-2 w-2 shrink-0 border border-[var(--border-hard)]"
                 style={{ backgroundColor: factionColor(palette, faction.templateId) }}
               />
-              <span className="truncate">{faction.label}</span>
+              <span>{faction.short}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -677,7 +689,7 @@ function MissionControlPanel({
               <ToggleGroupItem
                 key={entry.value}
                 value={entry.value}
-                className={cn(toggleItemClass, "h-9 justify-start gap-1.5 px-2")}
+                className={cn(toggleItemClass, "justify-start gap-1.5 px-2.5")}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{entry.label}</span>
@@ -724,13 +736,14 @@ function MissionControlPanel({
               key={faction.key}
               value={String(faction.templateId)}
               title={faction.label}
-              className={cn(compactToggleClass, "gap-1")}
+              aria-label={faction.label}
+              className={cn(compactToggleClass, "gap-1.5")}
             >
               <span
-                className="inline-block h-1.5 w-1.5 shrink-0 border border-[var(--border-hard)]"
+                className="inline-block h-2 w-2 shrink-0 border border-[var(--border-hard)]"
                 style={{ backgroundColor: factionColor(palette, faction.templateId) }}
               />
-              <span className="truncate">{faction.label}</span>
+              <span>{faction.short}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -764,7 +777,7 @@ function MissionControlPanel({
           })}
         </ToggleGroup>
         {role === "air" ? (
-          <p className="mt-1.5 font-mono text-[8px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
+          <p className="mt-1.5 font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
             Air units cannot join supply-line skirmishes.
           </p>
         ) : null}
@@ -773,14 +786,14 @@ function MissionControlPanel({
       <div className="border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] p-3">
         <ControlGroup label="ATs to deploy" hint={`${formatNumber(deployCount)} planned`}>
           <div className="flex items-center gap-2">
-            <input
+            <Input
               type="number"
               min={1}
               max={999}
               value={deployCount}
               onChange={(event) => onDeployCountChange(event.target.value)}
               aria-label="Number of ATs to deploy"
-              className="h-9 w-[70px] shrink-0 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[15px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="w-[76px] shrink-0 px-2 text-[16px] font-black tabular-nums"
             />
             <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
               {DEPLOY_PRESETS.map((preset) => (
@@ -790,7 +803,7 @@ function MissionControlPanel({
                   onClick={() => onDeployPreset(preset)}
                   aria-pressed={deployCount === preset}
                   className={cn(
-                    "inline-flex h-9 items-center justify-center border-2 border-[var(--border-hard)] font-mono text-[10px] font-black uppercase tracking-[0.02em] transition-colors",
+                    "inline-flex h-10 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] font-mono text-[11px] font-black uppercase tracking-[0.02em] transition-colors",
                     deployCount === preset
                       ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                       : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
@@ -813,10 +826,10 @@ function MissionControlPanel({
           className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
         />
         <span className="min-w-0">
-          <span className="block font-mono text-[9px] font-black uppercase tracking-[0.05em] text-[var(--text)]">
+          <span className="block font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--text)]">
             Veteran active // x{VETERAN_WARFUND_MULTIPLIER} Warfunds
           </span>
-          <span className="mt-1 block font-mono text-[8px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
+          <span className="mt-1 block font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
             Participation, victory, and kill bounties. Resupply unchanged.
           </span>
         </span>
@@ -844,9 +857,10 @@ function LoadoutCard({
 }) {
   const RoleIcon = ROLE_ICONS[roleMeta.value];
   return (
-    <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 shadow-[4px_4px_0_var(--shadow-hard)]">
+    <div className="relative overflow-hidden border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 pt-5 shadow-[4px_4px_0_var(--shadow-hard)]">
+      <span className="absolute inset-x-0 top-0 h-[3px] bg-[var(--accent)]" aria-hidden="true" />
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[8px] font-black uppercase tracking-[0.12em] text-[var(--text-muted)]">
+        <span className="font-mono text-[10px] font-black uppercase tracking-[0.08em] text-[var(--text-muted)]">
           Active loadout
         </span>
         <OpsTag tone="outline">{roleMeta.label}</OpsTag>
@@ -856,10 +870,10 @@ function LoadoutCard({
           <RoleIcon className="h-5 w-5 text-[var(--text)]" />
         </div>
         <div className="min-w-0">
-          <div className="truncate font-sans text-[15px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
+          <div className="truncate font-sans text-[16px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
             {unitType.label}
           </div>
-          <div className="mt-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
             {poolLabel} pool // {focusMeta.label}
           </div>
         </div>
@@ -872,17 +886,17 @@ function LoadoutCard({
           { label: "Activity", value: `${weightPct.activity}%` },
         ].map((item) => (
           <div key={item.label} className="min-w-0 bg-[var(--surface-muted)] px-2 py-1.5">
-            <div className="font-mono text-[7px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               {item.label}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] font-black tabular-nums text-[var(--text)]">
+            <div className="mt-0.5 font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
               {item.value}
             </div>
           </div>
         ))}
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.03em]">
+      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 font-mono text-[10px] font-bold uppercase tracking-[0.02em]">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[var(--text-muted)]">Flat p</span>
           <span className="tabular-nums text-[var(--text)]">{formatNumber(unitEcon.participationBonus)}</span>
@@ -922,18 +936,18 @@ function ReferenceSection({
     <div className="border-t border-[var(--border)] first:border-t-0">
       <div className="flex items-start justify-between gap-3 px-4 py-3">
         <div className="min-w-0">
-          <h3 className="font-sans text-[11px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
+          <h3 className="font-sans text-[12px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
             {section.title}
           </h3>
-          <div className="mt-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
             {section.tag}
           </div>
         </div>
         <button
           type="button"
-          aria-pressed={open}
+          aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
-          className="inline-flex h-6 shrink-0 items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[8px] font-black uppercase tracking-[0.05em] text-[var(--text)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--text)] hover:bg-[var(--surface-muted)]"
         >
           {open ? "Hide" : "Read"}
           <ChevronDown className={cn("h-3 w-3 transition-transform", open && "rotate-180")} />
@@ -943,10 +957,10 @@ function ReferenceSection({
         <div className="space-y-3 border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3.5">
           {section.items.map((item) => (
             <div key={item.label} className="border-l-2 border-[var(--border-hard)] pl-2.5">
-              <div className="font-mono text-[8px] font-black uppercase leading-relaxed tracking-[0.05em] text-[var(--text)]">
+              <div className="font-mono text-[10px] font-black uppercase leading-relaxed tracking-[0.04em] text-[var(--text)]">
                 {item.label}
               </div>
-              <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
                 {item.body}
               </p>
             </div>
@@ -970,7 +984,7 @@ function FieldManualPanel({
       meta={<OpsTag tone="surface">Reference</OpsTag>}
       bodyClassName=""
     >
-      <p className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+      <p className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
         Reference for the selected unit, the fixed Warfund-farm score model, and every tag used on the board. Counts and
         coefficients update automatically with your faction, unit tier, and Veteran toggle.
       </p>
@@ -984,10 +998,10 @@ function FieldManualPanel({
 function RowMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <div className="truncate font-mono text-[8px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+      <div className="truncate font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
         {label}
       </div>
-      <div className="mt-0.5 truncate font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
+      <div className="mt-1 truncate font-mono text-[13px] font-black tabular-nums text-[var(--text)]" title={value}>
         {value}
       </div>
     </div>
@@ -1031,16 +1045,16 @@ function CandidateRow({
     <div
       className={cn(
         "border-t-2 border-[var(--border-hard)] first:border-t-0",
-        rank === 1 && "bg-[var(--surface-muted)]",
+        rank === 1 && "bg-[var(--accent-soft)]",
       )}
     >
-      <div className="flex items-stretch">
-        <div className="flex w-[104px] shrink-0 flex-col items-stretch justify-between gap-2 border-r-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-3">
-          <div className="flex items-baseline justify-between gap-1">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+      <div className="flex flex-col items-stretch sm:flex-row">
+        <div className="flex shrink-0 flex-row items-center justify-between gap-2 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 py-2.5 sm:w-[116px] sm:flex-col sm:items-stretch sm:justify-between sm:border-r-2 sm:border-b-0 sm:px-3 sm:py-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
               Rank
             </span>
-            <span className="font-sans text-[19px] font-black leading-none tracking-[-0.04em] tabular-nums text-[var(--text)]">
+            <span className="font-sans text-[20px] font-black leading-none tracking-[-0.04em] tabular-nums text-[var(--text)]">
               #{rank}
             </span>
           </div>
@@ -1048,9 +1062,9 @@ function CandidateRow({
             type="button"
             onClick={() => onCommit(commitCount)}
             title={`I will put ${formatNumber(commitCount)} ${unitType.label} AT(s) into this engagement. Set your existing AT count manually in Your Deployment Commitments.`}
-            className="w-full whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-1 py-1.5 font-mono text-[7.5px] font-black uppercase leading-none tracking-[0.01em] text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+            className="h-8 cursor-pointer whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-2.5 font-mono text-[10px] font-black uppercase leading-none tracking-[0.02em] text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-strong)] sm:h-auto sm:w-full sm:px-1 sm:py-2"
           >
-            I WILL SEND x{formatNumber(commitCount)}
+            Send x{formatNumber(commitCount)}
           </button>
         </div>
 
@@ -1058,11 +1072,11 @@ function CandidateRow({
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-stretch gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+          className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-[var(--surface-muted)] sm:flex-row sm:items-stretch"
         >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-sans text-[14px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
+              <span className="font-sans text-[15px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
                 {candidate.title}
               </span>
               <StatusTag candidate={candidate} />
@@ -1078,7 +1092,7 @@ function CandidateRow({
               ) : null}
             </div>
 
-            <div className="mt-1 font-mono text-[9px] font-bold uppercase tracking-[0.07em] text-[var(--text-muted)]">
+            <div className="mt-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
               {candidate.subtitle}
               {candidate.kind === "skirmish" && candidate.excludedFactionTemplateId > 0
                 ? ` // EXCLUDES ${factionLabel(candidate.excludedFactionTemplateId).toUpperCase()}`
@@ -1119,7 +1133,7 @@ function CandidateRow({
               </div>
             ) : null}
 
-            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 border-t border-[var(--border)] pt-2.5 sm:grid-cols-3 xl:grid-cols-5">
+            <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[var(--border)] pt-3 sm:grid-cols-3 xl:grid-cols-5">
               <RowMetric label="Enemy WF" value={formatWarfunds(candidate.enemy.totalWarfundValue)} />
               <RowMetric label={`${poolLabel} pool`} value={formatNumber(candidate.rolePool)} />
               <RowMetric label="1-AT kill share" value={`${candidate.sharePct.toFixed(1)}%`} />
@@ -1131,9 +1145,9 @@ function CandidateRow({
             </div>
 
             {planRow ? (
-              <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-2 border-[#b39700] bg-[var(--surface)] px-2.5 py-2 font-mono text-[8px] font-bold uppercase tracking-[0.03em] text-[var(--text-secondary)]">
-                <span className="inline-flex items-center gap-1.5 font-black text-[var(--text)]">
-                  <span className="inline-block h-2 w-2 border border-[var(--border-hard)] bg-[#ffd400]" />
+              <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-2 border-2 border-[var(--skirmish)] bg-[var(--skirmish-tint)] px-3 py-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.02em] text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1.5 font-black text-[var(--skirmish)]">
+                  <span className="inline-block h-2.5 w-2.5 border border-[var(--skirmish)] bg-[var(--skirmish)]" />
                   Plan x{formatNumber(planRow.count)}
                 </span>
                 <PlanLineBadge value={planRow.lineToUse} />
@@ -1174,17 +1188,21 @@ function CandidateRow({
             ) : null}
           </div>
 
-          <div className="flex w-[72px] shrink-0 flex-col items-end justify-center gap-1.5 border-l border-[var(--border)] pl-3 sm:w-[88px]">
-            <span className="font-mono text-[7px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-              Score
-            </span>
-            <span className="font-sans text-[30px] font-black leading-none tracking-[-0.05em] tabular-nums text-[var(--text)]">
-              {Math.round(candidate.scores.overall)}
-            </span>
-            <ScoreBar value={candidate.scores.overall} />
-            <span className="flex items-center gap-0.5 font-mono text-[7px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+          <div className="flex w-full shrink-0 flex-row items-center justify-between gap-3 border-t border-[var(--border)] pt-3 sm:w-[92px] sm:flex-col sm:items-end sm:justify-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
+            <div className="flex items-baseline gap-2 sm:flex-col sm:items-end sm:gap-1">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Score
+              </span>
+              <span className="font-sans text-[28px] font-black leading-none tracking-[-0.05em] tabular-nums text-[var(--text)]">
+                {Math.round(candidate.scores.overall)}
+              </span>
+            </div>
+            <div className="w-20 sm:w-full">
+              <ScoreBar value={candidate.scores.overall} />
+            </div>
+            <span className="flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
               {expanded ? "Close" : "Details"}
-              <Chevron className="h-3 w-3" />
+              <Chevron className="h-3.5 w-3.5" />
             </span>
           </div>
         </button>
@@ -1276,7 +1294,7 @@ function CandidateDetails({
   );
   const tabs: Array<{ id: AdvisorDetailTab; label: string }> = [
     { id: "overview", label: "Overview" },
-    ...(candidate.kind === "battle" ? [{ id: "lines" as const, label: "Battle lines" }] : []),
+    ...(candidate.kind === "battle" && role !== "air" ? [{ id: "lines" as const, label: "Battle lines" }] : []),
     { id: "math", label: "Warfund math" },
     { id: "ledger", label: "Force & ledger" },
   ];
@@ -1284,14 +1302,18 @@ function CandidateDetails({
   return (
     <div className="border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div role="tablist" aria-label="Recommendation details" className="flex flex-wrap items-center gap-1.5">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              id={`advisor-tab-${tab.id}`}
+              aria-selected={activeTab === tab.id}
+              aria-controls="advisor-tabpanel"
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                "inline-flex h-8 items-center border-2 border-[var(--border-hard)] px-3 font-mono text-[9px] font-black uppercase tracking-[0.07em] transition-colors",
+                "inline-flex h-9 cursor-pointer items-center border-2 border-[var(--border-hard)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.04em] transition-colors",
                 activeTab === tab.id
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
@@ -1301,37 +1323,43 @@ function CandidateDetails({
             </button>
           ))}
         </div>
-        <span className="font-mono text-[8px] font-bold uppercase tracking-[0.07em] text-[var(--text-muted)]">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
           {unitType.label} // {poolLabel} pool
         </span>
       </div>
 
+      <div
+        id="advisor-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`advisor-tab-${activeTab}`}
+        className="mt-4"
+      >
       {activeTab === "overview" ? (
-        <div className="mt-4 space-y-3">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
             <div className="min-w-[200px] flex-1">
-              <div className="font-mono text-[9px] font-black uppercase tracking-[0.1em] text-[var(--text)]">
+              <div className="font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)]">
                 I will put troops in
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
                 Mark this engagement as yours; set your existing AT count manually in Deployment Commitments.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
-              <input
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+              <Input
                 type="number"
                 min={1}
                 max={999}
                 value={commitInput}
                 onChange={(event) => setCommitInput(event.target.value)}
                 aria-label="ATs I will put into this engagement"
-                className="h-8 w-14 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1.5 text-center font-mono text-[11px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="w-16 px-1.5 text-center font-black tabular-nums"
               />
               <span>{unitType.label} AT(s)</span>
               <button
                 type="button"
                 onClick={() => onCommit(commitValue)}
-                className="inline-flex h-8 items-center border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3 font-mono text-[9px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                className="inline-flex h-8 items-center border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
               >
                 Mark as my deployment
               </button>
@@ -1341,7 +1369,7 @@ function CandidateDetails({
           {candidate.kind === "battle" && role !== "air" && candidate.recommendedLine ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
               <div className="min-w-0">
-                <div className="font-mono text-[8px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
                   Recommended existing line
                 </div>
                 <div className="mt-0.5 font-sans text-[15px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
@@ -1356,7 +1384,7 @@ function CandidateDetails({
               <button
                 type="button"
                 onClick={() => setActiveTab("lines")}
-                className="inline-flex h-8 items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 font-mono text-[9px] font-black uppercase tracking-[0.06em] text-[var(--text)] hover:bg-[var(--surface)]"
+                className="inline-flex h-8 items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)] hover:bg-[var(--surface)]"
               >
                 View battle lines
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1364,7 +1392,7 @@ function CandidateDetails({
             </div>
           ) : null}
           {candidate.kind === "battle" && role === "air" ? (
-            <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-secondary)]">
               Battle line assignment is random for air units; specific lines cannot be selected.
             </div>
           ) : null}
@@ -1434,7 +1462,7 @@ function CandidateDetails({
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
               <div className="min-w-0">
-                <div className="font-mono text-[8px] font-black uppercase tracking-[0.1em] text-[var(--text-muted)]">
+                <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-muted)]">
                   Battle Lines // Which ATs Are On Each Line
                 </div>
                 <div className="mt-1 font-sans text-[16px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
@@ -1444,7 +1472,7 @@ function CandidateDetails({
                       ? "Defense pool // no attack line choice"
                       : "Quiet lines are not suggested"}
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
                   {candidate.recommendedLine
                     ? `${formatNumber(candidate.recommendedLine.friendlyATs)} friendly AT(s) and ${formatNumber(candidate.recommendedLine.friendlyPool)} ${poolLabel} pool AT(s) on this line; next AT share ${candidate.recommendedLine.nextAtSharePct.toFixed(1)}%.`
                     : candidate.side === "defender"
@@ -1458,85 +1486,70 @@ function CandidateDetails({
             </div>
 
             <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] border-collapse text-left text-[11px]">
-                  <thead className="bg-[var(--surface-muted)] font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                    <tr>
-                      <th className="px-4 py-2.5 font-medium">Line into town</th>
-                      <th className="px-4 py-2.5 font-medium">Friendly ATs on line</th>
-                      <th className="px-4 py-2.5 text-right font-medium">{poolLabel} pool</th>
-                      <th className="px-4 py-2.5 text-right font-medium">1-AT share</th>
-                      <th className="px-4 py-2.5 font-medium">Enemy ATs on line</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <TableWrap>
+                <Table className="min-w-[760px]">
+                  <THead>
+                    <TR>
+                      <TH>Line into town</TH>
+                      <TH>Friendly ATs on line</TH>
+                      <TH className="text-right">{poolLabel} pool</TH>
+                      <TH className="text-right">1-AT share</TH>
+                      <TH>Enemy ATs on line</TH>
+                    </TR>
+                  </THead>
+                  <TBody>
                     {candidate.battleLines.map((line) => (
-                      <tr
+                      <TR
                         key={line.accessPointTemplateId}
-                        className={cn(
-                          "border-t border-[var(--border)]",
-                          line.isRecommended && "bg-[var(--surface-muted)]",
-                        )}
+                        className={cn(line.isRecommended && "bg-[var(--surface-muted)]")}
                       >
-                        <td className="px-4 py-3 align-top">
+                        <TD className="align-top">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-sans text-[12px] font-black uppercase text-[var(--text)]">
                               {line.isDefensePool ? "Defense pool" : `Line ${line.abbr} ← ${line.neighborName}`}
                             </span>
                             {line.isRecommended ? <OpsTag tone="solid">Use this line</OpsTag> : null}
                           </div>
-                          <div className="mt-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                             {line.isDefensePool ? "Objectives pool" : `Existing supply line ${line.lineId ?? "?"}`}
                           </div>
-                        </td>
-                        <td className="px-4 py-3 align-top">
+                        </TD>
+                        <TD className="align-top">
                           {line.friendly ? (
                             <>
-                              <div className="font-mono text-[11px] font-black tabular-nums text-[var(--text)]">
+                              <div className="font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
                                 {formatNumber(line.friendlyATs)} AT(s)
                               </div>
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {line.friendly.assaultTeams.map((team) => (
-                                  <OpsTag key={team.commandNodeTemplateId}>
-                                    {team.name} x{formatNumber(team.count)}
-                                  </OpsTag>
-                                ))}
-                              </div>
+                              <AssaultTeamChips teams={line.friendly.assaultTeams} />
                             </>
                           ) : (
                             <span className="text-[var(--text-muted)]">-</span>
                           )}
-                        </td>
-                        <td className="px-4 py-3 text-right align-top font-mono text-[11px] font-black tabular-nums text-[var(--text)]">
+                        </TD>
+                        <TD className="text-right align-top font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
                           {formatNumber(line.friendlyPool)}
-                        </td>
-                        <td className="px-4 py-3 text-right align-top font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                        </TD>
+                        <TD className="text-right align-top font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                           {line.friendlyPresent ? `${line.nextAtSharePct.toFixed(1)}%` : "-"}
-                        </td>
-                        <td className="px-4 py-3 align-top">
+                        </TD>
+                        <TD className="align-top">
                           {line.enemy ? (
                             <>
-                              <div className="font-mono text-[11px] font-black tabular-nums text-[var(--text)]">
+                              <div className="font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
                                 {formatNumber(line.enemyATs)} AT(s)
                               </div>
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {line.enemy.assaultTeams.map((team) => (
-                                  <OpsTag key={team.commandNodeTemplateId}>
-                                    {team.name} x{formatNumber(team.count)}
-                                  </OpsTag>
-                                ))}
-                              </div>
+                              <AssaultTeamChips teams={line.enemy.assaultTeams} />
                             </>
                           ) : (
                             <span className="text-[var(--text-muted)]">-</span>
                           )}
-                        </td>
-                      </tr>
+                        </TD>
+                      </TR>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="border-t border-[var(--border)] px-4 py-2.5 text-[10px] leading-relaxed text-[var(--text-muted)]">
+                  </TBody>
+                </Table>
+              </TableWrap>
+              <p className="border-t border-[var(--border)] px-4 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
                 The recommendation picks the existing friendly attack line with the fewest friendly {poolLabel} pool ATs, then
                 fewest total friendly ATs. Quiet lines with no friendly ATs are never suggested because joining one would open
                 a new line.
@@ -1627,7 +1640,7 @@ function CandidateDetails({
               label="Break-even bounty at full use (loss / win)"
               value={`${formatNumber(econ.breakEvenBountyLoss)} / ${formatNumber(econ.breakEvenBountyWin)}`}
             />
-            <p className="border-t border-[var(--border)] pt-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
+            <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
               {econ.flatCoversFullResupply
                 ? `Participation bonus p=${formatNumber(econ.participationBonus)} covers full resupply D=${formatNumber(econ.fullResupplyCost)} if p is paid.`
                 : econ.winCoversFullResupply
@@ -1652,7 +1665,7 @@ function CandidateDetails({
             <DetailRow label="Activity score" value={`${candidate.scores.activity}`} />
             <DetailRow label="State factor" value={`x${candidate.adviceFactor.toFixed(2)}`} />
             <DetailRow label="Morale score penalty" value={`x${econ.moraleScorePenalty.toFixed(2)}`} />
-            <p className="border-t border-[var(--border)] pt-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
+            <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
               Equal 1/N bounty share assumed, assigned by killer class. Morale: 20 spent entering, 10 recovered on a win
               (-10 net), 0 on a loss (-20 net); recovery at 0.15/min with no badges assumed.
             </p>
@@ -1664,7 +1677,7 @@ function CandidateDetails({
         <div className="mt-4 space-y-3">
           <div className="grid gap-3 lg:grid-cols-2">
             <DetailPanel title="Remaining force balance">
-              <div className="flex items-baseline justify-between gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.06em]">
+              <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.06em]">
                 <span style={{ color: factionColor(palette, candidate.friendly.factionTemplateId) }}>
                   {factionLabel(candidate.friendly.factionTemplateId)} (
                   {candidate.side === "defender" ? "DEF" : "ATK"})
@@ -1684,7 +1697,7 @@ function CandidateDetails({
                 />
                 <div className="flex-1 bg-[var(--text-muted)]" />
               </div>
-              <div className="mt-1 flex items-center justify-between font-mono text-[9px] font-black tabular-nums">
+              <div className="mt-1 flex items-center justify-between font-mono text-[10px] font-black tabular-nums">
                 <span>{formatNumber(candidate.friendly.totalWarfundValue)} WF</span>
                 <span>{formatNumber(candidate.enemy.totalWarfundValue)} WF</span>
               </div>
@@ -1737,7 +1750,7 @@ function CandidateDetails({
                   </OpsTag>
                 ))}
               </div>
-              <p className="border-t border-[var(--border)] pt-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
+              <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
                 {unitType.label} uses the {poolLabel} pool. {formatNumber(candidate.friendly.totalBranchATs)} friendly vs{" "}
                 {formatNumber(candidate.enemy.totalBranchATs)} enemy combat ATs.
               </p>
@@ -1746,76 +1759,94 @@ function CandidateDetails({
 
           <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5">
-              <h3 className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
+              <h3 className="font-mono text-[10px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
                 Resource ledger
               </h3>
-              <span className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                 Weights: WF {weights.warfund}% / Material {weights.material}% / Activity {weights.activity}%
               </span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] border-collapse text-left text-[11px]">
-                <thead className="bg-[var(--surface-muted)] font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                  <tr>
-                    <th className="px-4 py-2 font-medium">Resource</th>
-                    <th className="px-4 py-2 text-right font-medium">WF / unit</th>
-                    <th className="px-4 py-2 text-right font-medium">Friendly</th>
-                    <th className="px-4 py-2 text-right font-medium">Enemy</th>
-                    <th className="px-4 py-2 text-right font-medium">Enemy WF</th>
-                    <th className="px-4 py-2 text-right font-medium">Counter weight</th>
-                    <th className="px-4 py-2 text-right font-medium">Weighted enemy WF</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <TableWrap>
+              <Table className="hng-table-compact min-w-[680px]">
+                <THead>
+                  <TR>
+                    <TH>Resource</TH>
+                    <TH className="text-right">WF / unit</TH>
+                    <TH className="text-right">Friendly</TH>
+                    <TH className="text-right">Enemy</TH>
+                    <TH className="text-right">Enemy WF</TH>
+                    <TH className="text-right">Counter weight</TH>
+                    <TH className="text-right">Weighted enemy WF</TH>
+                  </TR>
+                </THead>
+                <TBody>
                   {ledgerRows.map((row) => (
-                    <tr key={row.id} className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
-                      <td className="px-4 py-2.5">
+                    <TR key={row.id}>
+                      <TD>
                         <div className="font-medium text-[var(--text)]">{row.label}</div>
-                        <div className="font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                        <div className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                           {BUCKET_LABELS[row.bucket] ?? row.bucket}
                         </div>
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      </TD>
+                      <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
                         {row.warfundValue > 0 ? formatNumber(row.warfundValue) : "-"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-black tabular-nums text-[var(--text)]">
+                      </TD>
+                      <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
                         {formatNumber(row.friendlyCount)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-black tabular-nums text-[var(--text)]">
+                      </TD>
+                      <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
                         {formatNumber(row.enemyCount)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      </TD>
+                      <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
                         {row.enemyCount > 0 ? formatNumber(row.enemyValue) : "-"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      </TD>
+                      <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
                         x{row.counterWeight}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-black tabular-nums text-[var(--text)]">
+                      </TD>
+                      <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
                         {row.weightedEnemyValue > 0 ? formatNumber(row.weightedEnemyValue) : "-"}
-                      </td>
-                    </tr>
+                      </TD>
+                    </TR>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+            </TableWrap>
           </div>
         </div>
       ) : null}
+      </div>
+    </div>
+  );
+}
+
+function AssaultTeamChips({
+  teams,
+}: {
+  teams: Array<{ commandNodeTemplateId: number; name: string; count: number }>;
+}) {
+  if (teams.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {teams.map((team) => (
+        <OpsTag key={team.commandNodeTemplateId}>
+          {team.name} x{formatNumber(team.count)}
+        </OpsTag>
+      ))}
     </div>
   );
 }
 
 function PlanLineBadge({ value }: { value: string | null }) {
-  if (!value) return <span className="font-mono text-[10px] text-[var(--text-muted)]">-</span>;
+  if (!value) return <span className="font-mono text-[11px] text-[var(--text-muted)]">-</span>;
   const isRecommendedLine = value.startsWith("LINE ");
   const isSupplyLine = value === "SUPPLY LINE";
   const isDefensePool = value === "DEFENSE POOL";
   return (
     <span
       className={cn(
-        "inline-flex items-center whitespace-nowrap border px-1.5 py-1 font-mono text-[8px] font-black uppercase leading-none tracking-[0.05em]",
-        isRecommendedLine && "border-[#0097aa] bg-[#00e5ff] text-[#001014]",
-        isSupplyLine && "border-[#b39700] bg-[#ffd400] text-[#1a1400]",
+        "inline-flex items-center whitespace-nowrap border px-2 py-1 font-mono text-[10px] font-black uppercase leading-none tracking-[0.03em]",
+        isRecommendedLine && "border-[var(--live)]/60 bg-[var(--live-tint)] text-[var(--live)]",
+        isSupplyLine && "border-[var(--skirmish)]/60 bg-[var(--skirmish-tint)] text-[var(--skirmish)]",
         isDefensePool && "border-[var(--border-hard)] bg-[var(--surface-muted)] text-[var(--text)]",
         !isRecommendedLine && !isSupplyLine && !isDefensePool && "border-[var(--border)] text-[var(--text-secondary)]",
       )}
@@ -1927,19 +1958,19 @@ function AssaultBoardPanel({
     <Panel
       title={`Assault Board // ${unitType.label}`}
       meta={
-        <span className="font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-          {formatNumber(ownedAtsTotal)} COMMITTED BY YOU // CLICK A ROW FOR THE FULL LEDGER
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+          {formatNumber(ownedAtsTotal)} committed by you // click a row for the full ledger
         </span>
       }
       bodyClassName=""
     >
-      <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3.5">
+      <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="font-sans text-[12px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
+            <h3 className="font-sans text-[14px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
               Distribution Plan
             </h3>
-            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            <p className="mt-1.5 max-w-2xl text-[12px] leading-relaxed text-[var(--text-secondary)]">
               Greedy marginal allocation by expected net WF. Planned battles are marked inside the ranked list with
               their line, pool shift, captured share, net WF, and morale cost.
             </p>
@@ -1950,7 +1981,7 @@ function AssaultBoardPanel({
               aria-pressed={planFilter === "all"}
               onClick={() => setPlanFilter("all")}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 px-2.5 font-mono text-[8px] font-black uppercase tracking-[0.04em] transition-colors",
+                "inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 font-mono text-[10px] font-black uppercase tracking-[0.03em] transition-colors",
                 planFilter === "all"
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "text-[var(--text)] hover:bg-[var(--surface-muted)]",
@@ -1964,7 +1995,7 @@ function AssaultBoardPanel({
               aria-pressed={planFilter === "planned"}
               onClick={() => setPlanFilter("planned")}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 border-l-2 border-[var(--border-hard)] px-2.5 font-mono text-[8px] font-black uppercase tracking-[0.04em] transition-colors",
+                "inline-flex h-9 cursor-pointer items-center gap-1.5 border-l-2 border-[var(--border-hard)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.03em] transition-colors",
                 planFilter === "planned"
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "text-[var(--text)] hover:bg-[var(--surface-muted)]",
@@ -1976,31 +2007,18 @@ function AssaultBoardPanel({
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-px border border-[var(--border)] bg-[var(--border)] md:grid-cols-5">
+        <div className="mt-4 grid grid-cols-1 gap-px border border-[var(--border)] bg-[var(--border)] sm:grid-cols-2 xl:grid-cols-5">
           {stats.map((stat) => (
-            <div key={stat.label} className="min-w-0 bg-[var(--surface)] px-3 py-2.5">
-              <div className="truncate font-mono text-[7px] font-bold uppercase tracking-[0.09em] text-[var(--text-muted)]">
-                {stat.label}
-              </div>
-              <div className="mt-1 font-sans text-[18px] font-black leading-none tracking-[-0.03em] tabular-nums text-[var(--text)]">
-                {stat.value}
-              </div>
-              <div
-                title={stat.sub}
-                className="mt-1.5 truncate font-mono text-[7px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]"
-              >
-                {stat.sub}
-              </div>
-            </div>
+            <MetricTile key={stat.label} label={stat.label} value={stat.value} hint={stat.sub} />
           ))}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
-        <h3 className="font-sans text-[11px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
+        <h3 className="font-sans text-[13px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
           {planFilter === "planned" ? `Planned Deployments // ${unitType.label}` : `Ranked Battles // ${unitType.label}`}
         </h3>
-        <span className="font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
           {planFilter === "planned"
             ? `${formatNumber(plannedEntries.length)} PLANNED // SORTED BY EXPECTED NET WF`
             : `${formatNumber(candidates.length)} ELIGIBLE // ${showAll ? "ALL SHOWN" : "TOP 12 SHOWN"}`}
@@ -2008,12 +2026,12 @@ function AssaultBoardPanel({
       </div>
 
       {excludedEnding > 0 || excludedUnreachable > 0 ? (
-        <div className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2 font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+        <div className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
           HIDDEN // {formatNumber(excludedEnding)} ENDING // {formatNumber(excludedUnreachable)} UNREACHABLE BY SUPPLY NETWORK
         </div>
       ) : null}
       {role === "air" ? (
-        <div className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2 font-mono text-[8px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+        <div className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-secondary)]">
           Battle line advice // Air units cannot choose specific lines; they are assigned randomly.
         </div>
       ) : null}
@@ -2049,7 +2067,7 @@ function AssaultBoardPanel({
               <button
                 type="button"
                 onClick={() => setShowAll((current) => !current)}
-                className="inline-flex h-8 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 font-mono text-[9px] font-black uppercase tracking-[0.05em] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)]"
+                className="inline-flex h-10 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
               >
                 {showAll ? "SHOW TOP 12" : `SHOW ALL ${formatNumber(candidates.length)}`}
               </button>
@@ -2059,11 +2077,11 @@ function AssaultBoardPanel({
       )}
 
       <details className="group border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.05em] text-[var(--text-secondary)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
           <span>How this plan is calculated</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
         </summary>
-        <div className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
+        <div className="mt-2.5 space-y-2 border-t border-[var(--border)] pt-2.5 font-mono text-[11px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
           <p>
             Greedy marginal allocation: each AT goes where the next expected WF gain is highest. Marginal gain =
             flat p + win% x v (per AT, undiluted) + the next bounty share slice.
@@ -2127,7 +2145,7 @@ function CommitmentCountCell({
   };
   return (
     <div className="flex items-center justify-end gap-1">
-      <input
+      <Input
         type="number"
         min={0}
         max={999}
@@ -2140,9 +2158,9 @@ function CommitmentCountCell({
         }}
         aria-label="Your AT count for this unit type"
         title="Manually set how many ATs of this unit type are yours in this engagement."
-        className="h-7 w-14 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1 text-right font-mono text-[11px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="h-9 w-16 px-1.5 text-right font-black tabular-nums"
       />
-      <span className="font-mono text-[9px] font-bold text-[var(--text-muted)]">
+      <span className="font-mono text-[10px] font-bold text-[var(--text-muted)]">
         / {formatNumber(requested)}
       </span>
     </div>
@@ -2207,30 +2225,29 @@ function DeploymentCommitmentsCard({
       meta={
         <>
           <OpsTag tone="solid">Yours</OpsTag>
-          <span className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            {formatNumber(commitments.length)} CITIES // {formatNumber(totalAtsCommitted)} AT TYPES
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+            {formatNumber(commitments.length)} cities // {formatNumber(totalAtsCommitted)} AT types
           </span>
         </>
       }
       bodyClassName=""
     >
-      <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3.5">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-[9px] font-black uppercase tracking-[0.1em] text-[var(--text)]">
+      <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-[11px] font-black uppercase tracking-[0.06em] text-[var(--text)]">
             Add any AT type manually
           </span>
-          <span className="font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
             One combined entry per city
           </span>
         </div>
         <div className="grid gap-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_78px_auto] md:items-end">
-          <label className="flex min-w-0 flex-col gap-1 font-mono text-[8px] font-bold uppercase tracking-[0.05em]">
-            <span className="text-[var(--text-muted)]">Engagement</span>
-            <select
+          <label className="flex min-w-0 flex-col gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em]">
+            <span className="text-[var(--text-secondary)]">Engagement</span>
+            <Select
               value={manualEngagementId}
               onChange={(event) => setManualEngagementId(event.target.value)}
               aria-label="Manual commitment engagement"
-              className="h-8 w-full border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 text-[9px] font-bold text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               {engagementOptions.length === 0 ? (
                 <option value="">No active engagements</option>
@@ -2240,15 +2257,14 @@ function DeploymentCommitmentsCard({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
-          <label className="flex min-w-0 flex-col gap-1 font-mono text-[8px] font-bold uppercase tracking-[0.05em]">
-            <span className="text-[var(--text-muted)]">AT type</span>
-            <select
+          <label className="flex min-w-0 flex-col gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em]">
+            <span className="text-[var(--text-secondary)]">AT type</span>
+            <Select
               value={manualUnitTypeId}
               onChange={(event) => setManualUnitTypeId(event.target.value)}
               aria-label="Manual commitment AT type"
-              className="h-8 w-full border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 text-[9px] font-bold text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               {ADVISOR_ROLES.map((roleEntry) => (
                 <optgroup key={roleEntry.value} label={roleEntry.label}>
@@ -2261,37 +2277,37 @@ function DeploymentCommitmentsCard({
                   )}
                 </optgroup>
               ))}
-            </select>
+            </Select>
           </label>
-          <label className="flex flex-col gap-1 font-mono text-[8px] font-bold uppercase tracking-[0.05em]">
-            <span className="text-[var(--text-muted)]">Commit</span>
-            <input
+          <label className="flex flex-col gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em]">
+            <span className="text-[var(--text-secondary)]">Commit</span>
+            <Input
               type="number"
               min={1}
               max={999}
               value={manualCount}
               onChange={(event) => setManualCount(event.target.value)}
               aria-label="Manual commitment AT count"
-              className="h-8 w-full border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1.5 text-right text-[11px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="px-2 text-right font-black tabular-nums"
             />
           </label>
           <button
             type="button"
             onClick={addManual}
             disabled={engagementOptions.length === 0}
-            className="inline-flex h-8 items-center justify-center whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3 font-mono text-[9px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3.5 font-mono text-[10px] font-black uppercase tracking-[0.03em] text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             Add AT type
           </button>
         </div>
-        <p className="mt-2 font-mono text-[8px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-muted)]">
+        <p className="mt-2.5 font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
           Add any AT type to any active engagement. Committed ATs above Your ATs are projected into battle math
           immediately; cities stay eligible for new recommendations.
         </p>
       </div>
 
       {commitments.length === 0 ? (
-        <div className="px-4 py-7 text-center font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+        <div className="px-4 py-9 text-center font-mono text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
           NO DEPLOYMENT COMMITMENTS YET // ADD ANY AT TYPE ABOVE
         </div>
       ) : (
@@ -2303,10 +2319,10 @@ function DeploymentCommitmentsCard({
             >
               <div className="flex items-start justify-between gap-2 border-b border-[var(--border)] px-3 py-2.5">
                 <div className="min-w-0">
-                  <div className="truncate font-sans text-[13px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
+                  <div className="truncate font-sans text-[14px] font-black uppercase leading-tight tracking-[-0.01em] text-[var(--text)]">
                     {commitment.title}
                   </div>
-                  <div className="mt-0.5 font-mono text-[7.5px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
                     {commitment.ats.length} AT TYPE(S) // ONE ENTRY FOR THIS CITY // MANUAL AT COUNTS
                   </div>
                 </div>
@@ -2314,7 +2330,7 @@ function DeploymentCommitmentsCard({
                   type="button"
                   onClick={() => onClear(commitment.key)}
                   title="Clear this city commitment and all its AT types."
-                  className="inline-flex h-6 shrink-0 items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[8px] font-black uppercase tracking-[0.04em] text-[var(--text)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.03em] text-[var(--text)] hover:bg-[var(--surface-muted)]"
                 >
                   <Trash2 className="h-3 w-3" />
                   CLEAR CITY
@@ -2341,22 +2357,22 @@ function DeploymentCommitmentsCard({
                   const statusBg = confirmed
                     ? "var(--accent)"
                     : partial
-                      ? "#ffd400"
+                      ? "var(--skirmish-tint)"
                       : "var(--surface)";
                   const statusFg = confirmed
                     ? "var(--accent-fg)"
                     : partial
-                      ? "#1a1400"
+                      ? "var(--skirmish)"
                       : "var(--text)";
                   return (
                     <div key={at.unitTypeId} className="px-3 py-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[10px] font-black uppercase tracking-[0.03em] text-[var(--text)]">
+                          <span className="font-mono text-[11px] font-black uppercase tracking-[0.03em] text-[var(--text)]">
                             {unitLabel}
                           </span>
                           <span
-                            className="inline-flex items-center whitespace-nowrap border border-[var(--border-hard)] px-1.5 py-[3px] font-mono text-[8px] font-black uppercase leading-none tracking-[0.05em]"
+                            className="inline-flex items-center whitespace-nowrap border border-[var(--border-hard)] px-2 py-1 font-mono text-[10px] font-black uppercase leading-none tracking-[0.03em]"
                             style={{ backgroundColor: statusBg, color: statusFg }}
                             title={
                               confirmed
@@ -2368,16 +2384,16 @@ function DeploymentCommitmentsCard({
                           >
                             {statusLabel}
                           </span>
-                          <span className="font-mono text-[7.5px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
                             {poolLabel} pool
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="flex items-baseline gap-1.5 font-mono">
-                            <span className="text-[7.5px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                               Committed
                             </span>
-                            <span className="text-[12px] font-black tabular-nums text-[var(--text)]">
+                            <span className="text-[13px] font-black tabular-nums text-[var(--text)]">
                               x{formatNumber(at.requested)}
                             </span>
                           </div>
@@ -2386,7 +2402,7 @@ function DeploymentCommitmentsCard({
                             onClick={() => onRemoveAt(commitment.key, at.unitTypeId)}
                             aria-label={`Remove ${unitLabel} from ${commitment.title}`}
                             title={`Remove ${unitLabel} from this city commitment.`}
-                            className="inline-flex h-6 shrink-0 items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1.5 font-mono text-[7.5px] font-black uppercase tracking-[0.04em] text-[var(--text)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.03em] text-[var(--text)] hover:bg-[var(--surface-muted)]"
                           >
                             <Trash2 className="h-3 w-3" />
                             Remove
@@ -2396,7 +2412,7 @@ function DeploymentCommitmentsCard({
 
                       <div className="mt-2.5 flex flex-wrap items-end justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[7.5px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
                             Your ATs
                           </span>
                           <CommitmentCountCell
@@ -2407,8 +2423,8 @@ function DeploymentCommitmentsCard({
                             }
                           />
                         </div>
-                        <div className="text-right font-mono text-[8px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
-                          <span className="text-[11px] font-black tabular-nums text-[var(--text)]">
+                        <div className="text-right font-mono text-[10px] font-bold uppercase tracking-[0.02em] text-[var(--text-muted)]">
+                          <span className="text-[12px] font-black tabular-nums text-[var(--text)]">
                             {formatNumber(poolCount)}
                           </span>{" "}
                           pool //{" "}
@@ -2419,7 +2435,7 @@ function DeploymentCommitmentsCard({
                         </div>
                       </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[7.5px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
                         <span>
                           {live
                             ? `${formatNumber(live.unitCount)} of type in mission`
@@ -2441,11 +2457,11 @@ function DeploymentCommitmentsCard({
       )}
 
       <details className="group border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.05em] text-[var(--text-secondary)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
           <span>How commitments &amp; projections work</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
         </summary>
-        <div className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
+        <div className="mt-2.5 space-y-2 border-t border-[var(--border)] pt-2.5 font-mono text-[11px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
           <p>
             Your AT counts are manual and never change automatically from live updates. Edit Your ATs for each
             unit type; your existing share follows your count divided by the current friendly pool. Committed ATs
@@ -2595,7 +2611,6 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const highlights = useMemo(() => unitCounterHighlights(unitType.id), [unitType.id]);
   const unitEcon = useMemo(() => unitEconomicsFor(unitType.id, factionId), [factionId, unitType.id]);
   const veteranMultiplier = veteran ? VETERAN_WARFUND_MULTIPLIER : 1;
-  const RoleIcon = ROLE_ICONS[role];
   const candidates = result.candidates;
   const allocationPlan = useMemo(
     () => buildAllocationPlan(candidates, deployCount),
@@ -2704,8 +2719,8 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
           body: "Friendly infantry ATs already in the mission: 8 or fewer = LOW; 25 or more = HEAVY. Smaller pools keep more of each kill reward for you.",
         },
         {
-          label: "RUNNING / STARTING / SKIRMISH",
-          body: "RUNNING = action server live with players (0.35x advice penalty; 0.95x if LOW FRIENDLY RESOURCES); STARTING = active assault without action game yet (0.78x); SKIRMISH = supply-line skirmish (0.85x).",
+          label: "RUNNING / SKIRMISH",
+          body: "RUNNING = action server live with players (0.35x advice penalty; 0.95x if LOW FRIENDLY RESOURCES). SKIRMISH = supply-line skirmish (0.85x). Unmarked assault battles are starting battles (0.78x penalty).",
         },
         {
           label: "DEFENDING / ATTACKING",
@@ -2893,85 +2908,45 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   ]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <span className="brut-tag max-w-full truncate">// DEPLOYMENT ADVISOR // ASSAULT PLANNING</span>
-        <div className="max-w-full overflow-x-auto overscroll-x-contain pb-1 sm:ml-auto">
-          <ToggleGroup
-            type="single"
-            value={section}
-            className="w-max"
-            onValueChange={(value) => {
-              if (value) changeSection(value);
-            }}
-            aria-label="Advisor section"
-          >
-            {ADVISOR_SECTIONS.map((item) => (
-              <ToggleGroupItem key={item.value} value={item.value}>
-                {item.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-      </div>
-
-      <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] shadow-[4px_4px_0_var(--shadow-hard)]">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--accent)] text-[var(--accent-fg)]">
-              <RoleIcon className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-sans text-[21px] font-black uppercase leading-none tracking-[-0.03em] text-[var(--text)] sm:text-[24px]">
-                  Deployment Advisor
-                </h1>
-                <OpsTag tone="solid">POC</OpsTag>
-                <OpsTag tone="muted">Live heuristic</OpsTag>
-              </div>
-              <p className="mt-2 max-w-2xl text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                Rank live assaults, allocate your ATs, and project manual deployment commitments into the same battle
-                math. Matchups are tier-level, not just class-level; infantry bounties are split across the friendly
-                pool. Score focus is fixed to Warfund farm.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-2.5 py-1.5 font-mono text-[9px] font-black uppercase tracking-[0.05em] text-[var(--text)]">
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        eyebrow="Advisor // Assault planning"
+        title="Deployment Advisor"
+        description="Rank live assaults, allocate your ATs, and project manual commitments into the same battle math. Matchups are tier-level; score focus is fixed to Warfund farm."
+        actions={
+          <>
+            <span className="inline-flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-2.5 py-1.5 font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--text)]">
               <span
-                className="h-2 w-2 border border-[var(--border-hard)]"
+                aria-hidden="true"
+                className="h-2.5 w-2.5 border border-[var(--border-hard)]"
                 style={{ backgroundColor: factionColor(palette, factionId) }}
               />
               {factionLabel(factionId)}
             </span>
-            <span className="inline-flex items-center border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-2.5 py-1.5 font-mono text-[9px] font-black uppercase tracking-[0.05em] text-[var(--text)]">
-              {unitType.label}
-            </span>
-            <span className="inline-flex items-center border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-2.5 py-1.5 font-mono text-[9px] font-black uppercase tracking-[0.05em] text-[var(--text)]">
-              {poolLabel} pool
-            </span>
-            {latest ? (
-              <span className="font-mono text-[8px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                Snapshot {formatDateTime(latest.capturedAt)}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        {latestError ? (
-          <div className="border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-5 py-2 font-mono text-[9px] font-bold uppercase tracking-[0.05em] text-[var(--text-secondary)]">
-            Latest feed error: {latestError}
-          </div>
-        ) : null}
-      </div>
+            <span className="brut-tag-muted">{unitType.label}</span>
+            <span className="brut-tag-muted">{poolLabel} pool</span>
+          </>
+        }
+      />
 
-      {latestLoading && !latest ? (
-        <div className="flex justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-12 shadow-[4px_4px_0_var(--shadow-hard)]">
-          <LoadingSpinner label="LOADING DEPLOYMENT ADVISOR" />
-        </div>
+      <SectionTabs
+        value={section}
+        options={ADVISOR_SECTIONS}
+        onChange={changeSection}
+        ariaLabel="Advisor section"
+      />
+
+      <StatusBanner latest={latest} latestError={latestError} />
+
+      {latestError && !latest ? (
+        <DataErrorState title="Advisor data unavailable" message={latestError} />
+      ) : latestLoading && !latest ? (
+        <LoadingPanel label="LOADING DEPLOYMENT ADVISOR" />
       ) : !latest?.warMap ? (
-        <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-10 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] shadow-[4px_4px_0_var(--shadow-hard)]">
-          DEPLOYMENT ADVISOR DATA UNAVAILABLE // NO LIVE WAR MAP RESOURCES
-        </div>
+        <EmptyState
+          title="Deployment advisor data unavailable"
+          description="No live war map resources are available yet. Wait for the next poll or switch filters."
+        />
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[292px_minmax(0,1fr)]">
           <aside className="min-w-0 space-y-4">
@@ -3008,7 +2983,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
             />
           </aside>
 
-          <main className="min-w-0">
+          <section className="min-w-0" aria-label="Advisor workspace">
             <div key={section} className="hng-view-enter space-y-5">
               {section === "board" ? (
                 <AssaultBoardPanel
@@ -3039,10 +3014,10 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
                   onAddManual={addCommitment}
                 />
               ) : (
-                <FieldManualPanel sections={referenceSections} defaultOpen />
+                <FieldManualPanel sections={referenceSections} />
               )}
             </div>
-          </main>
+          </section>
         </div>
       )}
     </div>

@@ -12,12 +12,12 @@ interface ChartCardProps {
 export function ChartCard({ title, tag, meta, className, children }: ChartCardProps) {
   return (
     <Card className={cn("flex min-w-0 flex-col", className)}>
-      <CardHeader className="flex-row items-center justify-between gap-2 px-5 py-3">
+      <CardHeader className="flex-row items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           {tag ? <span className="brut-tag shrink-0">{tag}</span> : null}
-          <h3 className="truncate font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
+          <h2 className="truncate font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)] sm:text-sm">
             {title}
-          </h3>
+          </h2>
         </div>
         {meta ? (
           <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)] tabular-nums">

@@ -1,10 +1,15 @@
 import { useMemo } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { Alert } from "@/components/ui/alert";
 import { ChartCard } from "@/components/ChartCard";
+import { ChartGrid } from "@/components/ChartGrid";
+import { DataErrorState } from "@/components/DataErrorState";
+import { LoadingPanel } from "@/components/LoadingPanel";
+import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
+import { SectionTitle } from "@/components/SectionTitle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
+import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
@@ -19,9 +24,11 @@ interface DashboardProps {
   latestLoading: boolean;
   history: HistoryResponse | undefined;
   historyLoading: boolean;
+  historyError?: string | null;
   range: TimeRange;
   onRangeChange: (range: TimeRange) => void;
   palette: Palette;
+  onRetry?: () => void;
 }
 
 export function Dashboard({
@@ -30,9 +37,11 @@ export function Dashboard({
   latestLoading,
   history,
   historyLoading,
+  historyError,
   range,
   onRangeChange,
   palette,
+  onRetry,
 }: DashboardProps) {
   const chartRangeLabel = formatRangeLabel(range);
   const war = latest?.wars?.[0] ?? null;
@@ -86,7 +95,7 @@ export function Dashboard({
   ];
   const factionOnlineSeries = [
     ...FACTIONS.map((f) => series(factionField(f.key, "Online"), f.label, factionColor(palette, f.key))),
-    series("noFactionOnline", "No faction", palette.text),
+    series("noFactionOnline", "No faction", palette.neutralSoft, true),
   ];
   const factionWarSeries = FACTIONS.map((f) =>
     series(factionField(f.key, "WarPlayers"), f.label, factionColor(palette, f.key)),
@@ -101,22 +110,24 @@ export function Dashboard({
       : "matchmaking wait unavailable";
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="brut-tag">// OVERVIEW // 5 MIN POLL</span>
-        <RangeToggle range={range} onChange={onRangeChange} />
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        eyebrow="Overview // Live telemetry"
+        title="War Room"
+        description={
+          war
+            ? `Population, matchmaking, and faction control across ${war.name}. Trend charts follow the selected range.`
+            : "Live population, matchmaking, and faction control across the active war."
+        }
+        actions={<RangeToggle range={range} onChange={onRangeChange} />}
+      />
 
       <StatusBanner latest={latest} latestError={latestError} />
 
-      {latestLoading && !latest ? (
-        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="bg-[var(--surface)] p-5">
-              <Skeleton className="h-[76px] border-0 bg-[var(--surface-muted)]" />
-            </div>
-          ))}
-        </StatGrid>
+      {latestError && !latest ? (
+        <DataErrorState title="Overview data unavailable" message={latestError} onRetry={onRetry} />
+      ) : latestLoading && !latest ? (
+        <StatGridSkeleton />
       ) : latest ? (
         <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           <StatCard
@@ -144,7 +155,7 @@ export function Dashboard({
             markColor={palette.warning}
           />
           <StatCard
-            label="In Match"
+            label="In match"
             value={formatNumber(monitor?.actionSessions)}
             sublabel={`${formatNumber(monitor?.lobbySessions)} in launcher`}
             markColor={palette.success}
@@ -157,33 +168,32 @@ export function Dashboard({
           />
         </StatGrid>
       ) : (
-        <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-10 shadow-[4px_4px_0_var(--shadow-hard)]">
-          <LoadingSpinner label="WAITING FOR FIRST POLL" />
-        </div>
+        <LoadingPanel label="WAITING FOR FIRST POLL" />
       )}
 
-      {historyLoading && !history ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className={i === 0 ? "h-[360px] xl:col-span-2" : "h-[360px]"} />
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ChartCard title="Active Players" tag="// 01" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeLabel={chartRangeLabel} height={280} />
-          </ChartCard>
-          <ChartCard title="Faction Online" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Faction War Signups" tag="// 03" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Battlefields Controlled" tag="// 04" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-        </div>
-      )}
+      <SectionTitle>Population &amp; control</SectionTitle>
+
+      {historyError ? (
+        <Alert variant="warning">
+          <span className="font-black">HISTORY UNAVAILABLE</span>
+          <span className="ml-2 font-medium normal-case tracking-normal">{historyError}</span>
+        </Alert>
+      ) : null}
+
+      <ChartGrid loading={historyLoading && !history} skeletonCount={4}>
+        <ChartCard title="Active Players" tag="01" meta={pointMeta} className="xl:col-span-2">
+          <TimeSeriesChart rows={chartRows} series={activeSeries} palette={palette} rangeLabel={chartRangeLabel} height={300} />
+        </ChartCard>
+        <ChartCard title="Faction Online" tag="02" meta={pointMeta}>
+          <TimeSeriesChart rows={chartRows} series={factionOnlineSeries} palette={palette} rangeLabel={chartRangeLabel} />
+        </ChartCard>
+        <ChartCard title="Faction War Signups" tag="03" meta={pointMeta}>
+          <TimeSeriesChart rows={chartRows} series={factionWarSeries} palette={palette} rangeLabel={chartRangeLabel} />
+        </ChartCard>
+        <ChartCard title="Battlefields Controlled" tag="04" meta={pointMeta} className="xl:col-span-2">
+          <TimeSeriesChart rows={chartRows} series={battlefieldSeries} palette={palette} rangeLabel={chartRangeLabel} />
+        </ChartCard>
+      </ChartGrid>
     </div>
   );
 }

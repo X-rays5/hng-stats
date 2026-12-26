@@ -1,10 +1,15 @@
 import { useMemo } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { Alert } from "@/components/ui/alert";
 import { ChartCard } from "@/components/ChartCard";
+import { ChartGrid } from "@/components/ChartGrid";
+import { DataErrorState } from "@/components/DataErrorState";
+import { LoadingPanel } from "@/components/LoadingPanel";
+import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
+import { SectionTitle } from "@/components/SectionTitle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
+import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
@@ -19,9 +24,11 @@ interface CurrencyViewProps {
   latestLoading: boolean;
   history: HistoryResponse | undefined;
   historyLoading: boolean;
+  historyError?: string | null;
   range: TimeRange;
   onRangeChange: (range: TimeRange) => void;
   palette: Palette;
+  onRetry?: () => void;
 }
 
 export function CurrencyView({
@@ -30,9 +37,11 @@ export function CurrencyView({
   latestLoading,
   history,
   historyLoading,
+  historyError,
   range,
   onRangeChange,
   palette,
+  onRetry,
 }: CurrencyViewProps) {
   const chartRangeLabel = formatRangeLabel(range);
   const monitor = latest?.monitor ?? null;
@@ -48,101 +57,90 @@ export function CurrencyView({
     dashed,
   });
 
-  const goldSeries = [
-    series("avgGoldAvailable", "Average", palette.warning),
-    series("medianGoldAvailable", "Median", palette.neutralSoft, true),
-  ];
-  const creditsSeries = [
-    series("avgCreditsAvailable", "Average", palette.accent),
-    series("medianCreditsAvailable", "Median", palette.neutralSoft, true),
-  ];
-  const warfundsSeries = [
-    series("avgWarfundsAvailable", "Average", palette.success),
-    series("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
+  const chartDefs = [
+    {
+      title: "Gold Balance",
+      tag: "01",
+      series: [
+        series("avgGoldAvailable", "Average", palette.warning),
+        series("medianGoldAvailable", "Median", palette.neutralSoft, true),
+      ],
+    },
+    {
+      title: "Credit Balance",
+      tag: "02",
+      series: [
+        series("avgCreditsAvailable", "Average", palette.accent),
+        series("medianCreditsAvailable", "Median", palette.neutralSoft, true),
+      ],
+    },
+    {
+      title: "Warfund Balance",
+      tag: "03",
+      className: "xl:col-span-2",
+      series: [
+        series("avgWarfundsAvailable", "Average", palette.success),
+        series("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
+      ],
+    },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="brut-tag">// CURRENCY // PLAYER BALANCES</span>
-        <RangeToggle range={range} onChange={onRangeChange} />
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <PageHeader
+        eyebrow="Currency // Player balances"
+        title="Currency"
+        description="Average and median Gold, Credits, and Warfunds held by players, with availability trends over time."
+        actions={<RangeToggle range={range} onChange={onRangeChange} />}
+      />
 
       <StatusBanner latest={latest} latestError={latestError} />
 
-      {latestLoading && !latest ? (
-        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="bg-[var(--surface)] p-5">
-              <Skeleton className="h-[76px] border-0 bg-[var(--surface-muted)]" />
-            </div>
-          ))}
-        </StatGrid>
+      {latestError && !latest ? (
+        <DataErrorState title="Currency data unavailable" message={latestError} onRetry={onRetry} />
+      ) : latestLoading && !latest ? (
+        <StatGridSkeleton className="grid-cols-1 md:grid-cols-3" count={3} />
       ) : latest ? (
-        <StatGrid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+        <StatGrid className="grid-cols-1 md:grid-cols-3">
           <StatCard
-            label="Gold average"
+            label="Gold // average balance"
             value={formatNumber(currency?.avgGoldAvailable)}
             sublabel={`median ${formatNumber(currency?.medianGoldAvailable)}`}
             markColor={palette.warning}
           />
           <StatCard
-            label="Gold median"
-            value={formatNumber(currency?.medianGoldAvailable)}
-            sublabel="available balance"
-            markColor={palette.warning}
-          />
-          <StatCard
-            label="Credits average"
+            label="Credits // average balance"
             value={formatNumber(currency?.avgCreditsAvailable)}
             sublabel={`median ${formatNumber(currency?.medianCreditsAvailable)}`}
             markColor={palette.accent}
           />
           <StatCard
-            label="Credits median"
-            value={formatNumber(currency?.medianCreditsAvailable)}
-            sublabel="available balance"
-            markColor={palette.accent}
-          />
-          <StatCard
-            label="Warfunds average"
+            label="Warfunds // average balance"
             value={formatNumber(currency?.avgWarfundsAvailable)}
             sublabel={`median ${formatNumber(currency?.medianWarfundsAvailable)}`}
             markColor={palette.success}
           />
-          <StatCard
-            label="Warfunds median"
-            value={formatNumber(currency?.medianWarfundsAvailable)}
-            sublabel="available balance"
-            markColor={palette.success}
-          />
         </StatGrid>
       ) : (
-        <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-10 shadow-[4px_4px_0_var(--shadow-hard)]">
-          <LoadingSpinner label="WAITING FOR FIRST POLL" />
-        </div>
+        <LoadingPanel label="WAITING FOR FIRST POLL" />
       )}
 
-      {historyLoading && !history ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-[360px]" />
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ChartCard title="Gold Balance" tag="// 01" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={goldSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Credit Balance" tag="// 02" meta={pointMeta}>
-            <TimeSeriesChart rows={chartRows} series={creditsSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-          <ChartCard title="Warfund Balance" tag="// 03" meta={pointMeta} className="xl:col-span-2">
-            <TimeSeriesChart rows={chartRows} series={warfundsSeries} palette={palette} rangeLabel={chartRangeLabel} />
-          </ChartCard>
-        </div>
-      )}
+      {historyError ? (
+        <Alert variant="warning">
+          <span className="font-black">HISTORY UNAVAILABLE</span>
+          <span className="ml-2 font-medium normal-case tracking-normal">{historyError}</span>
+        </Alert>
+      ) : null}
 
+      <SectionTitle>Balance trends</SectionTitle>
+
+      <ChartGrid loading={historyLoading && !history} skeletonCount={3}>
+        {chartDefs.map((chart) => (
+          <ChartCard key={chart.tag} title={chart.title} tag={chart.tag} meta={pointMeta} className={chart.className}>
+            <TimeSeriesChart rows={chartRows} series={chart.series} palette={palette} rangeLabel={chartRangeLabel} />
+          </ChartCard>
+        ))}
+      </ChartGrid>
     </div>
   );
 }

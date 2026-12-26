@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type NotificationVariant = "error" | "warning" | "success" | "default";
@@ -22,19 +31,68 @@ interface NotificationContextValue {
 
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
-const VARIANT_CLASS: Record<NotificationVariant, string> = {
-  error: "border-l-[6px] border-l-[var(--error)]",
-  warning: "border-l-[6px] border-l-[var(--warning)]",
-  success: "border-l-[6px] border-l-[var(--success)]",
-  default: "border-l-[6px] border-l-[var(--accent)]",
+const VARIANT: Record<
+  NotificationVariant,
+  { accent: string; icon: typeof Info; iconClass: string }
+> = {
+  error: { accent: "border-l-[var(--error)]", icon: XCircle, iconClass: "text-[var(--error)]" },
+  warning: {
+    accent: "border-l-[var(--warning)]",
+    icon: AlertTriangle,
+    iconClass: "text-[var(--warning)]",
+  },
+  success: {
+    accent: "border-l-[var(--success)]",
+    icon: CheckCircle2,
+    iconClass: "text-[var(--success)]",
+  },
+  default: { accent: "border-l-[var(--accent)]", icon: Info, iconClass: "text-[var(--accent)]" },
 };
 
-const TITLE_CLASS: Record<NotificationVariant, string> = {
-  error: "text-[var(--error)]",
-  warning: "text-[var(--warning)]",
-  success: "text-[var(--success)]",
-  default: "text-[var(--text)]",
-};
+function NotificationCard({
+  item,
+  onDismiss,
+}: {
+  item: NotificationItem;
+  onDismiss: (id: string) => void;
+}) {
+  const meta = VARIANT[item.variant];
+  const Icon = meta.icon;
+
+  useEffect(() => {
+    if (item.variant === "error") return;
+    const timer = window.setTimeout(() => onDismiss(item.id), 9000);
+    return () => window.clearTimeout(timer);
+  }, [item.id, item.variant, onDismiss]);
+
+  return (
+    <div
+      role={item.variant === "error" ? "alert" : "status"}
+      className={cn(
+        "hng-enter pointer-events-auto flex items-start gap-3 border-2 border-l-[5px] border-[var(--border-hard)] bg-[var(--surface-raised)] px-3.5 py-3 shadow-[4px_4px_0_var(--shadow-hard)]",
+        meta.accent,
+      )}
+    >
+      <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.iconClass)} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <div className="font-mono text-[11px] font-black uppercase tracking-[0.07em] text-[var(--text)]">
+          {item.title}
+        </div>
+        <div className="mt-1 break-words text-[12px] leading-snug text-[var(--text-secondary)]">
+          {item.message}
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="Dismiss notification"
+        onClick={() => onDismiss(item.id)}
+        className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] text-[var(--text)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -61,36 +119,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   return (
     <NotificationContext.Provider value={value}>
       {children}
-      <div
-        aria-live="polite"
-        className="pointer-events-none fixed top-[116px] right-3 z-[60] flex w-[min(380px,calc(100vw-1.5rem))] flex-col gap-2 sm:top-20 sm:right-5"
-      >
+      <div className="pointer-events-none fixed right-3 bottom-3 z-[120] flex w-[min(400px,calc(100vw-1.5rem))] flex-col gap-2 sm:right-5 sm:bottom-5">
         {items.map((item) => (
-          <div
-            key={item.id}
-            role={item.variant === "error" ? "alert" : "status"}
-            className={cn(
-              "hng-enter pointer-events-auto flex items-start gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3.5 py-3 shadow-[4px_4px_0_var(--shadow-hard)]",
-              VARIANT_CLASS[item.variant],
-            )}
-          >
-            <div className="min-w-0 flex-1">
-              <div className={cn("font-mono text-[10px] font-black uppercase tracking-[0.1em]", TITLE_CLASS[item.variant])}>
-                {item.title}
-              </div>
-              <div className="mt-1 break-words font-sans text-[12px] leading-snug text-[var(--text-secondary)]">
-                {item.message}
-              </div>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss notification"
-              onClick={() => dismiss(item.id)}
-              className="flex h-6 w-6 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] font-mono text-[12px] font-black leading-none text-[var(--text)] transition-colors hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]"
-            >
-              ×
-            </button>
-          </div>
+          <NotificationCard key={item.id} item={item} onDismiss={dismiss} />
         ))}
       </div>
     </NotificationContext.Provider>

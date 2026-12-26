@@ -1,9 +1,20 @@
-import { Moon, RefreshCw, Sun } from "lucide-react";
+import type { MouseEvent } from "react";
+import {
+  Activity,
+  Coins,
+  Crosshair,
+  LayoutDashboard,
+  Moon,
+  RefreshCw,
+  Server,
+  Sun,
+  Swords,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useNow } from "@/hooks/useNow";
 import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export type View = "overview" | "war" | "advisor" | "activity" | "currency" | "servers";
 
@@ -18,6 +29,15 @@ interface HeaderProps {
   warName?: string | null;
 }
 
+const NAV_ITEMS: Array<{ value: View; label: string; icon: typeof LayoutDashboard }> = [
+  { value: "overview", label: "Overview", icon: LayoutDashboard },
+  { value: "war", label: "War", icon: Swords },
+  { value: "advisor", label: "Advisor", icon: Crosshair },
+  { value: "activity", label: "Activity", icon: Activity },
+  { value: "currency", label: "Currency", icon: Coins },
+  { value: "servers", label: "Servers", icon: Server },
+];
+
 export function Header({
   view,
   onViewChange,
@@ -29,66 +49,118 @@ export function Header({
   warName,
 }: HeaderProps) {
   const now = useNow(1000);
+  const stale = Boolean(lastUpdated && now - lastUpdated > 5 * 60 * 1000);
+
+  const handleNav = (event: MouseEvent<HTMLAnchorElement>, next: View) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    onViewChange(next);
+  };
+
   return (
-    <header className="sticky top-0 z-40 border-b-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+    <header
+      className="sticky top-0 z-40 border-b-2 border-[var(--border-hard)] backdrop-blur-md"
+      style={{ backgroundColor: "color-mix(in srgb, var(--surface) 92%, transparent)" }}
+    >
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] p-1 shadow-[2px_2px_0_var(--shadow-hard)]">
             <img
               src="/icons/logo-128.png"
-              alt="HNG logo"
+              alt=""
               width={28}
               height={28}
               className="h-full w-full object-contain"
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-sans text-[15px] font-black uppercase tracking-[-0.02em]">HNG</span>
-              <span className="brut-tag">// STATS</span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-sans text-[16px] leading-none font-black tracking-[-0.03em] uppercase">
+                HNG
+              </span>
+              <span className="font-mono text-[10px] font-black tracking-[0.06em] text-[var(--accent)] uppercase">
+                // STATS
+              </span>
             </div>
-            <div className="mt-1 truncate font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+            <div className="mt-1 max-w-[220px] truncate font-mono text-[10px] font-bold tracking-[0.08em] text-[var(--text-muted)] uppercase sm:max-w-[280px]">
               {warName ? `WAR: ${warName}` : "HEROES & GENERALS TELEMETRY"}
             </div>
           </div>
         </div>
 
-        <div className="order-3 w-full overflow-x-auto pb-1 sm:order-2 sm:ml-auto sm:w-auto sm:pb-0">
-          <ToggleGroup
-            type="single"
-            value={view}
-            className="w-max"
-            onValueChange={(value) => {
-              if (
-                value === "overview" ||
-                value === "war" ||
-                value === "advisor" ||
-                value === "activity" ||
-                value === "currency" ||
-                value === "servers"
-              ) {
-                onViewChange(value);
-              }
-            }}
-            aria-label="View"
-          >
-            <ToggleGroupItem value="overview">Overview</ToggleGroupItem>
-            <ToggleGroupItem value="war">War</ToggleGroupItem>
-            <ToggleGroupItem value="advisor">Advisor</ToggleGroupItem>
-            <ToggleGroupItem value="activity">Activity</ToggleGroupItem>
-            <ToggleGroupItem value="currency">Currency</ToggleGroupItem>
-            <ToggleGroupItem value="servers">Servers</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-
-        <div className="order-2 flex items-center gap-2 sm:order-3">
-          <div className="hidden border-r-2 border-[var(--border)] pr-3 font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)] lg:block">
-            {lastUpdated ? `SYNC ${formatRelative(lastUpdated, now)}` : "NO DATA"}
+        <nav
+          aria-label="Primary"
+          className="order-3 -mx-1 w-[calc(100%+0.5rem)] max-w-full overflow-x-auto px-1 pb-0.5 lg:order-2 lg:mx-0 lg:ml-2 lg:w-auto lg:overflow-visible lg:px-0 lg:pb-0"
+        >
+          <div className="inline-flex w-max items-center gap-0.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] p-0.5">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.value;
+              return (
+                <a
+                  key={item.value}
+                  href={`/${item.value}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={(event) => handleNav(event, item.value)}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 px-3 font-mono text-[11px] font-bold tracking-[0.04em] whitespace-nowrap uppercase transition-colors",
+                    active
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text)]",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {item.label}
+                </a>
+              );
+            })}
           </div>
-          <Button size="icon" variant="outline" onClick={onRefresh} aria-label="Refresh data" title="Refresh data">
-            <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+        </nav>
+
+        <div className="order-2 ml-auto flex items-center gap-2 lg:order-3">
+          <div
+            className="inline-flex h-10 items-center gap-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase"
+            title={lastUpdated ? `Last refreshed ${new Date(lastUpdated).toLocaleTimeString()}` : "Waiting for data"}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "inline-block h-2 w-2 shrink-0",
+                isFetching
+                  ? "animate-pulse bg-[var(--warning)]"
+                  : lastUpdated && !stale
+                    ? "bg-[var(--success)]"
+                    : lastUpdated
+                      ? "bg-[var(--warning)]"
+                      : "bg-[var(--text-muted)]",
+              )}
+            />
+            <span className="hidden sm:inline">
+              {lastUpdated ? `SYNC ${formatRelative(lastUpdated, now)}` : "NO DATA"}
+            </span>
+            <span className="sm:hidden">
+              {lastUpdated ? formatRelative(lastUpdated, now) : "—"}
+            </span>
+          </div>
+          <Button
+            size="icon"
+            variant="outline"
+            onClick={onRefresh}
+            disabled={isFetching}
+            aria-label="Refresh data"
+            title="Refresh data"
+          >
+            <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />
           </Button>
-          <Button size="icon" variant="outline" onClick={onToggleTheme} aria-label="Toggle theme" title="Toggle theme">
+          <Button
+            size="icon"
+            variant="outline"
+            onClick={onToggleTheme}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
         </div>

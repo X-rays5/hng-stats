@@ -318,14 +318,14 @@ export function WarMapPlayback({
     <div
       ref={widgetRef}
       className={cn(
-        "space-y-3",
+        "space-y-4",
         fullscreen && "flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg)] p-3",
       )}
     >
       <div
         ref={mapRef}
         className={cn(
-          "relative touch-none overflow-hidden border-2 border-[var(--border-hard)] bg-[#1f2c32] select-none",
+          "relative touch-none overflow-hidden border-2 border-[var(--border-hard)] bg-[#0f1a21] select-none",
           fullscreen && "min-h-0 flex-1",
         )}
       >
@@ -356,7 +356,7 @@ export function WarMapPlayback({
             </clipPath>
           </defs>
           <image href="/warmap-background.webp" x={0} y={0} width={MAP_SIZE} height={MAP_SIZE} preserveAspectRatio="none" />
-          <g opacity={0.15} clipPath={`url(#${clipId})`}>
+          <g opacity={0.2} clipPath={`url(#${clipId})`}>
             {PLAYBACK_BATTLEFIELDS.map((battlefield, i) => (
               <path
                 key={battlefield.id}
@@ -401,7 +401,7 @@ export function WarMapPlayback({
           })}
           <WarMapCapitalLabelsLayer markerScale={markerScale} activeBattles={activeBattles} />
         </svg>
-        <div className="pointer-events-none absolute top-2 right-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-1 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
+        <div className="pointer-events-none absolute top-3 right-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--text)] uppercase shadow-[2px_2px_0_var(--shadow-hard)]">
           {formatDateTime(frame.capturedAt)}
         </div>
         <div className="absolute top-3 left-3 flex items-center gap-1">
@@ -410,11 +410,11 @@ export function WarMapPlayback({
             aria-label="Zoom out playback map"
             title="Zoom out"
             onClick={() => zoomBy(1.25)}
-            className="flex h-8 w-8 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] font-mono text-[16px] font-black leading-none text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] font-mono text-[18px] font-black leading-none text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
           >
             -
           </button>
-          <span className="flex h-8 min-w-[54px] items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[10px] font-black tabular-nums text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
+          <span className="flex h-9 min-w-[58px] items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[11px] font-black tabular-nums text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]">
             {Math.round((MAP_SIZE / view.width) * 100)}%
           </span>
           <button
@@ -422,7 +422,7 @@ export function WarMapPlayback({
             aria-label="Zoom in playback map"
             title="Zoom in"
             onClick={() => zoomBy(1 / 1.25)}
-            className="flex h-8 w-8 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] font-mono text-[16px] font-black leading-none text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] font-mono text-[18px] font-black leading-none text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
           >
             +
           </button>
@@ -435,102 +435,109 @@ export function WarMapPlayback({
               Math.abs(view.x - fittedView.x) < 0.5 &&
               Math.abs(view.y - fittedView.y) < 0.5
             }
-            className="flex h-8 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
+            className="flex h-9 cursor-pointer items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--text)] uppercase shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-default disabled:opacity-40"
           >
             Reset
           </button>
         </div>
       </div>
 
-      <div className={cn("flex flex-wrap items-center gap-2", fullscreen && "shrink-0")}>
-        <button
-          type="button"
-          disabled={frames.length < 2}
-          onClick={togglePlayback}
-          className="h-8 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
-        >
-          {playing ? "Pause" : "Play"}
-        </button>
-        <button
-          type="button"
-          disabled={currentIndex <= 0}
-          onClick={() => {
-            setPlaying(false);
-            setIndex((current) => Math.max(0, current - 1));
-          }}
-          className="h-8 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[10px] font-black uppercase tracking-wider text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
-          aria-label="Previous map frame"
-        >
-          Prev
-        </button>
-        <button
-          type="button"
-          disabled={currentIndex >= frames.length - 1}
-          onClick={() => {
-            setPlaying(false);
-            setIndex((current) => Math.min(frames.length - 1, current + 1));
-          }}
-          className="h-8 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[10px] font-black uppercase tracking-wider text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
-          aria-label="Next map frame"
-        >
-          Next
-        </button>
-        <input
-          type="range"
-          min={0}
-          max={Math.max(0, frames.length - 1)}
-          value={Math.max(0, currentIndex)}
-          disabled={frames.length < 2}
-          onChange={(event) => {
-            setPlaying(false);
-            setIndex(Number(event.target.value));
-          }}
-          aria-label="War map evolution frame"
-          className="h-2 min-w-[140px] flex-1 accent-[var(--accent)]"
-        />
-        <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          {currentIndex + 1}/{frames.length} //{" "}
-          {firstHourIntervalMs && firstHourMs
-            ? `${Math.max(1, Math.round(firstHourIntervalMs / 60_000))}M/${Math.max(1, Math.round(firstHourMs / 3_600_000))}H`
-            : `${Math.max(1, Math.round(intervalMs / 3_600_000))}H`}
-        </span>
-      </div>
-
-      <div className={cn("flex flex-wrap items-center gap-2", fullscreen && "shrink-0")}>
-        <span className="font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-          Speed
-        </span>
-        <div className="flex flex-wrap items-center gap-1">
-          {SPEED_OPTIONS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setSpeed(option)}
-              aria-pressed={speed === option}
-              className={cn(
-                "h-7 border-2 border-[var(--border-hard)] px-2 font-mono text-[9px] font-black uppercase tracking-wider",
-                speed === option
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
-              )}
-            >
-              {option}x
-            </button>
-          ))}
+      <div
+        className={cn(
+          "space-y-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] p-3 shadow-[3px_3px_0_var(--shadow-hard)]",
+          fullscreen && "shrink-0",
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={frames.length < 2}
+            onClick={togglePlayback}
+            className="h-10 border-2 border-[var(--border-hard)] bg-[var(--accent)] px-4 font-mono text-[11px] font-black tracking-[0.05em] text-[var(--accent-fg)] uppercase hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {playing ? "Pause" : "Play"}
+          </button>
+          <button
+            type="button"
+            disabled={currentIndex <= 0}
+            onClick={() => {
+              setPlaying(false);
+              setIndex((current) => Math.max(0, current - 1));
+            }}
+            className="h-10 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text)] uppercase hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Previous map frame"
+          >
+            Prev
+          </button>
+          <button
+            type="button"
+            disabled={currentIndex >= frames.length - 1}
+            onClick={() => {
+              setPlaying(false);
+              setIndex((current) => Math.min(frames.length - 1, current + 1));
+            }}
+            className="h-10 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text)] uppercase hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Next map frame"
+          >
+            Next
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, frames.length - 1)}
+            value={Math.max(0, currentIndex)}
+            disabled={frames.length < 2}
+            onChange={(event) => {
+              setPlaying(false);
+              setIndex(Number(event.target.value));
+            }}
+            aria-label="War map evolution frame"
+            className="h-2 min-w-[140px] flex-1 accent-[var(--accent)]"
+          />
+          <span className="font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-secondary)] uppercase tabular-nums">
+            {currentIndex + 1}/{frames.length} //{" "}
+            {firstHourIntervalMs && firstHourMs
+              ? `${Math.max(1, Math.round(firstHourIntervalMs / 60_000))}M/${Math.max(1, Math.round(firstHourMs / 3_600_000))}H`
+              : `${Math.max(1, Math.round(intervalMs / 3_600_000))}H`}
+          </span>
         </div>
-        <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          Scroll to zoom // drag to pan
-        </span>
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
-          title={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
-          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] hover:bg-[var(--surface-muted)] sm:ml-auto"
-        >
-          {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+          <span className="font-mono text-[10px] font-black tracking-[0.06em] text-[var(--text-muted)] uppercase">
+            Speed
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {SPEED_OPTIONS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => setSpeed(option)}
+                aria-pressed={speed === option}
+                className={cn(
+                  "h-8 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-bold tracking-[0.04em] uppercase",
+                  speed === option
+                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                    : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
+                )}
+              >
+                {option}x
+              </button>
+            ))}
+          </div>
+          <span className="hidden font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase sm:inline">
+            Scroll to zoom // drag to pan
+          </span>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
+            title={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
+            className="ml-auto inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--text)] uppercase hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+          >
+            {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

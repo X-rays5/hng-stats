@@ -11,24 +11,28 @@ interface StatCardProps {
 export function StatCard({ label, value, sublabel, markColor, className }: StatCardProps) {
   return (
     <div
+      role="group"
+      aria-label={label}
       className={cn(
-        "bg-[var(--surface)] p-4 transition-colors duration-200 hover:bg-[var(--surface-muted)] sm:p-5",
+        "relative flex min-h-[112px] min-w-0 flex-col bg-[var(--surface)] p-4 pt-5 sm:min-h-[124px] sm:p-5 sm:pt-6",
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
-          {label}
-        </span>
-        {markColor ? (
-          <span className="h-2.5 w-2.5 shrink-0 border border-[var(--border-hard)]" style={{ backgroundColor: markColor }} />
-        ) : null}
+      {markColor ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-[3px]"
+          style={{ backgroundColor: markColor }}
+        />
+      ) : null}
+      <div className="font-mono text-[10px] font-bold uppercase leading-snug tracking-[0.1em] text-[var(--text-secondary)] sm:text-[11px]">
+        {label}
       </div>
-      <div className="mt-3 font-sans text-[32px] font-black leading-none tracking-[-0.04em] tabular-nums">
+      <div className="mt-2.5 font-sans text-[26px] leading-[0.95] font-black tracking-[-0.04em] break-words tabular-nums text-[var(--text)] sm:text-[31px]">
         {value}
       </div>
       {sublabel ? (
-        <div className="mt-3 font-mono text-[10px] font-medium uppercase tracking-[0.04em] text-[var(--text-muted)]">
+        <div className="mt-auto pt-2.5 font-mono text-[10px] leading-snug font-medium uppercase tracking-[0.04em] text-[var(--text-muted)] sm:text-[11px]">
           {sublabel}
         </div>
       ) : null}

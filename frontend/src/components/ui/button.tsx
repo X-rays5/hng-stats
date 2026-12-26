@@ -4,21 +4,21 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap border-2 border-[var(--border-hard)] font-mono text-[11px] font-bold uppercase tracking-[0.08em] rounded-none shadow-[2px_2px_0_var(--shadow-hard)] transition-[transform,box-shadow,background-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:pointer-events-none disabled:opacity-50 hover:-translate-y-px active:translate-x-[2px] active:translate-y-[2px] active:shadow-none",
+  "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-none border-2 border-[var(--border-hard)] font-mono text-[11px] font-bold uppercase tracking-[0.07em] shadow-[2px_2px_0_var(--shadow-hard)] transition-[transform,box-shadow,background-color,color,opacity] duration-150 ease-out hover:-translate-y-px active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none",
   {
     variants: {
       variant: {
         default:
-          "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]",
+          "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-strong)] hover:text-[var(--accent-fg)]",
         outline:
-          "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]",
+          "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
         ghost:
           "border-transparent bg-transparent text-[var(--text-secondary)] shadow-none hover:bg-[var(--surface-muted)] hover:text-[var(--text)]",
       },
       size: {
-        default: "h-9 px-3",
+        default: "h-10 px-3.5",
         sm: "h-8 px-2.5 text-[10px]",
-        icon: "h-9 w-9",
+        icon: "h-10 w-10",
       },
     },
     defaultVariants: {

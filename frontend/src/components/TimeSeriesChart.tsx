@@ -34,7 +34,7 @@ interface TimeSeriesChartProps {
 function SquareActiveDot(props: { cx?: number; cy?: number; color?: string }) {
   const { cx, cy, color } = props;
   if (cx === undefined || cy === undefined) return null;
-  return <rect x={cx - 3} y={cy - 3} width={6} height={6} fill={color ?? "#000"} />;
+  return <rect x={cx - 3.5} y={cy - 3.5} width={7} height={7} fill={color ?? "#000"} />;
 }
 
 // Keep one series solid and give every other series a distinct dash pattern so overlapping lines remain readable.
@@ -79,10 +79,10 @@ function ChartTooltip(props: {
   };
   return (
     <div
-      className="border-2 px-3 py-2 font-mono text-[11px]"
+      className="border-2 px-3 py-2 font-mono text-[12px] shadow-[3px_3px_0_rgba(0,0,0,0.18)]"
       style={{ backgroundColor: palette.tooltipBg, borderColor: palette.tooltipBorder }}
     >
-      <div className="mb-1.5 text-[10px] uppercase tracking-wider" style={{ color: palette.textMuted }}>
+      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: palette.textMuted }}>
         {typeof label === "number" ? formatTooltipTime(label) : String(label ?? "")}
       </div>
       <div className="space-y-1">
@@ -117,7 +117,8 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
 
   if (rows.length === 0) {
     return (
-      <div className="flex h-[220px] items-center justify-center font-mono text-xs text-[var(--text-muted)]">
+      <div className="flex h-[220px] flex-col items-center justify-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+        <span className="inline-block h-1.5 w-8 bg-[var(--border)]" aria-hidden="true" />
         NO DATA IN RANGE
       </div>
     );
@@ -127,7 +128,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
   const spanMs = Math.max(1, last - first);
   const tickStyle = {
     fill: palette.textMuted,
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
   };
   const hidden = (key: string) => hiddenKeys.has(key);
@@ -148,8 +149,8 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
   const axisCapped = Boolean(outlierCap && !showFullScale);
 
   return (
-    <div>
-      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div role="img" aria-label={`${series.map((s) => s.label).join(", ")} over ${rangeLabel}`}>
+      <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         {series.map((s) => {
           const isHidden = hidden(s.key);
           const latestShare = s.shareKey ? latestRow[s.shareKey] : null;
@@ -161,18 +162,18 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
               aria-pressed={!isHidden}
               title={isHidden ? `Show ${s.label}` : `Hide ${s.label}`}
               className={cn(
-                "flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
-                isHidden ? "text-[var(--text-muted)] opacity-50" : "text-[var(--text-secondary)]",
+                "flex min-h-7 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-1 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.04em] transition-colors hover:text-[var(--accent)]",
+                isHidden ? "text-[var(--text-muted)] opacity-60" : "text-[var(--text-secondary)]",
               )}
               style={{
                 fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
-                fontSize: "10px",
+                fontSize: "11px",
                 fontWeight: 700,
                 lineHeight: 1.5,
               }}
             >
               <span
-                className={cn("inline-block h-2 w-2 border border-[var(--border-hard)]", isHidden && "bg-transparent")}
+                className={cn("inline-block h-2.5 w-2.5 border border-[var(--border-hard)]", isHidden && "bg-transparent")}
                 style={isHidden ? undefined : { backgroundColor: s.color }}
               />
               <span className={isHidden ? "line-through" : undefined}>{s.label}</span>
@@ -206,7 +207,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
               tick={tickStyle}
               tickLine={false}
               axisLine={false}
-              width={48}
+              width={64}
               allowDecimals={false}
               domain={axisCapped && outlierCap ? [outlierCap.lower, outlierCap.upper] : undefined}
               allowDataOverflow={axisCapped}
@@ -233,7 +234,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                   dataKey={s.key}
                   name={s.label}
                   stroke={s.color}
-                  strokeWidth={2}
+                  strokeWidth={2.25}
                   strokeDasharray={dashForSeries(index, s.dashed)}
                   dot={false}
                   activeDot={<SquareActiveDot color={s.color} />}
@@ -245,7 +246,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {outlierCap ? (
             axisCapped ? (
@@ -258,7 +259,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                   type="button"
                   onClick={() => setShowFullScale(true)}
                   title="Show the full y-axis including outlier spikes"
-                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]"
+                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--accent)] underline decoration-dotted underline-offset-2 hover:text-[var(--accent-strong)]"
                 >
                   Show full scale
                 </button>
@@ -270,7 +271,7 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
                   type="button"
                   onClick={() => setShowFullScale(false)}
                   title="Cap the y-axis to keep normal values readable"
-                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]"
+                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[10px] font-bold uppercase tracking-[0.05em] text-[var(--accent)] underline decoration-dotted underline-offset-2 hover:text-[var(--accent-strong)]"
                 >
                   Cap y-axis
                 </button>

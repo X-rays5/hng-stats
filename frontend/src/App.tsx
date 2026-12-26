@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header, type View } from "@/components/Header";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { LoadingPanel } from "@/components/LoadingPanel";
 import { useNotifications } from "@/components/NotificationCenter";
 import { BattleAlertsProvider } from "@/hooks/useBattleAlerts";
 import { useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
@@ -149,6 +149,9 @@ export default function App() {
   const warName = latestQuery.data?.wars?.[0]?.name ?? null;
 
   const historyError = errText(historyQuery.error);
+  const refreshAll = () => {
+    void queryClient.invalidateQueries();
+  };
 
   useEffect(() => {
     if (historyError) {
@@ -160,7 +163,13 @@ export default function App() {
 
   return (
     <BattleAlertsProvider latest={latestQuery.data}>
-    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
+    <div className="flex min-h-screen flex-col bg-transparent text-[var(--text)]">
+      <a
+        href="#main-content"
+        className="sr-only z-[200] border-2 border-[var(--border-hard)] bg-[var(--accent)] px-4 py-2 font-mono text-[12px] font-bold text-[var(--accent-fg)] uppercase focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
       <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden" aria-hidden="true">
         <div
           className={cn(
@@ -176,18 +185,14 @@ export default function App() {
         onToggleTheme={toggleTheme}
         lastUpdated={lastUpdated}
         isFetching={isFetching}
-        onRefresh={() => {
-          void queryClient.invalidateQueries();
-        }}
+        onRefresh={refreshAll}
         warName={warName}
       />
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
+      <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-7">
         <ErrorBoundary>
           <Suspense
             fallback={
-              <div className="flex items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-14 shadow-[4px_4px_0_var(--shadow-hard)]">
-                <LoadingSpinner label="LOADING VIEW" size="md" />
-              </div>
+              <LoadingPanel label="LOADING VIEW" className="py-14" />
             }
           >
             <div key={view} className="hng-view-enter">
@@ -198,9 +203,11 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
+                historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}
+                onRetry={refreshAll}
               />
             ) : view === "war" ? (
               <WarView
@@ -211,9 +218,11 @@ export default function App() {
                 historyLoading={
                   historyQuery.isLoading || (!activeWarId && latestQuery.isLoading)
                 }
+                historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}
+                onRetry={refreshAll}
               />
             ) : view === "advisor" ? (
               <AdvisorView
@@ -229,9 +238,11 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
+                historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}
+                onRetry={refreshAll}
               />
             ) : view === "currency" ? (
               <CurrencyView
@@ -240,9 +251,11 @@ export default function App() {
                 latestLoading={latestQuery.isLoading}
                 history={historyQuery.data}
                 historyLoading={historyQuery.isLoading}
+                historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}
+                onRetry={refreshAll}
               />
             ) : (
               <StatusView
@@ -253,24 +266,28 @@ export default function App() {
                 onRangeChange={setRange}
                 palette={palette}
                 refetchInterval={pollInterval}
+                onRetry={refreshAll}
               />
             )}
             </div>
           </Suspense>
         </ErrorBoundary>
       </main>
-      <footer className="border-t-[3px] border-[var(--border-hard)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-secondary)] sm:px-6">
-          <span>LIVE PUSH // GAME TELEMETRY</span>
+      <footer className="mt-2 border-t-2 border-[var(--border-hard)] bg-[var(--surface)]">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 font-mono text-[10px] font-bold tracking-[0.09em] text-[var(--text-secondary)] uppercase sm:px-6">
+          <span className="inline-flex items-center gap-2">
+            <span className="inline-block h-2 w-2 bg-[var(--accent)]" aria-hidden="true" />
+            LIVE TELEMETRY // HEROES &amp; GENERALS
+          </span>
+          <span className="text-[var(--text-muted)]">NO IDENTIFYING PLAYER DATA STORED</span>
           <a
             href="https://github.com/X-rays5/hng-stats"
             target="_blank"
             rel="noreferrer"
-            className="text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text)] hover:underline"
+            className="text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--accent)] hover:underline"
           >
             GITHUB // X-RAYS5/HNG-STATS
           </a>
-          <span className="text-[var(--text-muted)]">NO INDIVIDUAL/IDENTIFYING PLAYER DATA STORED</span>
         </div>
       </footer>
     </div>

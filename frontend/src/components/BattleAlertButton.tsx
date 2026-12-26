@@ -57,14 +57,14 @@ export function BattleAlertButton({
       aria-pressed={watching}
       title={title}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[8px] font-black uppercase tracking-[0.05em] shadow-[2px_2px_0_var(--shadow-hard)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
+        "inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 border-2 border-[var(--border-hard)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.04em] shadow-[2px_2px_0_var(--shadow-hard)] transition-colors",
         watching
-          ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90"
-          : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
-        disabled && "cursor-not-allowed opacity-45 shadow-none hover:bg-[var(--surface)]",
+          ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-strong)]"
+          : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
+        disabled && "cursor-not-allowed opacity-45 shadow-none hover:bg-[var(--surface)] hover:text-[var(--text)]",
       )}
     >
-      <Icon className="h-3.5 w-3.5" />
+      <Icon className="h-4 w-4" aria-hidden="true" />
       {pending ? "Working..." : label}
     </button>
   );
