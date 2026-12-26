@@ -54,7 +54,7 @@ export function CurrencyView({
         id: "gold",
         tag: "01",
         label: "Gold Balance",
-        description: "Average and median available Gold held by players.",
+        description: "Average and median available Gold held by online players.",
         series: [
           seriesDef("avgGoldAvailable", "Average", palette.warning),
           seriesDef("medianGoldAvailable", "Median", palette.neutralSoft, true),
@@ -65,7 +65,7 @@ export function CurrencyView({
         id: "credits",
         tag: "02",
         label: "Credit Balance",
-        description: "Average and median available Credits held by players.",
+        description: "Average and median available Credits held by online players.",
         series: [
           seriesDef("avgCreditsAvailable", "Average", palette.accent),
           seriesDef("medianCreditsAvailable", "Median", palette.neutralSoft, true),
@@ -76,7 +76,7 @@ export function CurrencyView({
         id: "warfunds",
         tag: "03",
         label: "Warfund Balance",
-        description: "Average and median available Warfunds held by players.",
+        description: "Average and median available Warfunds held by online players.",
         series: [
           seriesDef("avgWarfundsAvailable", "Average", palette.success),
           seriesDef("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
@@ -90,13 +90,21 @@ export function CurrencyView({
   return (
     <div className="hng-page space-y-4 sm:space-y-5">
       <PageHeader
-        eyebrow="Currency // Player balances"
+        eyebrow="Currency // Online player balances"
         title="Currency"
-        description="Average and median Gold, Credits, and Warfunds held by players, with availability trends over time."
+        description="Server-reported average and median Gold, Credits, and Warfunds held by currently online players, with availability trends over time."
         actions={<RangeToggle range={range} onChange={onRangeChange} />}
       />
 
       <StatusBanner latest={latest} latestError={latestError} />
+
+      <Alert>
+        <span className="font-black">ONLINE PLAYERS ONLY</span>
+        <span className="ml-2 font-medium normal-case tracking-normal">
+          Monitor balances cover currently online players, not all accounts. A
+          single high-balance online account can skew the average.
+        </span>
+      </Alert>
 
       {latestError && !latest ? (
         <DataErrorState title="Currency data unavailable" message={latestError} onRetry={onRetry} />
@@ -105,21 +113,21 @@ export function CurrencyView({
       ) : latest ? (
         <StatGrid className="grid-cols-1 md:grid-cols-3">
           <StatCard
-            label="Gold // average balance"
+            label="Gold // average online balance"
             value={formatNumber(currency?.avgGoldAvailable)}
-            sublabel={`median ${formatNumber(currency?.medianGoldAvailable)}`}
+            sublabel={`median ${formatNumber(currency?.medianGoldAvailable)} // online players`}
             markColor={palette.warning}
           />
           <StatCard
-            label="Credits // average balance"
+            label="Credits // average online balance"
             value={formatNumber(currency?.avgCreditsAvailable)}
-            sublabel={`median ${formatNumber(currency?.medianCreditsAvailable)}`}
+            sublabel={`median ${formatNumber(currency?.medianCreditsAvailable)} // online players`}
             markColor={palette.accent}
           />
           <StatCard
-            label="Warfunds // average balance"
+            label="Warfunds // average online balance"
             value={formatNumber(currency?.avgWarfundsAvailable)}
-            sublabel={`median ${formatNumber(currency?.medianWarfundsAvailable)}`}
+            sublabel={`median ${formatNumber(currency?.medianWarfundsAvailable)} // online players`}
             markColor={palette.success}
           />
         </StatGrid>
