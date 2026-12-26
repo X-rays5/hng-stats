@@ -17,7 +17,9 @@ import {
   type Snapshot,
   type WarMapSnapshot,
 } from "@/lib/api";
+import { preloadKokoro, playKokoroSpeech } from "@/lib/kokoroTts";
 import { requestPersistentStorage } from "@/lib/persistence";
+import { toSpeechText } from "@/lib/pronunciation";
 import { battleParticipantIds } from "@/lib/warMapFactions";
 
 const STORAGE_KEY = "hng-stats-battle-alerts";
@@ -25,11 +27,16 @@ const AUTO_STORAGE_KEY = "hng-stats-battle-auto-alerts";
 const SETTINGS_STORAGE_KEY = "hng-stats-battle-alert-settings";
 const MAX_WATCHES = 500;
 
+export type AlertTtsEngine = "browser" | "kokoro";
+
 export interface AlertAudioSettings {
   soundEnabled: boolean;
   ttsEnabled: boolean;
+  ttsEngine: AlertTtsEngine;
   voiceName: string;
+  kokoroVoice: string;
   speechRate: number;
+  volume: number;
 }
 
 function clampSpeechRate(value: unknown): number {
@@ -38,12 +45,21 @@ function clampSpeechRate(value: unknown): number {
     : 1;
 }
 
+function clampVolume(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(1, Math.max(0, value))
+    : 0.8;
+}
+
 function readAlertSettings(): AlertAudioSettings {
   const defaults: AlertAudioSettings = {
     soundEnabled: true,
     ttsEnabled: false,
+    ttsEngine: "browser",
     voiceName: "",
+    kokoroVoice: "af_heart",
     speechRate: 1,
+    volume: 0.8,
   };
   if (typeof window === "undefined") return defaults;
   try {
@@ -55,9 +71,15 @@ function readAlertSettings(): AlertAudioSettings {
     return {
       soundEnabled: value.soundEnabled !== false,
       ttsEnabled: value.ttsEnabled === true,
+      ttsEngine: value.ttsEngine === "kokoro" ? "kokoro" : "browser",
       voiceName:
         typeof value.voiceName === "string" ? value.voiceName.slice(0, 240) : "",
+      kokoroVoice:
+        typeof value.kokoroVoice === "string" && value.kokoroVoice
+          ? value.kokoroVoice.slice(0, 64)
+          : defaults.kokoroVoice,
       speechRate: clampSpeechRate(value.speechRate),
+      volume: clampVolume(value.volume),
     };
   } catch {
     return defaults;
@@ -245,11 +267,22 @@ function primeAlertAudio() {
 
 function playAlertPing(
   state: "ending" | "ended",
-  settings: AlertAudioSettings = { soundEnabled: true, ttsEnabled: false, voiceName: "", speechRate: 1 },
+  settings: AlertAudioSettings = {
+    soundEnabled: true,
+    ttsEnabled: false,
+    ttsEngine: "browser",
+    voiceName: "",
+    kokoroVoice: "af_heart",
+    speechRate: 1,
+    volume: 0.8,
+  },
 ) {
   if (!settings.soundEnabled) return;
+  const volume = clampVolume(settings.volume);
+  if (volume <= 0) return;
   const context = getAlertAudioContext();
   if (!context) return;
+  const peakGain = 0.22 * volume;
   const schedule = () => {
     const now = context.currentTime;
     const tones =
@@ -268,7 +301,7 @@ function playAlertPing(
       oscillator.type = "sine";
       oscillator.frequency.setValueAtTime(tone.frequency, now + tone.at);
       gain.gain.setValueAtTime(0.0001, now + tone.at);
-      gain.gain.exponentialRampToValueAtTime(0.22, now + tone.at + 0.015);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + tone.at + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.at + tone.duration);
       oscillator.connect(gain);
       gain.connect(context.destination);
@@ -286,14 +319,15 @@ function playAlertPing(
   }
 }
 
-function speakAlertText(text: string, settings: AlertAudioSettings) {
-  if (!settings.ttsEnabled || typeof window === "undefined") return;
+function speakBrowserText(text: string, settings: AlertAudioSettings) {
+  if (typeof window === "undefined") return;
   const synth = window.speechSynthesis;
   if (!synth || typeof window.SpeechSynthesisUtterance === "undefined") return;
   try {
     synth.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = clampSpeechRate(settings.speechRate);
+    utterance.volume = clampVolume(settings.volume);
     const voices = synth.getVoices();
     const selected = settings.voiceName
       ? voices.find((voice) => voice.name === settings.voiceName)
@@ -308,6 +342,24 @@ function speakAlertText(text: string, settings: AlertAudioSettings) {
   } catch {
     // Speech synthesis can be unavailable or blocked by browser policy.
   }
+}
+
+function speakAlertText(text: string, settings: AlertAudioSettings) {
+  if (!settings.ttsEnabled) return;
+  const speechText = toSpeechText(text);
+  if (settings.ttsEngine === "kokoro") {
+    void playKokoroSpeech(
+      speechText,
+      settings.kokoroVoice,
+      settings.speechRate,
+      clampVolume(settings.volume),
+    ).catch((error) => {
+      console.warn("Kokoro TTS failed; falling back to browser speech", error);
+      speakBrowserText(speechText, settings);
+    });
+    return;
+  }
+  speakBrowserText(speechText, settings);
 }
 
 function speakBattleAlert(
@@ -457,20 +509,36 @@ export function BattleAlertsProvider({
       const next: AlertAudioSettings = {
         ...previous,
         ...patch,
+        ttsEngine:
+          patch.ttsEngine === "kokoro" || patch.ttsEngine === "browser"
+            ? patch.ttsEngine
+            : previous.ttsEngine,
         voiceName:
           patch.voiceName !== undefined
             ? String(patch.voiceName).slice(0, 240)
             : previous.voiceName,
+        kokoroVoice:
+          patch.kokoroVoice !== undefined
+            ? String(patch.kokoroVoice).slice(0, 64)
+            : previous.kokoroVoice,
         speechRate:
           patch.speechRate !== undefined
             ? clampSpeechRate(patch.speechRate)
             : previous.speechRate,
+        volume:
+          patch.volume !== undefined ? clampVolume(patch.volume) : previous.volume,
       };
       alertSettingsRef.current = next;
       writeAlertSettings(next);
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    if (alertSettings.ttsEnabled && alertSettings.ttsEngine === "kokoro") {
+      void preloadKokoro();
+    }
+  }, [alertSettings.ttsEnabled, alertSettings.ttsEngine]);
 
   const testAlertSound = useCallback(() => {
     primeAlertAudio();

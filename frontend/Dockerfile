@@ -7,6 +7,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --fund=false --audit=false
 COPY tsconfig.json vite.config.ts index.html components.json ./
+COPY scripts ./scripts
 COPY public ./public
 COPY src ./src
 ARG VITE_API_BASE=

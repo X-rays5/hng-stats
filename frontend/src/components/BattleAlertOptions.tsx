@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Volume2 } from "lucide-react";
 import { Select } from "@/components/ui/select";
 import { useBattleAlerts } from "@/hooks/useBattleAlerts";
+import {
+  DEFAULT_KOKORO_VOICE,
+  KOKORO_VOICES,
+  getKokoroStatus,
+  preloadKokoro,
+  subscribeKokoroStatus,
+} from "@/lib/kokoroTts";
 import { cn } from "@/lib/utils";
 
 const SPEECH_RATES = [0.75, 1, 1.25, 1.5];
@@ -17,6 +24,11 @@ export function BattleAlertOptions() {
   const [open, setOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const kokoroStatus = useSyncExternalStore(
+    subscribeKokoroStatus,
+    getKokoroStatus,
+    getKokoroStatus,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -100,20 +112,84 @@ export function BattleAlertOptions() {
           </label>
 
           <label className="mt-3 flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
-            Voice
+            <span className="flex items-center justify-between gap-3">
+              <span>Alert volume</span>
+              <span className="tabular-nums">{Math.round(alertSettings.volume * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={alertSettings.volume}
+              onChange={(event) => updateAlertSettings({ volume: Number(event.target.value) })}
+              aria-label="Alert volume"
+              className="h-2 w-full cursor-pointer accent-[var(--accent)]"
+            />
+          </label>
+
+          <label className="mt-3 flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
+            Engine
             <Select
-              value={alertSettings.voiceName}
+              value={alertSettings.ttsEngine}
               disabled={!alertSettings.ttsEnabled}
-              onChange={(event) => updateAlertSettings({ voiceName: event.target.value })}
+              onChange={(event) => {
+                const engine = event.target.value === "kokoro" ? "kokoro" : "browser";
+                updateAlertSettings({ ttsEngine: engine });
+                if (engine === "kokoro") void preloadKokoro();
+              }}
               className="h-9 text-[11px]"
             >
-              <option value="">System default</option>
-              {voices.map((voice) => (
-                <option key={`${voice.name}:${voice.lang}`} value={voice.name}>
-                  {voice.name} ({voice.lang})
-                </option>
-              ))}
+              <option value="browser">Browser voices</option>
+              <option value="kokoro">Kokoro</option>
             </Select>
+          </label>
+
+          {alertSettings.ttsEngine === "kokoro" ? (
+            <div
+              role="status"
+              className="mt-2 border-l-2 border-[var(--accent)] bg-[var(--surface-muted)] px-2 py-1.5 font-mono text-[9px] leading-relaxed font-bold tracking-[0.03em] text-[var(--text-secondary)] uppercase"
+            >
+              {kokoroStatus.state === "loading"
+                ? kokoroStatus.message ?? "Loading Kokoro..."
+                : kokoroStatus.state === "ready"
+                  ? kokoroStatus.message ?? "Kokoro ready"
+                  : kokoroStatus.state === "error"
+                    ? `Kokoro failed: ${kokoroStatus.message ?? "load error"} // browser voice fallback`
+                    : "Kokoro model downloads on first use and is cached locally"}
+            </div>
+          ) : null}
+
+          <label className="mt-3 flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
+            Voice
+            {alertSettings.ttsEngine === "kokoro" ? (
+              <Select
+                value={alertSettings.kokoroVoice || DEFAULT_KOKORO_VOICE}
+                disabled={!alertSettings.ttsEnabled}
+                onChange={(event) => updateAlertSettings({ kokoroVoice: event.target.value })}
+                className="h-9 text-[11px]"
+              >
+                {KOKORO_VOICES.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Select
+                value={alertSettings.voiceName}
+                disabled={!alertSettings.ttsEnabled}
+                onChange={(event) => updateAlertSettings({ voiceName: event.target.value })}
+                className="h-9 text-[11px]"
+              >
+                <option value="">System default</option>
+                {voices.map((voice) => (
+                  <option key={`${voice.name}:${voice.lang}`} value={voice.name}>
+                    {voice.name} ({voice.lang})
+                  </option>
+                ))}
+              </Select>
+            )}
           </label>
 
           <label className="mt-3 flex items-center justify-between gap-3 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
@@ -153,6 +229,7 @@ export function BattleAlertOptions() {
           </div>
           <p className="mt-3 font-mono text-[9px] leading-relaxed font-bold tracking-[0.03em] text-[var(--text-muted)] uppercase">
             Beep and TTS run while this tab is open; background push still needs browser notifications.
+            Non-English city names are respelled for speech only when spoken.
           </p>
         </div>
       ) : null}
