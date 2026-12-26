@@ -1333,6 +1333,8 @@ export interface AdvisorCandidate {
   poolClass: AdvisorPoolClass;
   /** Friendly ATs of the selected unit's Warfund pool class already in the mission. */
   rolePool: number;
+  /** ATs in that friendly pool class already committed to you in this engagement. */
+  ownedAts: number;
   /** Friendly ATs of the selected unit's Warfund pool class after adding your AT. */
   poolWithYou: number;
   /** Share of same-class kill rewards expected by adding one AT: 1/(rolePool+1). */
@@ -1520,6 +1522,7 @@ export function buildAdvisorCandidates(
   unitTypeId: string = defaultUnitTypeForRole(role).id,
   focus: AdvisorFocus = "balanced",
   filters: AdvisorFilters = {},
+  ownedAtCounts: ReadonlyMap<string, number> = new Map(),
 ): AdvisorResult {
   const warMap = snapshot?.warMap;
   const unitType = resolveUnitType(role, unitTypeId);
@@ -1634,6 +1637,7 @@ export function buildAdvisorCandidates(
 
     const poolClass = poolClassForUnitType(unitType.id);
     const rolePool = friendly.branchCounts[poolClass];
+    const ownedAts = Math.max(0, ownedAtCounts.get(id) ?? 0);
     const poolWithYou = rolePool + 1;
     const sharePct = (1 / poolWithYou) * 100;
     const destroyedShare = enemyDestroyedShare(kind, actionGame);
@@ -1823,6 +1827,7 @@ export function buildAdvisorCandidates(
       unitTypeId: unitType.id,
       poolClass,
       rolePool,
+      ownedAts,
       poolWithYou,
       sharePct,
       warfundIndex,
@@ -1836,6 +1841,7 @@ export function buildAdvisorCandidates(
   if (mode !== "skirmish") {
     for (const battle of warMap.battleResources ?? []) {
       if (!allowedIds.has(battle.battlefieldId)) continue;
+      const candidateId = `battle:${battle.battlefieldId}`;
       const battlefield = BATTLEFIELDS_BY_ID.get(battle.battlefieldId);
       const actionGame = actionGames.get(battle.battlefieldId);
       const isActive = activeBattles.has(battle.battlefieldId);
@@ -1844,7 +1850,7 @@ export function buildAdvisorCandidates(
         ? battlefieldOwner === factionTemplateId
         : true;
       buildCandidate({
-        id: `battle:${battle.battlefieldId}`,
+        id: candidateId,
         kind: "battle",
         title: battlefield?.name ?? `Battlefield ${battle.battlefieldId}`,
         subtitle: actionGame
@@ -1865,6 +1871,7 @@ export function buildAdvisorCandidates(
   // Aircraft and airborne ATs cannot be sent into supply-line skirmishes.
   if (mode !== "battle" && unitType.role !== "air") {
     for (const skirmish of buildSkirmishRows(warMap.skirmishes, battlefields)) {
+      const candidateId = `skirmish:${skirmish.id}`;
       const connection = CONNECTIONS_BY_ID.get(skirmish.supplyLineId);
       let isDefender = true;
       if (reachability.live && connection) {
@@ -1876,7 +1883,7 @@ export function buildAdvisorCandidates(
         isDefender = lineOwnedByFaction || endpointOwnedByFaction;
       }
       buildCandidate({
-        id: `skirmish:${skirmish.id}`,
+        id: candidateId,
         kind: "skirmish",
         title: `${skirmish.from.name} - ${skirmish.to.name}`,
         subtitle: "Supply line skirmish // individual line scored separately",
@@ -2172,7 +2179,7 @@ export function buildAllocationPlan(
         count,
         poolBefore,
         poolAfter,
-        capturedPct: (count / poolAfter) * 100,
+        capturedPct: Math.min(100, ((candidate.ownedAts + count) / poolAfter) * 100),
         perAtSharePct: (1 / poolAfter) * 100,
         weightedEnemyWarfund: exposure,
         expectedFlatWarfund: metrics.flat,
@@ -2211,6 +2218,190 @@ export function buildAllocationPlan(
       expectedResupplyCost > 0 ? (expectedNetWarfund / expectedResupplyCost) * 100 : null,
     rows,
   };
+}
+
+export interface AdvisorDeploymentCommitment {
+  /** Stable key for this faction + engagement + unit type commitment. */
+  key: string;
+  factionTemplateId: number;
+  poolClass: AdvisorPoolClass;
+  unitTypeId: string;
+  candidateId: string;
+  title: string;
+  /** Total ATs you said you will put into this engagement. */
+  requested: number;
+  /** Friendly ATs of the committed unit type observed added since the baseline. */
+  observed: number;
+  /** Optional manual override for how many ATs of this unit type are yours in the engagement. */
+  manualObservedCount?: number;
+  /** Last friendly count of the committed unit type seen for this engagement. */
+  baselineUnitCount: number;
+  warId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdvisorCommitmentLiveInfo {
+  unitCount: number;
+  poolCount: number;
+}
+
+function templateMatchesUnitType(templateName: string, unitTypeId: string): boolean {
+  const name = templateName.trim().toLowerCase();
+  const wanted = unitTypeId.trim().toLowerCase();
+  return name === wanted || name === `${wanted}_on_ground`;
+}
+
+function friendlyResourcesForCandidate(
+  snapshot: Snapshot | null | undefined,
+  factionTemplateId: number,
+  candidateId: string,
+): WarMapFactionResources | null {
+  const warMap = snapshot?.warMap;
+  if (!warMap) return null;
+  let sides: WarMapFactionResources[] | undefined;
+  if (candidateId.startsWith("battle:")) {
+    const battlefieldId = candidateId.slice("battle:".length);
+    sides = warMap.battleResources?.find((battle) => battle.battlefieldId === battlefieldId)?.resources;
+  } else if (candidateId.startsWith("skirmish:")) {
+    const rowId = candidateId.slice("skirmish:".length);
+    for (const skirmish of warMap.skirmishes ?? []) {
+      const rawPosition =
+        typeof skirmish.position === "number" && Number.isFinite(skirmish.position)
+          ? skirmish.position
+          : 0.5;
+      const position = clamp(rawPosition, 0, 1);
+      const id = `${skirmish.supplyLineId}:${skirmish.battleId ?? position}`;
+      if (id === rowId) {
+        sides = skirmish.resources;
+        break;
+      }
+    }
+  }
+  return sides?.find((side) => side.factionTemplateId === factionTemplateId) ?? null;
+}
+
+function countFriendlyUnitType(
+  side: WarMapFactionResources | null,
+  unitTypeId: string,
+): number {
+  if (!side) return 0;
+  let total = 0;
+  for (const team of side.assaultTeams ?? []) {
+    const templateName = COMPOSITION_TEMPLATES[String(team.commandNodeTemplateId)]?.name;
+    if (templateName && templateMatchesUnitType(templateName, unitTypeId)) {
+      total += team.count ?? 0;
+    }
+  }
+  return total;
+}
+
+function countFriendlyPool(side: WarMapFactionResources | null, poolClass: AdvisorPoolClass): number {
+  if (!side) return 0;
+  let total = 0;
+  for (const team of side.assaultTeams ?? []) {
+    if (TEMPLATE_POOL_CLASS.get(team.commandNodeTemplateId) === poolClass) {
+      total += team.count ?? 0;
+    }
+  }
+  return total;
+}
+
+export function advisorCommitmentLiveInfo(
+  snapshot: Snapshot | null | undefined,
+  commitment: AdvisorDeploymentCommitment,
+): AdvisorCommitmentLiveInfo | null {
+  const side = friendlyResourcesForCandidate(
+    snapshot,
+    commitment.factionTemplateId,
+    commitment.candidateId,
+  );
+  if (!side) return null;
+  return {
+    unitCount: countFriendlyUnitType(side, commitment.unitTypeId),
+    poolCount: countFriendlyPool(side, commitment.poolClass),
+  };
+}
+
+export function createAdvisorCommitment(
+  snapshot: Snapshot | null | undefined,
+  factionTemplateId: number,
+  unitTypeId: string,
+  candidateId: string,
+  title: string,
+  requested: number,
+  now: number = Date.now(),
+): AdvisorDeploymentCommitment {
+  const poolClass = poolClassForUnitType(unitTypeId);
+  const side = friendlyResourcesForCandidate(snapshot, factionTemplateId, candidateId);
+  const count = Math.min(999, Math.max(1, Math.round(Number.isFinite(requested) ? requested : 1)));
+  const warId = snapshot?.wars?.[0]?.id;
+  return {
+    key: `${factionTemplateId}:${candidateId}:${unitTypeId}`,
+    factionTemplateId,
+    poolClass,
+    unitTypeId,
+    candidateId,
+    title,
+    requested: count,
+    observed: 0,
+    baselineUnitCount: countFriendlyUnitType(side, unitTypeId),
+    ...(warId ? { warId } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Match live friendly AT additions against local deployment commitments.
+ * Increments of the committed unit type in the engagement are credited to the
+ * commitment; other players' simultaneous additions of the same type are
+ * indistinguishable from the public aggregate API and may also count.
+ */
+export function reconcileAdvisorCommitments(
+  commitments: AdvisorDeploymentCommitment[],
+  snapshot: Snapshot | null | undefined,
+): AdvisorDeploymentCommitment[] {
+  if (commitments.length === 0 || !snapshot?.warMap || snapshot.ok === false) return commitments;
+  const warId = snapshot.wars?.[0]?.id;
+  let changed = false;
+  const next: AdvisorDeploymentCommitment[] = [];
+  for (const commitment of commitments) {
+    if (warId && commitment.warId && commitment.warId !== warId) {
+      changed = true;
+      continue;
+    }
+    const side = friendlyResourcesForCandidate(
+      snapshot,
+      commitment.factionTemplateId,
+      commitment.candidateId,
+    );
+    if (!side) {
+      changed = true;
+      continue;
+    }
+    const current = countFriendlyUnitType(side, commitment.unitTypeId);
+    let baseline = commitment.baselineUnitCount;
+    let observed = commitment.observed;
+    if (current > baseline) {
+      observed = Math.min(commitment.requested, observed + current - baseline);
+      baseline = current;
+    } else if (current < baseline) {
+      baseline = current;
+    }
+    if (baseline !== commitment.baselineUnitCount || observed !== commitment.observed) {
+      changed = true;
+      next.push({
+        ...commitment,
+        observed,
+        baselineUnitCount: baseline,
+        updatedAt: snapshot.capturedAt ?? commitment.updatedAt,
+      });
+    } else {
+      next.push(commitment);
+    }
+  }
+  return changed ? next : commitments;
 }
 
 export function warfundValueForResource(id: string): number {
