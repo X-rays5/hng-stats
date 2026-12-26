@@ -111,7 +111,7 @@ impl Config {
                 .filter(|v| *v > 0)
                 .unwrap_or(10),
             backup_enabled: env_bool("BACKUP_ENABLED", false),
-            backup_cron: non_empty("BACKUP_CRON").unwrap_or_else(|| "0 0 3 * * *".to_string()),
+            backup_cron: non_empty("BACKUP_CRON").unwrap_or_else(|| "0 3 * * *".to_string()),
             backup_dir: non_empty("BACKUP_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("/backups")),

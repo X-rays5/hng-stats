@@ -12,15 +12,26 @@ use crate::state::AppState;
 
 pub const BACKUP_LOCK_KEY: i64 = 7_219_003;
 
-pub async fn start_scheduler(state: AppState) -> Result<JobScheduler> {
-    let scheduler = JobScheduler::new()
-        .await
-        .map_err(|e| anyhow!("failed to create scheduler: {e}"))?;
+/// Accept standard 5-field cron (`min hour dom month dow`) and prepend the
+/// zero seconds field required internally by tokio-cron-scheduler. Legacy
+/// 6-field values (with seconds) are kept as-is for existing deployments.
+fn normalize_cron_schedule(raw: &str) -> String {
+    let fields: Vec<&str> = raw.split_whitespace().collect();
+    if fields.len() == 5 {
+        format!("0 {}", fields.join(" "))
+    } else {
+        fields.join(" ")
+    }
+}
 
-    if state.config.backup_enabled {
-        let backup_cron = state.config.backup_cron.clone();
+pub async fn start_scheduler(state: AppState) -> Result<JobScheduler> {
+    // Build and validate the backup job before creating the scheduler so an
+    // invalid BACKUP_CRON fails with one clear error and no scheduler shutdown
+    // noise in the logs.
+    let backup_job = if state.config.backup_enabled {
+        let normalized_cron = normalize_cron_schedule(&state.config.backup_cron);
         let backup_state = state.clone();
-        let job = Job::new(backup_cron.as_str(), move |_uuid, _scheduler| {
+        let job = Job::new(normalized_cron.as_str(), move |_uuid, _scheduler| {
             let backup_state = backup_state.clone();
             tokio::spawn(async move {
                 match run_backup(&backup_state).await {
@@ -38,10 +49,20 @@ pub async fn start_scheduler(state: AppState) -> Result<JobScheduler> {
         })
         .with_context(|| {
             format!(
-                "invalid BACKUP_CRON expression: {}",
+                "invalid BACKUP_CRON expression (expected 5-field cron: minute hour day-of-month month day-of-week): {:?}",
                 state.config.backup_cron
             )
         })?;
+        Some(job)
+    } else {
+        None
+    };
+
+    let scheduler = JobScheduler::new()
+        .await
+        .map_err(|e| anyhow!("failed to create scheduler: {e}"))?;
+
+    if let Some(job) = backup_job {
         scheduler
             .add(job)
             .await
@@ -259,3 +280,23 @@ async fn prune_old_backups(dir: &Path, retention_days: u64, newest: &Path) -> Re
 
 // Keep Config referenced for backup flag documentation.
 pub const _CONFIG_BACKUP_ENABLED: fn(&Config) -> bool = |c| c.backup_enabled;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_standard_five_field_cron() {
+        assert_eq!(normalize_cron_schedule("0 3 * * *"), "0 0 3 * * *");
+        assert_eq!(normalize_cron_schedule("  30   2  1 * * "), "0 30 2 1 * *");
+        assert_eq!(normalize_cron_schedule("0 0 3 * * *"), "0 0 3 * * *");
+    }
+
+    #[test]
+    fn validates_normalized_backup_cron() {
+        assert!(Job::new(normalize_cron_schedule("0 3 * * *"), |_, _| {}).is_ok());
+        assert!(Job::new(normalize_cron_schedule("15 3 * * *"), |_, _| {}).is_ok());
+        assert!(Job::new(normalize_cron_schedule("0 0 3 * * *"), |_, _| {}).is_ok());
+        assert!(Job::new(normalize_cron_schedule("not a cron"), |_, _| {}).is_err());
+    }
+}

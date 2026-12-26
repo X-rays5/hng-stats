@@ -130,10 +130,11 @@ Backups are **local disk only**, written into the `backup_data` volume mounted a
 
 ```env
 BACKUP_ENABLED=true
-BACKUP_CRON=0 0 3 * * *
+BACKUP_CRON=0 3 * * *
 BACKUP_RETENTION_DAYS=7
 ```
 
+- `BACKUP_CRON` uses standard 5-field cron (`minute hour day-of-month month day-of-week`; legacy 6-field values with seconds remain accepted for existing deployments); invalid expressions fail startup with a clear `Fatal error` naming `BACKUP_CRON`
 - Uses `pg_dump --format=custom --no-owner --no-privileges`
 - Atomic temp file + rename, mode `0600`, validated with `pg_restore --list`
 - Refuses to run when the backup volume has less than 10 MB free
