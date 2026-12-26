@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
-import { MetricTile } from "@/components/ui/metric-tile";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
 import { DataErrorState } from "@/components/DataErrorState";
 import { LoadingPanel } from "@/components/LoadingPanel";
@@ -14,6 +13,7 @@ import { StatGrid } from "@/components/StatGrid";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
 import type { SeriesDef } from "@/components/TimeSeriesChart";
+import { WarArmyTotals } from "@/components/WarArmyTotals";
 import { WarHistoryPanel } from "@/components/WarHistoryPanel";
 import { WarMapPanel } from "@/components/WarMapPanel";
 import type { FactionStats, HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
@@ -216,16 +216,6 @@ export function WarView({
       (a, b) => a.groupOrder - b.groupOrder || a.order - b.order || Number(a.id) - Number(b.id),
     );
   }, [monitor, war]);
-
-  const armyTotals = war
-    ? [
-        { label: "Players signed up", value: war.playerCount },
-        { label: "Infantry deployed", value: war.infantryCount },
-        { label: "Vehicles deployed", value: war.vehicleCount },
-        { label: "Tanks deployed", value: war.tankCount },
-        { label: "Planes deployed", value: war.planeCount },
-      ]
-    : [];
 
   const factionSnapshot = war ? (
     <Card>
@@ -466,21 +456,7 @@ export function WarView({
 
             {latest ? factionSnapshot : null}
 
-            {war ? (
-              <Card>
-                <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-                  <CardTitle>War Army Totals</CardTitle>
-                  <span className="brut-tag-muted">All factions // current</span>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="grid grid-cols-2 gap-px bg-[var(--border)] sm:grid-cols-3 xl:grid-cols-5">
-                    {armyTotals.map((row) => (
-                      <MetricTile key={row.label} label={row.label} value={formatNumber(row.value)} />
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            ) : null}
+            {war ? <WarArmyTotals totals={war} meta="All factions // current" /> : null}
           </>
         ) : null}
 

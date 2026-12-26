@@ -298,6 +298,12 @@ export interface WarHistorySummary {
   sampleCount: number;
   pointsNeededForVictory: number | null;
   winningFactionId: string | null;
+  /** Latest observed war catalogue totals (same counters as War overview). */
+  playerCount?: number | null;
+  infantryCount?: number | null;
+  vehicleCount?: number | null;
+  tankCount?: number | null;
+  planeCount?: number | null;
 }
 
 export interface WarHistoryListResponse {

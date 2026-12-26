@@ -363,6 +363,16 @@ pub struct WarHistorySummary {
     pub sample_count: i64,
     pub points_needed_for_victory: Option<i64>,
     pub winning_faction_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub infantry_count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle_count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tank_count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plane_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

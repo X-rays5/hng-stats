@@ -592,6 +592,16 @@ struct WarSummaryRow {
     war_points_needed: Option<i32>,
     #[diesel(sql_type = Nullable<Text>)]
     war_winning_faction_id: Option<String>,
+    #[diesel(sql_type = Nullable<Integer>)]
+    war_player_count: Option<i32>,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    war_infantry_count: Option<i64>,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    war_vehicle_count: Option<i64>,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    war_tank_count: Option<i64>,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    war_plane_count: Option<i64>,
 }
 
 fn to_snake(key: &str) -> String {
@@ -1613,7 +1623,9 @@ pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
     let rows: Vec<WarSummaryRow> = diesel::sql_query(
         "SELECT w.war_id, latest.war_name, latest.war_wartime,
                 w.first_seen, w.last_seen, w.sample_count,
-                latest.war_points_needed, latest.war_winning_faction_id
+                latest.war_points_needed, latest.war_winning_faction_id,
+                latest.war_player_count, latest.war_infantry_count,
+                latest.war_vehicle_count, latest.war_tank_count, latest.war_plane_count
          FROM (
              SELECT war_id, MIN(captured_at) AS first_seen, MAX(captured_at) AS last_seen,
                     COUNT(*)::BIGINT AS sample_count
@@ -1622,7 +1634,9 @@ pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
              GROUP BY war_id
          ) w
          JOIN LATERAL (
-             SELECT s.war_name, s.war_wartime, s.war_points_needed, s.war_winning_faction_id
+             SELECT s.war_name, s.war_wartime, s.war_points_needed, s.war_winning_faction_id,
+                    s.war_player_count, s.war_infantry_count, s.war_vehicle_count,
+                    s.war_tank_count, s.war_plane_count
              FROM samples s
              WHERE s.war_id = w.war_id AND s.ok = 1
              ORDER BY s.captured_at DESC
@@ -1645,6 +1659,11 @@ pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
             sample_count: row.sample_count,
             points_needed_for_victory: row.war_points_needed.map(i64::from),
             winning_faction_id: row.war_winning_faction_id,
+            player_count: row.war_player_count.map(i64::from),
+            infantry_count: row.war_infantry_count,
+            vehicle_count: row.war_vehicle_count,
+            tank_count: row.war_tank_count,
+            plane_count: row.war_plane_count,
         })
         .collect())
 }

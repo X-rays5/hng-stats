@@ -10,6 +10,7 @@ import { ChartCard } from "@/components/ChartCard";
 import { ChartGrid } from "@/components/ChartGrid";
 import { MetricExplorer, type ExplorerMetric } from "@/components/MetricExplorer";
 import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { WarArmyTotals } from "@/components/WarArmyTotals";
 import { WarMapPlayback } from "@/components/WarMapPlayback";
 import { useWarHistory, useWarMapHistory, useWars } from "@/hooks/useStats";
 import type { WarHistorySummary } from "@/lib/api";
@@ -278,6 +279,7 @@ function WarHistoryRow({
                 </div>
                 {isCurrent ? <span className="brut-tag">Active war</span> : null}
               </div>
+              <WarArmyTotals totals={war} meta="All factions // latest observed" />
               {expandedContent}
               {playback}
             </div>
