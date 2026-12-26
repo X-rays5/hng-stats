@@ -50,7 +50,12 @@ import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
 import { FACTIONS } from "@/lib/stats";
 import { cn } from "@/lib/utils";
-import { factionColor, factionLabel } from "@/lib/warMap";
+import {
+  BATTLEFIELDS_BY_ID,
+  buildSkirmishRows,
+  factionColor,
+  factionLabel,
+} from "@/lib/warMap";
 
 interface AdvisorViewProps {
   latest: Snapshot | null | undefined;
@@ -180,57 +185,108 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    const out: AdvisorDeploymentCommitment[] = [];
-    const seenKeys = new Set<string>();
+    const byKey = new Map<string, AdvisorDeploymentCommitment>();
+    const addAt = (
+      factionTemplateId: number,
+      candidateId: string,
+      title: string,
+      unitTypeId: string,
+      requested: number,
+      atCount: number,
+      warId: unknown,
+      createdAt: number,
+      updatedAt: number,
+    ) => {
+      if (!ADVISOR_UNIT_TYPES.some((unit) => unit.id === unitTypeId)) return;
+      const key = `${factionTemplateId}:${candidateId}`;
+      let commitment = byKey.get(key);
+      if (!commitment) {
+        commitment = {
+          key,
+          factionTemplateId,
+          candidateId,
+          title,
+          ats: [],
+          ...(typeof warId === "string" && warId.length > 0 ? { warId } : {}),
+          createdAt,
+          updatedAt,
+        };
+        byKey.set(key, commitment);
+      }
+      const existing = commitment.ats.find((at) => at.unitTypeId === unitTypeId);
+      if (existing) {
+        existing.requested = Math.min(999, existing.requested + requested);
+        existing.atCount = Math.max(existing.atCount, atCount);
+      } else {
+        commitment.ats.push({ unitTypeId, requested, atCount });
+      }
+      commitment.updatedAt = Math.max(commitment.updatedAt, updatedAt);
+    };
     for (const entry of parsed.slice(0, 100)) {
       if (!entry || typeof entry !== "object") continue;
       const value = entry as Record<string, unknown>;
       if (value.factionTemplateId !== 1 && value.factionTemplateId !== 2 && value.factionTemplateId !== 3) {
         continue;
       }
-      if (
-        typeof value.unitTypeId !== "string" ||
-        !ADVISOR_UNIT_TYPES.some((unit) => unit.id === value.unitTypeId)
-      ) {
-        continue;
-      }
       if (typeof value.candidateId !== "string" || value.candidateId.length === 0) continue;
       if (typeof value.title !== "string" || value.title.length === 0) continue;
-      const requested = Math.min(
-        999,
-        Math.max(1, Math.round(typeof value.requested === "number" ? value.requested : 1)),
-      );
-      const key = `${value.factionTemplateId}:${value.candidateId}:${value.unitTypeId}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
       const createdAt = typeof value.createdAt === "number" ? value.createdAt : Date.now();
       const updatedAt = typeof value.updatedAt === "number" ? value.updatedAt : createdAt;
-      const rawAtCount =
-        typeof value.atCount === "number"
-          ? value.atCount
-          : typeof value.manualObservedCount === "number"
-            ? value.manualObservedCount
-            : typeof value.observed === "number"
-              ? value.observed
+      if (Array.isArray(value.ats)) {
+        for (const rawAt of value.ats.slice(0, 50)) {
+          if (!rawAt || typeof rawAt !== "object") continue;
+          const at = rawAt as Record<string, unknown>;
+          if (typeof at.unitTypeId !== "string") continue;
+          const requested = Math.min(
+            999,
+            Math.max(1, Math.round(typeof at.requested === "number" ? at.requested : 1)),
+          );
+          const atCount =
+            typeof at.atCount === "number" && Number.isFinite(at.atCount)
+              ? Math.min(999, Math.max(0, Math.round(at.atCount)))
               : 0;
-      const atCount = Number.isFinite(rawAtCount)
-        ? Math.min(999, Math.max(0, Math.round(rawAtCount)))
-        : 0;
-      out.push({
-        key,
-        factionTemplateId: value.factionTemplateId,
-        poolClass: poolClassForUnitType(value.unitTypeId),
-        unitTypeId: value.unitTypeId,
-        candidateId: value.candidateId,
-        title: value.title,
-        requested,
-        atCount,
-        ...(typeof value.warId === "string" && value.warId.length > 0 ? { warId: value.warId } : {}),
-        createdAt,
-        updatedAt,
-      });
+          addAt(
+            value.factionTemplateId,
+            value.candidateId,
+            value.title,
+            at.unitTypeId,
+            requested,
+            atCount,
+            value.warId,
+            createdAt,
+            updatedAt,
+          );
+        }
+      } else if (typeof value.unitTypeId === "string") {
+        const requested = Math.min(
+          999,
+          Math.max(1, Math.round(typeof value.requested === "number" ? value.requested : 1)),
+        );
+        const rawAtCount =
+          typeof value.atCount === "number"
+            ? value.atCount
+            : typeof value.manualObservedCount === "number"
+              ? value.manualObservedCount
+              : typeof value.observed === "number"
+                ? value.observed
+                : 0;
+        const atCount = Number.isFinite(rawAtCount)
+          ? Math.min(999, Math.max(0, Math.round(rawAtCount)))
+          : 0;
+        addAt(
+          value.factionTemplateId,
+          value.candidateId,
+          value.title,
+          value.unitTypeId,
+          requested,
+          atCount,
+          value.warId,
+          createdAt,
+          updatedAt,
+        );
+      }
     }
-    return out;
+    return [...byKey.values()];
   } catch {
     return [];
   }
@@ -1344,15 +1400,48 @@ function CommitmentCountCell({
 function DeploymentCommitmentsCard({
   commitments,
   snapshot,
+  engagementOptions,
   onClear,
   onSetCount,
+  onAddManual,
 }: {
   commitments: AdvisorDeploymentCommitment[];
   snapshot: Snapshot | null | undefined;
+  engagementOptions: Array<{ id: string; title: string; label: string }>;
   onClear: (key: string) => void;
-  onSetCount: (key: string, value: number) => void;
+  onSetCount: (key: string, unitTypeId: string, value: number) => void;
+  onAddManual: (
+    candidateId: string,
+    title: string,
+    unitTypeId: string,
+    requested: number,
+  ) => void;
 }) {
-  if (commitments.length === 0) return null;
+  const [manualEngagementId, setManualEngagementId] = useState(
+    engagementOptions[0]?.id ?? "",
+  );
+  const [manualUnitTypeId, setManualUnitTypeId] = useState(
+    defaultUnitTypeForRole("infantry").id,
+  );
+  const [manualCount, setManualCount] = useState("1");
+  useEffect(() => {
+    if (
+      engagementOptions.length > 0 &&
+      !engagementOptions.some((option) => option.id === manualEngagementId)
+    ) {
+      setManualEngagementId(engagementOptions[0].id);
+    }
+  }, [engagementOptions, manualEngagementId]);
+  const manualCountValue = Math.min(
+    999,
+    Math.max(1, Math.round(Number.isFinite(Number(manualCount)) ? Number(manualCount) : 1)),
+  );
+  const addManual = () => {
+    const engagement = engagementOptions.find((option) => option.id === manualEngagementId);
+    if (!engagement) return;
+    onAddManual(engagement.id, engagement.title, manualUnitTypeId, manualCountValue);
+  };
+
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
@@ -1361,123 +1450,196 @@ function DeploymentCommitmentsCard({
           <span className="brut-tag">YOURS</span>
         </div>
         <span className="font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-          {formatNumber(commitments.length)} MARKED // MANUAL AT COUNTS
+          {formatNumber(commitments.length)} CITIES // ONE ENTRY PER CITY // MANUAL AT COUNTS
         </span>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] border-collapse text-left text-[11px]">
-            <thead className="bg-[var(--surface-muted)] font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              <tr>
-                <th className="px-4 py-2 font-medium">Engagement</th>
-                <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 text-right font-medium">Committed</th>
-                <th className="px-4 py-2 text-right font-medium">Your ATs</th>
-                <th className="px-4 py-2 text-right font-medium">Current pool</th>
-                <th className="px-4 py-2 text-right font-medium">Your existing share</th>
-                <th className="px-4 py-2 text-right font-medium">Clear</th>
-              </tr>
-            </thead>
-            <tbody>
-              {commitments.map((commitment) => {
-                const unitLabel =
-                  ADVISOR_UNIT_TYPES.find((unit) => unit.id === commitment.unitTypeId)?.label ??
-                  commitment.unitTypeId;
-                const live = advisorCommitmentLiveInfo(snapshot, commitment);
-                const poolCount = live?.poolCount ?? 0;
-                const ownedCount = commitment.atCount;
-                const confirmed = ownedCount >= commitment.requested;
-                const partial = ownedCount > 0 && !confirmed;
-                const statusLabel = confirmed ? "CONFIRMED" : partial ? "PARTIAL" : "WAITING";
-                const sharePct =
-                  ownedCount > 0 && poolCount > 0
-                    ? Math.min(100, (Math.min(ownedCount, poolCount) / poolCount) * 100)
-                    : null;
-                return (
-                  <tr
-                    key={commitment.key}
-                    className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]"
-                  >
-                    <td className="px-4 py-2.5">
-                      <div className="font-bold text-[var(--text)]">{commitment.title}</div>
-                      <div className="font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                        {unitLabel} AT(s) // {POOL_CLASS_LABELS[commitment.poolClass]} pool
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className="brut-tag"
-                        title={
-                          confirmed
-                            ? "Your manual AT count meets or exceeds the committed count."
-                            : partial
-                              ? "Your manual AT count is below the committed count."
-                              : "Enter how many ATs of this unit type are yours in the engagement."
-                        }
-                        style={
-                          confirmed
-                            ? { backgroundColor: "var(--accent)", color: "var(--accent-fg)" }
-                            : partial
-                              ? { backgroundColor: "#ffd400", color: "#1a1400" }
-                              : { backgroundColor: "var(--surface)", color: "var(--text)" }
-                        }
-                      >
-                        {statusLabel}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-black tabular-nums text-[var(--text)]">
-                      x{formatNumber(commitment.requested)}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <CommitmentCountCell
-                        count={commitment.atCount}
-                        requested={commitment.requested}
-                        onSetCount={(value) => onSetCount(commitment.key, value)}
-                      />
-                      <div className="mt-1 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                        {live ? `${formatNumber(live.unitCount)} of this type in mission` : "ENGAGEMENT NOT LIVE"}
-                      </div>
-                      {Math.max(0, commitment.requested - commitment.atCount) > 0 ? (
-                        <div className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-                          +{formatNumber(commitment.requested - commitment.atCount)} committed projected into pool
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                      {formatNumber(poolCount)}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-black tabular-nums text-[var(--text)]">
-                      {sharePct === null ? "-" : `${sharePct.toFixed(1)}%`}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onClear(commitment.key)}
-                        title="Clear this commitment and return the engagement to rankings."
-                        className="inline-flex h-6 items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[9px] font-black uppercase tracking-[0.04em] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        CLEAR
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3">
+          <div className="mb-2 font-mono text-[9px] font-black uppercase tracking-[0.1em] text-[var(--text)]">
+            Add any AT type manually
+          </div>
+          <div className="flex flex-wrap items-end gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.04em]">
+            <label className="flex min-w-[220px] flex-1 flex-col gap-1">
+              <span className="text-[var(--text-muted)]">Engagement</span>
+              <select
+                value={manualEngagementId}
+                onChange={(event) => setManualEngagementId(event.target.value)}
+                aria-label="Manual commitment engagement"
+                className="h-8 w-full border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 text-[9px] font-bold text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                {engagementOptions.length === 0 ? (
+                  <option value="">No active engagements</option>
+                ) : null}
+                {engagementOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-w-[170px] flex-col gap-1">
+              <span className="text-[var(--text-muted)]">AT type</span>
+              <select
+                value={manualUnitTypeId}
+                onChange={(event) => setManualUnitTypeId(event.target.value)}
+                aria-label="Manual commitment AT type"
+                className="h-8 w-full border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 text-[9px] font-bold text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                {ADVISOR_ROLES.map((roleEntry) => (
+                  <optgroup key={roleEntry.value} label={roleEntry.label}>
+                    {ADVISOR_UNIT_TYPES.filter((unit) => unit.role === roleEntry.value).map(
+                      (unit) => (
+                        <option key={unit.id} value={unit.id}>
+                          {unit.label}
+                        </option>
+                      ),
+                    )}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className="flex w-[86px] flex-col gap-1">
+              <span className="text-[var(--text-muted)]">Commit</span>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                value={manualCount}
+                onChange={(event) => setManualCount(event.target.value)}
+                aria-label="Manual commitment AT count"
+                className="h-8 w-full border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1.5 text-right text-[10px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={addManual}
+              disabled={engagementOptions.length === 0}
+              className="inline-flex h-8 items-center whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3 font-mono text-[9px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ADD AT TYPE
+            </button>
+          </div>
+          <p className="mt-1.5 font-mono text-[8px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-muted)]">
+            Add any AT type to any active engagement; multiple AT types for the same city are combined into one city entry. Edit Your ATs for the manual count; committed ATs above your manual count are projected into battle calculations.
+          </p>
         </div>
+        {commitments.length === 0 ? (
+          <div className="px-4 py-6 text-center font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            NO DEPLOYMENT COMMITMENTS YET // ADD ANY AT TYPE ABOVE
+          </div>
+        ) : (
+          <div className="divide-y-2 divide-[var(--border-hard)]">
+            {commitments.map((commitment) => (
+              <div key={commitment.key} className="px-4 py-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[var(--text)]">{commitment.title}</div>
+                    <div className="font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                      {commitment.ats.length} AT TYPE(S) // ONE ENTRY FOR THIS CITY // MANUAL COUNTS
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onClear(commitment.key)}
+                    title="Clear this city commitment and all its AT types."
+                    className="inline-flex h-6 items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 font-mono text-[9px] font-black uppercase tracking-[0.04em] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    CLEAR CITY
+                  </button>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {commitment.ats.map((at) => {
+                    const unitLabel =
+                      ADVISOR_UNIT_TYPES.find((unit) => unit.id === at.unitTypeId)?.label ??
+                      at.unitTypeId;
+                    const poolClass = poolClassForUnitType(at.unitTypeId);
+                    const poolLabel = POOL_CLASS_LABELS[poolClass];
+                    const live = advisorCommitmentLiveInfo(snapshot, commitment, at.unitTypeId);
+                    const poolCount = live?.poolCount ?? 0;
+                    const ownedCount = at.atCount;
+                    const confirmed = ownedCount >= at.requested;
+                    const partial = ownedCount > 0 && !confirmed;
+                    const statusLabel = confirmed ? "CONFIRMED" : partial ? "PARTIAL" : "WAITING";
+                    const sharePct =
+                      ownedCount > 0 && poolCount > 0
+                        ? Math.min(100, (Math.min(ownedCount, poolCount) / poolCount) * 100)
+                        : null;
+                    const pending = Math.max(0, at.requested - at.atCount);
+                    return (
+                      <div
+                        key={at.unitTypeId}
+                        className="flex flex-wrap items-center gap-x-3 gap-y-2 border-2 border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-mono text-[9px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]"
+                      >
+                        <span className="font-black text-[var(--text)]">{unitLabel}</span>
+                        <span
+                          className="brut-tag"
+                          title={
+                            confirmed
+                              ? "Your manual AT count meets or exceeds the committed count."
+                              : partial
+                                ? "Your manual AT count is below the committed count."
+                                : "Enter how many ATs of this unit type are yours in the engagement."
+                          }
+                          style={
+                            confirmed
+                              ? { backgroundColor: "var(--accent)", color: "var(--accent-fg)" }
+                              : partial
+                                ? { backgroundColor: "#ffd400", color: "#1a1400" }
+                                : { backgroundColor: "var(--surface)", color: "var(--text)" }
+                          }
+                        >
+                          {statusLabel}
+                        </span>
+                        <span className="text-[var(--text-muted)]">Committed</span>
+                        <span className="font-black tabular-nums text-[var(--text)]">
+                          x{formatNumber(at.requested)}
+                        </span>
+                        <span className="text-[var(--text-muted)]">Your ATs</span>
+                        <CommitmentCountCell
+                          count={at.atCount}
+                          requested={at.requested}
+                          onSetCount={(value) =>
+                            onSetCount(commitment.key, at.unitTypeId, value)
+                          }
+                        />
+                        <span className="text-[var(--text-muted)]">{poolLabel} pool</span>
+                        <span className="font-black tabular-nums text-[var(--text)]">
+                          {formatNumber(poolCount)}
+                        </span>
+                        <span className="text-[var(--text-muted)]">Share</span>
+                        <span className="font-black tabular-nums text-[var(--text)]">
+                          {sharePct === null ? "-" : `${sharePct.toFixed(1)}%`}
+                        </span>
+                        <span className="text-[8px] text-[var(--text-muted)]">
+                          {live
+                            ? `${formatNumber(live.unitCount)} of type in mission`
+                            : "Engagement not live"}
+                        </span>
+                        {pending > 0 ? (
+                          <span className="text-[8px] text-[var(--text-secondary)]">
+                            +{formatNumber(pending)} committed projected into pool
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="space-y-1 border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-muted)]">
           <p>
-            Your AT count is manual and never changes automatically from live updates. Edit Your ATs for each
+            Your AT counts are manual and never change automatically from live updates. Edit Your ATs for each
             unit type; your existing share follows your count divided by the current friendly pool. Committed ATs
             above your manual count are projected into the battle pool immediately as if already sent, so
-            calculations and recommendations update without waiting for live data. The battle stays eligible for
-            fresh recommendations and plan slots.
+            calculations and recommendations update without waiting for live data. Each city has one combined
+            entry and stays eligible for fresh recommendations and plan slots.
           </p>
           <p>
             Live updates refresh the current pool and the live count of that unit type in the mission, but they
-            do not modify your count or commitments. Clear a commitment to remove it and return the engagement to
-            a clean slate.
+            do not modify your count or commitments. Clear a city to remove all its AT types.
           </p>
         </div>
       </CardContent>
@@ -1550,17 +1712,46 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     () => commitments.filter((commitment) => commitment.factionTemplateId === factionId),
     [commitments, factionId],
   );
-  const poolCommitments = useMemo(
-    () => factionCommitments.filter((commitment) => commitment.poolClass === selectedPoolClass),
+  const engagementOptions = useMemo(() => {
+    const warMap = latest?.warMap;
+    if (!warMap) return [];
+    const battles = (warMap.battleResources ?? []).map((battle) => {
+      const title = BATTLEFIELDS_BY_ID.get(battle.battlefieldId)?.name ?? `Battlefield ${battle.battlefieldId}`;
+      return { id: `battle:${battle.battlefieldId}`, title, label: `Battle // ${title}` };
+    });
+    const skirmishes = buildSkirmishRows(
+      warMap.skirmishes,
+      [...BATTLEFIELDS_BY_ID.values()],
+    ).map((row) => {
+      const title = `${row.from.name} - ${row.to.name}`;
+      return { id: `skirmish:${row.id}`, title, label: `Line // ${title}` };
+    });
+    return [...battles, ...skirmishes];
+  }, [latest]);
+  const selectedPoolCommitments = useMemo(
+    () =>
+      factionCommitments.filter((commitment) =>
+        commitment.ats.some(
+          (at) => poolClassForUnitType(at.unitTypeId) === selectedPoolClass,
+        ),
+      ),
     [factionCommitments, selectedPoolClass],
   );
   const ownedAtsTotal = useMemo(
     () =>
-      poolCommitments.reduce(
-        (sum, commitment) => sum + Math.max(commitment.atCount, commitment.requested),
+      factionCommitments.reduce(
+        (sum, commitment) =>
+          sum +
+          commitment.ats.reduce(
+            (atSum, at) =>
+              poolClassForUnitType(at.unitTypeId) === selectedPoolClass
+                ? atSum + Math.max(at.atCount, at.requested)
+                : atSum,
+            0,
+          ),
         0,
       ),
-    [poolCommitments],
+    [factionCommitments, selectedPoolClass],
   );
 
   const result = useMemo(
@@ -1576,7 +1767,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
           mode,
           veteran,
         },
-        poolCommitments,
+        selectedPoolCommitments,
       ),
     [
       factionId,
@@ -1584,8 +1775,8 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       latest,
       mode,
       opponentFactionId,
-      poolCommitments,
       role,
+      selectedPoolCommitments,
       unitTypeId,
       veteran,
     ],
@@ -1692,7 +1883,12 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     setDeployCount(value);
   };
 
-  const commitCandidate = (candidateId: string, title: string, requested: number) => {
+  const addCommitment = (
+    candidateId: string,
+    title: string,
+    addUnitTypeId: string,
+    requested: number,
+  ) => {
     if (!latest) return;
     const count = Math.min(
       999,
@@ -1700,25 +1896,30 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     );
     const now = Date.now();
     setCommitments((current) => {
-      const key = `${factionId}:${candidateId}:${unitType.id}`;
+      const key = `${factionId}:${candidateId}`;
       const existing = current.find((entry) => entry.key === key);
       if (existing) {
+        const hasType = existing.ats.some((at) => at.unitTypeId === addUnitTypeId);
+        const ats = hasType
+          ? existing.ats.map((at) =>
+              at.unitTypeId === addUnitTypeId
+                ? { ...at, requested: Math.min(999, at.requested + count) }
+                : at,
+            )
+          : [...existing.ats, { unitTypeId: addUnitTypeId, requested: count, atCount: 0 }];
         return current.map((entry) =>
-          entry.key === key
-            ? {
-                ...entry,
-                title,
-                requested: Math.min(999, entry.requested + count),
-                updatedAt: now,
-              }
-            : entry,
+          entry.key === key ? { ...entry, title, ats, updatedAt: now } : entry,
         );
       }
       return [
         ...current,
-        createAdvisorCommitment(latest, factionId, unitType.id, candidateId, title, count, now),
+        createAdvisorCommitment(latest, factionId, candidateId, title, addUnitTypeId, count, now),
       ];
     });
+  };
+
+  const commitCandidate = (candidateId: string, title: string, requested: number) => {
+    addCommitment(candidateId, title, unitType.id, requested);
     setExpandedId(null);
   };
 
@@ -1726,12 +1927,20 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     setCommitments((current) => current.filter((entry) => entry.key !== key));
   };
 
-  const setCommitmentCount = (key: string, value: number) => {
+  const setCommitmentCount = (key: string, unitTypeIdToSet: string, value: number) => {
     const now = Date.now();
     const atCount = Math.min(999, Math.max(0, Math.round(value)));
     setCommitments((current) =>
       current.map((entry) =>
-        entry.key === key ? { ...entry, atCount, updatedAt: now } : entry,
+        entry.key === key
+          ? {
+              ...entry,
+              ats: entry.ats.map((at) =>
+                at.unitTypeId === unitTypeIdToSet ? { ...at, atCount } : at,
+              ),
+              updatedAt: now,
+            }
+          : entry,
       ),
     );
   };
@@ -2103,14 +2312,14 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-4">
-              {factionCommitments.length > 0 ? (
-                <DeploymentCommitmentsCard
-                  commitments={factionCommitments}
-                  snapshot={latest}
-                  onClear={clearCommitment}
-                  onSetCount={setCommitmentCount}
-                />
-              ) : null}
+              <DeploymentCommitmentsCard
+                commitments={factionCommitments}
+                snapshot={latest}
+                engagementOptions={engagementOptions}
+                onClear={clearCommitment}
+                onSetCount={setCommitmentCount}
+                onAddManual={addCommitment}
+              />
               {role === "air" ? (
                 <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-secondary)]">
                   Battle line advice // Air units cannot choose specific lines; they are assigned randomly.

@@ -1755,24 +1755,27 @@ export function buildAdvisorCandidates(
     for (const commitment of commitments) {
       if (
         commitment.factionTemplateId !== factionTemplateId ||
-        commitment.poolClass !== poolClass ||
         commitment.candidateId !== id
       ) {
         continue;
       }
-      ownedAts += Math.max(commitment.atCount, commitment.requested);
-      const pending = Math.max(0, commitment.requested - commitment.atCount);
-      if (pending <= 0) continue;
-      const entry = compositionTemplateEntryFor(commitment.unitTypeId, factionTemplateId);
-      if (!entry) continue;
-      const [templateId, template] = entry;
-      const numericTemplateId = Number(templateId);
-      teamAdds.set(numericTemplateId, (teamAdds.get(numericTemplateId) ?? 0) + pending);
-      for (const resource of template.resources) {
-        resourceAdds.set(
-          resource.categoryId,
-          (resourceAdds.get(resource.categoryId) ?? 0) + resource.count * pending,
-        );
+      for (const at of commitment.ats) {
+        if (poolClassForUnitType(at.unitTypeId) === poolClass) {
+          ownedAts += Math.max(at.atCount, at.requested);
+        }
+        const pending = Math.max(0, at.requested - at.atCount);
+        if (pending <= 0) continue;
+        const entry = compositionTemplateEntryFor(at.unitTypeId, factionTemplateId);
+        if (!entry) continue;
+        const [templateId, template] = entry;
+        const numericTemplateId = Number(templateId);
+        teamAdds.set(numericTemplateId, (teamAdds.get(numericTemplateId) ?? 0) + pending);
+        for (const resource of template.resources) {
+          resourceAdds.set(
+            resource.categoryId,
+            (resourceAdds.get(resource.categoryId) ?? 0) + resource.count * pending,
+          );
+        }
       }
     }
     const projectedSide: WarMapFactionResources =
@@ -2423,18 +2426,22 @@ export function buildAllocationPlan(
   };
 }
 
-export interface AdvisorDeploymentCommitment {
-  /** Stable key for this faction + engagement + unit type commitment. */
-  key: string;
-  factionTemplateId: number;
-  poolClass: AdvisorPoolClass;
+export interface AdvisorCommitmentAt {
   unitTypeId: string;
-  candidateId: string;
-  title: string;
-  /** Total ATs you said you will put into this engagement. */
+  /** Total ATs of this type you said you will put into this engagement. */
   requested: number;
   /** Manually entered count of this unit type that is yours in the engagement. */
   atCount: number;
+}
+
+export interface AdvisorDeploymentCommitment {
+  /** Stable key for this faction + engagement (all AT types combined). */
+  key: string;
+  factionTemplateId: number;
+  candidateId: string;
+  title: string;
+  /** All AT types committed to this engagement. */
+  ats: AdvisorCommitmentAt[];
   warId?: string;
   createdAt: number;
   updatedAt: number;
@@ -2509,6 +2516,7 @@ function countFriendlyPool(side: WarMapFactionResources | null, poolClass: Advis
 export function advisorCommitmentLiveInfo(
   snapshot: Snapshot | null | undefined,
   commitment: AdvisorDeploymentCommitment,
+  unitTypeId: string,
 ): AdvisorCommitmentLiveInfo | null {
   const side = friendlyResourcesForCandidate(
     snapshot,
@@ -2517,32 +2525,28 @@ export function advisorCommitmentLiveInfo(
   );
   if (!side) return null;
   return {
-    unitCount: countFriendlyUnitType(side, commitment.unitTypeId),
-    poolCount: countFriendlyPool(side, commitment.poolClass),
+    unitCount: countFriendlyUnitType(side, unitTypeId),
+    poolCount: countFriendlyPool(side, poolClassForUnitType(unitTypeId)),
   };
 }
 
 export function createAdvisorCommitment(
   snapshot: Snapshot | null | undefined,
   factionTemplateId: number,
-  unitTypeId: string,
   candidateId: string,
   title: string,
+  unitTypeId: string,
   requested: number,
   now: number = Date.now(),
 ): AdvisorDeploymentCommitment {
-  const poolClass = poolClassForUnitType(unitTypeId);
   const count = Math.min(999, Math.max(1, Math.round(Number.isFinite(requested) ? requested : 1)));
   const warId = snapshot?.wars?.[0]?.id;
   return {
-    key: `${factionTemplateId}:${candidateId}:${unitTypeId}`,
+    key: `${factionTemplateId}:${candidateId}`,
     factionTemplateId,
-    poolClass,
-    unitTypeId,
     candidateId,
     title,
-    requested: count,
-    atCount: 0,
+    ats: [{ unitTypeId, requested: count, atCount: 0 }],
     ...(warId ? { warId } : {}),
     createdAt: now,
     updatedAt: now,
