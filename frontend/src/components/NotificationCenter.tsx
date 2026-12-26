@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +97,19 @@ function NotificationCard({
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const updatePortalTarget = () => {
+      const fullscreenElement = document.fullscreenElement;
+      setPortalTarget(
+        fullscreenElement instanceof HTMLElement ? fullscreenElement : document.body,
+      );
+    };
+    updatePortalTarget();
+    document.addEventListener("fullscreenchange", updatePortalTarget);
+    return () => document.removeEventListener("fullscreenchange", updatePortalTarget);
+  }, []);
 
   const dismiss = useCallback((key: string) => {
     setItems((current) => current.filter((item) => item.id !== key));
@@ -116,14 +130,20 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ notify, dismiss }), [dismiss, notify]);
 
+  const toastStack = (
+    <div className="pointer-events-none fixed right-3 bottom-3 z-[120] flex w-[min(400px,calc(100vw-1.5rem))] flex-col gap-2 sm:right-5 sm:bottom-5">
+      {items.map((item) => (
+        <NotificationCard key={item.id} item={item} onDismiss={dismiss} />
+      ))}
+    </div>
+  );
+
   return (
     <NotificationContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed right-3 bottom-3 z-[120] flex w-[min(400px,calc(100vw-1.5rem))] flex-col gap-2 sm:right-5 sm:bottom-5">
-        {items.map((item) => (
-          <NotificationCard key={item.id} item={item} onDismiss={dismiss} />
-        ))}
-      </div>
+      {portalTarget
+        ? createPortal(toastStack, portalTarget)
+        : null}
     </NotificationContext.Provider>
   );
 }
