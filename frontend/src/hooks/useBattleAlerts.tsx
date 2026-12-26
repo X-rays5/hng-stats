@@ -587,6 +587,18 @@ export function BattleAlertsProvider({
     if (!changed) return;
     commitWatches(next);
     for (const alert of alerts) {
+      notify({
+        key: `battle-alert-${alert.watch.battlefieldId}-${alert.state}`,
+        title:
+          alert.state === "ending"
+            ? `Battle ending: ${alert.watch.name}`
+            : `Battle ended: ${alert.watch.name}`,
+        message:
+          alert.state === "ending"
+            ? `${alert.watch.name} has entered the ending phase.`
+            : `${alert.watch.name} is no longer active.`,
+        variant: alert.state === "ending" ? "warning" : "default",
+      });
       if (!alert.watch.push) {
         sendBrowserNotification(alert.watch, alert.state);
       }
@@ -594,7 +606,7 @@ export function BattleAlertsProvider({
       playAlertPing(alert.state, settings);
       speakBattleAlert(alert.watch, alert.state, settings);
     }
-  }, [commitWatches, latest]);
+  }, [commitWatches, latest, notify]);
 
   useEffect(() => {
     if (autoSyncingRef.current) return;
