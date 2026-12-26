@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Bell, BellRing, Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
@@ -264,6 +264,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const unfunStartingCount = startingBattleRows.filter(
     (battlefield) => funBattleByBattlefieldId.get(battlefield.id)?.anyUnfun,
   ).length;
+
+  const railMin = (rows: number, rowHeight: number, emptyHeight = 110, cap = 300) =>
+    rows === 0 ? emptyHeight : Math.min(cap, 44 + rows * rowHeight);
+  const liveRailStyle = { "--rail-min": `${railMin(liveActionRows.length, 68)}px` } as CSSProperties;
+  const startingRailStyle = { "--rail-min": `${railMin(startingBattleRows.length, 112)}px` } as CSSProperties;
+  const skirmishRailStyle = { "--rail-min": `${railMin(skirmishRows.length, 62)}px` } as CSSProperties;
 
   const hoverCandidates = mapBattlefields;
 
@@ -1012,8 +1018,8 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             </div>
 
             <div className="relative min-h-0">
-              <div className="flex flex-col xl:absolute xl:inset-0 xl:overflow-y-auto">
-                <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]">
+              <div className="flex flex-col xl:absolute xl:inset-0">
+                <div className="warmap-rail-section flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]" style={liveRailStyle}>
                   <div className={panelHeaderClass}>
                     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-black tracking-[0.06em] text-[var(--text)] uppercase">
                       <span className="inline-block h-2 w-2 rounded-full bg-[var(--live)]" aria-hidden="true" />
@@ -1021,7 +1027,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     </span>
                     <span className="brut-tag-live">{formatNumber(liveActionRows.length)} total</span>
                   </div>
-                  <div className="max-h-[260px] overflow-y-auto xl:max-h-[240px]">
+                  <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
                     {liveActionRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
                         No battles running
@@ -1084,7 +1090,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </div>
                 </div>
 
-                <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]">
+                <div className="warmap-rail-section flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]" style={startingRailStyle}>
                   <div className={panelHeaderClass}>
                     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-black tracking-[0.06em] text-[var(--text)] uppercase">
                       <span className="inline-block h-2 w-2 rotate-45 bg-[var(--starting)]" aria-hidden="true" />
@@ -1097,7 +1103,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                       <span className="brut-tag-muted">{formatNumber(startingBattleRows.length)} total</span>
                     </span>
                   </div>
-                  <div className="max-h-[260px] overflow-y-auto xl:max-h-[240px]">
+                  <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
                     {startingBattleRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
                         No battles starting
@@ -1160,7 +1166,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </div>
                 </div>
 
-                <div className="flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]">
+                <div className="warmap-rail-section flex min-h-0 flex-col" style={skirmishRailStyle}>
                   <div className={panelHeaderClass}>
                     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-black tracking-[0.06em] text-[var(--text)] uppercase">
                       <span className="text-[13px] leading-none font-black text-[var(--skirmish)]" aria-hidden="true">✕</span>
@@ -1173,7 +1179,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                       <span className="brut-tag-muted">{formatNumber(skirmishRows.length)} total</span>
                     </span>
                   </div>
-                  <div className="max-h-[260px] overflow-y-auto xl:max-h-[240px]">
+                  <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
                     {skirmishRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
                         No skirmishes

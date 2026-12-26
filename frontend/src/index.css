@@ -519,6 +519,15 @@ tbody tr {
   }
 }
 
+/* ————— War map rail sizing ————— */
+
+@media (min-width: 1280px) {
+  .warmap-rail-section {
+    flex: 1 1 auto;
+    min-height: var(--rail-min, 140px);
+  }
+}
+
 /* ————— War map motion ————— */
 
 @keyframes warmap-battle-glow {
