@@ -282,9 +282,19 @@ pub struct WarMapFactionResources {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct WarMapBattleLine {
+    pub access_point_template_id: String,
+    #[serde(default)]
+    pub resources: Vec<WarMapFactionResources>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WarMapBattleResources {
     pub battlefield_id: String,
     pub resources: Vec<WarMapFactionResources>,
+    #[serde(default)]
+    pub lines: Vec<WarMapBattleLine>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

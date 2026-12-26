@@ -4,13 +4,10 @@ import {
   ChevronRight,
   Crosshair,
   Eye,
-  Info,
   Plane,
   Shield,
   Target,
   Trash2,
-  Trophy,
-  Users,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -22,8 +19,6 @@ import {
   ADVISOR_ROLES,
   ADVISOR_UNIT_TYPES,
   BUCKET_LABELS,
-  MORALE_NET_LOSS_ON_LOSS,
-  MORALE_NET_LOSS_ON_WIN,
   POOL_CLASS_LABELS,
   VETERAN_WARFUND_MULTIPLIER,
   POOL_CLASS_ORDER,
@@ -34,7 +29,6 @@ import {
   createAdvisorCommitment,
   defaultUnitTypeForRole,
   poolClassForUnitType,
-  reconcileAdvisorCommitments,
   resolveUnitType,
   unitCounterHighlights,
   unitEconomicsFor,
@@ -53,7 +47,7 @@ import {
 } from "@/lib/advisor";
 import type { Snapshot } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import { FACTIONS } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 import { factionColor, factionLabel } from "@/lib/warMap";
@@ -206,23 +200,22 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
         999,
         Math.max(1, Math.round(typeof value.requested === "number" ? value.requested : 1)),
       );
-      const observed = Math.min(
-        requested,
-        Math.max(0, Math.round(typeof value.observed === "number" ? value.observed : 0)),
-      );
-      const baselineUnitCount = Math.max(
-        0,
-        Math.round(typeof value.baselineUnitCount === "number" ? value.baselineUnitCount : 0),
-      );
       const key = `${value.factionTemplateId}:${value.candidateId}:${value.unitTypeId}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       const createdAt = typeof value.createdAt === "number" ? value.createdAt : Date.now();
       const updatedAt = typeof value.updatedAt === "number" ? value.updatedAt : createdAt;
-      const manualObservedCount =
-        typeof value.manualObservedCount === "number" && Number.isFinite(value.manualObservedCount)
-          ? Math.min(999, Math.max(0, Math.round(value.manualObservedCount)))
-          : undefined;
+      const rawAtCount =
+        typeof value.atCount === "number"
+          ? value.atCount
+          : typeof value.manualObservedCount === "number"
+            ? value.manualObservedCount
+            : typeof value.observed === "number"
+              ? value.observed
+              : 0;
+      const atCount = Number.isFinite(rawAtCount)
+        ? Math.min(999, Math.max(0, Math.round(rawAtCount)))
+        : 0;
       out.push({
         key,
         factionTemplateId: value.factionTemplateId,
@@ -231,9 +224,7 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
         candidateId: value.candidateId,
         title: value.title,
         requested,
-        observed,
-        ...(manualObservedCount !== undefined ? { manualObservedCount } : {}),
-        baselineUnitCount,
+        atCount,
         ...(typeof value.warId === "string" && value.warId.length > 0 ? { warId: value.warId } : {}),
         createdAt,
         updatedAt,
@@ -435,7 +426,7 @@ function CandidateRow({
           <button
             type="button"
             onClick={() => onCommit(commitCount)}
-            title={`I will put ${formatNumber(commitCount)} ${unitType.label} AT(s) into this engagement. The advisor will track the next friendly ${unitType.label} ATs added there and credit them to you.`}
+            title={`I will put ${formatNumber(commitCount)} ${unitType.label} AT(s) into this engagement. Set your existing AT count manually in Your Deployment Commitments.`}
             className="w-full whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-1.5 py-1 font-mono text-[8px] font-black uppercase leading-tight tracking-[0.02em] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
           >
             I WILL SEND x{formatNumber(commitCount)}
@@ -484,6 +475,15 @@ function CandidateRow({
                   style={{ backgroundColor: "var(--text)", color: "var(--surface)" }}
                 >
                   YOURS x{formatNumber(candidate.ownedAts)}
+                </span>
+              ) : null}
+              {candidate.recommendedLine ? (
+                <span
+                  className="brut-tag"
+                  title={`Recommended existing attack line: ${candidate.recommendedLine.abbr} from ${candidate.recommendedLine.neighborName}. Fewest friendly ${poolLabel} pool ATs (${formatNumber(candidate.recommendedLine.friendlyPool)}), ${formatNumber(candidate.recommendedLine.friendlyATs)} friendly AT(s) on this line.`}
+                  style={{ backgroundColor: "#00e5ff", color: "#001014" }}
+                >
+                  LINE {candidate.recommendedLine.abbr} ← {candidate.recommendedLine.neighborName}
                 </span>
               ) : null}
               {visibleTags.slice(0, 4).map((tag) => (
@@ -636,9 +636,138 @@ function CandidateDetails({
           Mark as my deployment
         </button>
         <span className="text-[var(--text-muted)]">
-          Live additions of this unit type to this engagement will be credited to you and included in your share; the battle stays eligible for adding more.
+          Your AT count for this unit type is manual; edit it in Your Deployment Commitments to update your share. The battle stays eligible for adding more.
         </span>
       </section>
+      {candidate.kind === "battle" ? (
+        role === "air" ? (
+          <section className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 py-2 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-secondary)]">
+            Battle lines // Air units cannot choose specific lines; they are assigned randomly.
+          </section>
+        ) : (
+          <section className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+              <h4 className="font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
+                Battle Lines // Which ATs Are On Each Line
+              </h4>
+              <span className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                EXISTING LINES ONLY // QUIET LINES ARE NEVER SUGGESTED
+              </span>
+            </div>
+            {candidate.battleLines.length === 0 ? (
+              <div className="px-3 py-3 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-muted)]">
+                NO PER-LINE AT BREAKDOWN AVAILABLE FOR THIS BATTLE YET // LIVE BATTLE DETAILS REFRESH EVERY 10S
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] border-collapse text-left text-[11px]">
+                  <thead className="bg-[var(--surface-muted)] font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Line into town</th>
+                      <th className="px-3 py-2 font-medium">Friendly ATs on line</th>
+                      <th className="px-3 py-2 text-right font-medium">{poolLabel} pool</th>
+                      <th className="px-3 py-2 text-right font-medium">1-AT share on line</th>
+                      <th className="px-3 py-2 font-medium">Enemy ATs on line</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {candidate.battleLines.map((line) => (
+                      <tr
+                        key={line.accessPointTemplateId}
+                        className={cn(
+                          "border-t border-[var(--border)]",
+                          line.isRecommended && "bg-[var(--surface-muted)]",
+                        )}
+                      >
+                        <td className="px-3 py-2 align-top">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-black text-[var(--text)]">
+                              {line.isDefensePool ? "DEFENSE POOL" : `LINE ${line.abbr}`}
+                            </span>
+                            {!line.isDefensePool ? (
+                              <span className="text-[var(--text-secondary)]">
+                                ← {line.neighborName}
+                              </span>
+                            ) : null}
+                            {line.isRecommended ? (
+                              <span
+                                className="brut-tag"
+                                title={`Fewest friendly ${poolLabel} pool ATs among existing attack lines.`}
+                                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                              >
+                                USE THIS LINE
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                            {line.isDefensePool
+                              ? "Objectives pool // defenders do not pick a line"
+                              : `Existing supply line ${line.lineId ?? "?"} // does not open a new line`}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          {line.friendly ? (
+                            <>
+                              <div className="font-mono font-black tabular-nums text-[var(--text)]">
+                                {formatNumber(line.friendlyATs)} AT(s)
+                              </div>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {line.friendly.assaultTeams.map((team) => (
+                                  <span key={team.commandNodeTemplateId} className="brut-tag-muted">
+                                    {team.name} x{formatNumber(team.count)}
+                                  </span>
+                                ))}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">-</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right align-top font-mono font-black tabular-nums text-[var(--text)]">
+                          {formatNumber(line.friendlyPool)}
+                        </td>
+                        <td className="px-3 py-2 text-right align-top font-mono tabular-nums text-[var(--text-secondary)]">
+                          {line.friendlyPresent ? `${line.nextAtSharePct.toFixed(1)}%` : "-"}
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          {line.enemy ? (
+                            <>
+                              <div className="font-mono font-black tabular-nums text-[var(--text)]">
+                                {formatNumber(line.enemyATs)} AT(s)
+                              </div>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {line.enemy.assaultTeams.map((team) => (
+                                  <span key={team.commandNodeTemplateId} className="brut-tag-muted">
+                                    {team.name} x{formatNumber(team.count)}
+                                  </span>
+                                ))}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="space-y-1 border-t border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 font-mono text-[8px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-muted)]">
+              <p>
+                {candidate.recommendedLine
+                  ? `RECOMMENDED: LINE ${candidate.recommendedLine.abbr} ← ${candidate.recommendedLine.neighborName} // ${formatNumber(candidate.recommendedLine.friendlyPool)} ${poolLabel} pool ATs // ${formatNumber(candidate.recommendedLine.friendlyATs)} friendly AT(s) on this line`
+                  : candidate.side === "defender"
+                    ? "DEFENDING: YOU DO NOT PICK AN ATTACK LINE // YOUR ATs SHARE THE OBJECTIVE POOL; ENEMY ATTACK LINES ARE SHOWN ABOVE"
+                    : "NO EXISTING FRIENDLY ATTACK LINE TO RECOMMEND // QUIET LINES ARE NOT SUGGESTED BECAUSE JOINING ONE WOULD OPEN A NEW LINE"}
+              </p>
+              <p>
+                Recommendation picks the existing friendly attack line with the fewest friendly {poolLabel} pool ATs, then fewest total friendly ATs. Quiet lines with no friendly ATs are never suggested.
+              </p>
+            </div>
+          </section>
+        )
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-3">
         <section className="border-2 border-[var(--border-hard)] bg-[var(--surface)] p-3">
           <h4 className="border-b border-[var(--border)] pb-1.5 font-mono text-[9px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
@@ -1029,12 +1158,13 @@ function DistributionPlanCard({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] border-collapse text-left text-[11px]">
+              <table className="w-full min-w-[1180px] border-collapse text-left text-[11px]">
                 <thead className="bg-[var(--surface-muted)] font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
                   <tr>
                     <th className="px-4 py-2 text-left font-medium">Commit</th>
                     <th className="px-4 py-2 font-medium">Engagement</th>
                     <th className="px-4 py-2 font-medium">Status</th>
+                    <th className="px-4 py-2 font-medium">Line to use</th>
                     <th className="px-4 py-2 text-right font-medium">ATs to send</th>
                     <th className="px-4 py-2 text-right font-medium">Class pool</th>
                     <th className="px-4 py-2 text-right font-medium">Your total share</th>
@@ -1054,13 +1184,20 @@ function DistributionPlanCard({
                           <button
                             type="button"
                             onClick={() => onCommit(row.candidateId, row.title, row.count)}
-                            title={`I will put ${formatNumber(row.count)} ${unitTypeLabel} AT(s) into this engagement. Live friendly AT additions there will be credited to you.`}
+                            title={`I will put ${formatNumber(row.count)} ${unitTypeLabel} AT(s) into this engagement. Set your existing AT count manually in Your Deployment Commitments.`}
                             className="inline-flex h-6 items-center whitespace-nowrap border-2 border-[var(--border-hard)] bg-[var(--accent)] px-2 font-mono text-[9px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
                           >
                             I WILL SEND x{formatNumber(row.count)}
                           </button>
                         </td>
-                        <td className="px-4 py-2.5 font-bold text-[var(--text)]">{row.title}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-bold text-[var(--text)]">{row.title}</div>
+                          {row.ownedAts > 0 ? (
+                            <div className="mt-0.5 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+                              YOURS x{formatNumber(row.ownedAts)} included
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="px-4 py-2.5">
                           <span
                             className="brut-tag"
@@ -1068,6 +1205,22 @@ function DistributionPlanCard({
                           >
                             {status.label}
                           </span>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {row.lineToUse ? (
+                            <span
+                              className={cn(
+                                "inline-flex items-center border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.04em]",
+                                row.lineToUse.startsWith("LINE ")
+                                  ? "border-[var(--border-hard)] bg-[var(--surface-muted)] text-[var(--text)]"
+                                  : "border-[var(--border)] text-[var(--text-secondary)]",
+                              )}
+                            >
+                              {row.lineToUse}
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[9px] text-[var(--text-muted)]">-</span>
+                          )}
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <span
@@ -1137,82 +1290,53 @@ function DistributionPlanCard({
 }
 
 function CommitmentCountCell({
-  computedCount,
-  manualCount,
+  count,
   requested,
-  onSetManualCount,
+  onSetCount,
 }: {
-  computedCount: number;
-  manualCount: number | undefined;
+  count: number;
   requested: number;
-  onSetManualCount: (value: number | null) => void;
+  onSetCount: (value: number) => void;
 }) {
-  const effectiveCount = manualCount ?? computedCount;
-  const displayValue = formatNumber(effectiveCount);
-  const [draft, setDraft] = useState(String(effectiveCount));
+  const [draft, setDraft] = useState(String(count));
   useEffect(() => {
-    setDraft(String(effectiveCount));
-  }, [effectiveCount]);
+    setDraft(String(count));
+  }, [count]);
   const applyDraft = () => {
     if (draft.trim() === "") {
-      onSetManualCount(null);
+      onSetCount(0);
+      setDraft("0");
       return;
     }
     const parsed = Number(draft);
     if (!Number.isFinite(parsed)) {
-      setDraft(String(effectiveCount));
+      setDraft(String(count));
       return;
     }
     const clamped = Math.min(999, Math.max(0, Math.round(parsed)));
-    if (clamped === computedCount) {
-      onSetManualCount(null);
-    } else {
-      onSetManualCount(clamped);
-    }
+    onSetCount(clamped);
+    setDraft(String(clamped));
   };
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center justify-end gap-1">
-        <input
-          type="number"
-          min={0}
-          max={999}
-          step={1}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={applyDraft}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-          aria-label="Your AT count for this unit type"
-          title={
-            manualCount !== undefined
-              ? `Manual override. Auto-matched count: ${formatNumber(computedCount)}`
-              : "Edit to manually set how many ATs of this unit type are yours in this engagement. Press AUTO to return to the matched count."
-          }
-          className="h-6 w-16 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1 text-right font-mono text-[10px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        />
-        <span className="font-mono text-[10px] font-bold text-[var(--text-muted)]">
-          / {formatNumber(requested)}
-        </span>
-      </div>
-      <div className="flex items-center gap-1 font-mono text-[7px] font-bold uppercase tracking-[0.06em]">
-        {manualCount !== undefined ? (
-          <>
-            <span className="text-[var(--text)]">MANUAL</span>
-            <button
-              type="button"
-              onClick={() => onSetManualCount(null)}
-              className="underline decoration-1 underline-offset-2 hover:text-[var(--text)]"
-              title="Return to the auto-matched count for this unit type."
-            >
-              AUTO
-            </button>
-          </>
-        ) : (
-          <span className="text-[var(--text-muted)]">AUTO</span>
-        )}
-      </div>
+    <div className="flex items-center justify-end gap-1">
+      <input
+        type="number"
+        min={0}
+        max={999}
+        step={1}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={applyDraft}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+        aria-label="Your AT count for this unit type"
+        title="Manually set how many ATs of this unit type are yours in this engagement."
+        className="h-6 w-16 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-1 text-right font-mono text-[10px] font-black tabular-nums text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      />
+      <span className="font-mono text-[10px] font-bold text-[var(--text-muted)]">
+        / {formatNumber(requested)}
+      </span>
     </div>
   );
 }
@@ -1221,12 +1345,12 @@ function DeploymentCommitmentsCard({
   commitments,
   snapshot,
   onClear,
-  onSetManualCount,
+  onSetCount,
 }: {
   commitments: AdvisorDeploymentCommitment[];
   snapshot: Snapshot | null | undefined;
   onClear: (key: string) => void;
-  onSetManualCount: (key: string, value: number | null) => void;
+  onSetCount: (key: string, value: number) => void;
 }) {
   if (commitments.length === 0) return null;
   return (
@@ -1237,7 +1361,7 @@ function DeploymentCommitmentsCard({
           <span className="brut-tag">YOURS</span>
         </div>
         <span className="font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-          {formatNumber(commitments.length)} MARKED // AUTO-MATCHED ON LIVE UPDATES
+          {formatNumber(commitments.length)} MARKED // MANUAL AT COUNTS
         </span>
       </CardHeader>
       <CardContent className="p-0">
@@ -1261,13 +1385,13 @@ function DeploymentCommitmentsCard({
                   commitment.unitTypeId;
                 const live = advisorCommitmentLiveInfo(snapshot, commitment);
                 const poolCount = live?.poolCount ?? 0;
-                const effectiveCount = commitment.manualObservedCount ?? commitment.observed;
-                const confirmed = effectiveCount >= commitment.requested;
-                const partial = effectiveCount > 0 && !confirmed;
+                const ownedCount = commitment.atCount;
+                const confirmed = ownedCount >= commitment.requested;
+                const partial = ownedCount > 0 && !confirmed;
                 const statusLabel = confirmed ? "CONFIRMED" : partial ? "PARTIAL" : "WAITING";
                 const sharePct =
-                  effectiveCount > 0 && poolCount > 0
-                    ? Math.min(100, (Math.min(effectiveCount, poolCount) / poolCount) * 100)
+                  ownedCount > 0 && poolCount > 0
+                    ? Math.min(100, (Math.min(ownedCount, poolCount) / poolCount) * 100)
                     : null;
                 return (
                   <tr
@@ -1285,10 +1409,10 @@ function DeploymentCommitmentsCard({
                         className="brut-tag"
                         title={
                           confirmed
-                            ? "Friendly ATs of the committed unit type were observed added to the engagement after you committed."
+                            ? "Your manual AT count meets or exceeds the committed count."
                             : partial
-                              ? "Some friendly ATs of the committed unit type have been observed added since you committed."
-                              : "Waiting for a live update showing friendly ATs of the committed unit type added to the engagement."
+                              ? "Your manual AT count is below the committed count."
+                              : "Enter how many ATs of this unit type are yours in the engagement."
                         }
                         style={
                           confirmed
@@ -1306,27 +1430,24 @@ function DeploymentCommitmentsCard({
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <CommitmentCountCell
-                        computedCount={commitment.observed}
-                        manualCount={commitment.manualObservedCount}
+                        count={commitment.atCount}
                         requested={commitment.requested}
-                        onSetManualCount={(value) => onSetManualCount(commitment.key, value)}
+                        onSetCount={(value) => onSetCount(commitment.key, value)}
                       />
                       <div className="mt-1 font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                         {live ? `${formatNumber(live.unitCount)} of this type in mission` : "ENGAGEMENT NOT LIVE"}
                       </div>
+                      {Math.max(0, commitment.requested - commitment.atCount) > 0 ? (
+                        <div className="font-mono text-[8px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+                          +{formatNumber(commitment.requested - commitment.atCount)} committed projected into pool
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                       {formatNumber(poolCount)}
                     </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <div className="font-mono font-black tabular-nums text-[var(--text)]">
-                        {sharePct === null ? "-" : `${sharePct.toFixed(1)}%`}
-                      </div>
-                      {commitment.manualObservedCount !== undefined ? (
-                        <div className="font-mono text-[7px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                          MANUAL COUNT
-                        </div>
-                      ) : null}
+                    <td className="px-4 py-2.5 text-right font-mono font-black tabular-nums text-[var(--text)]">
+                      {sharePct === null ? "-" : `${sharePct.toFixed(1)}%`}
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <button
@@ -1347,15 +1468,16 @@ function DeploymentCommitmentsCard({
         </div>
         <div className="space-y-1 border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-muted)]">
           <p>
-            Your committed ATs count toward your existing share and the battle stays eligible for fresh
-            recommendations and plan slots. When live updates show new friendly ATs of the committed unit type in
-            that engagement, they are matched to your commitment and your existing pool share is shown here.
+            Your AT count is manual and never changes automatically from live updates. Edit Your ATs for each
+            unit type; your existing share follows your count divided by the current friendly pool. Committed ATs
+            above your manual count are projected into the battle pool immediately as if already sent, so
+            calculations and recommendations update without waiting for live data. The battle stays eligible for
+            fresh recommendations and plan slots.
           </p>
           <p>
-            The public aggregate API cannot identify individual owners, so simultaneous additions of the same
-            unit type by other players may also count. You can edit your AT count for that specific unit type
-            directly; your existing share follows your count divided by the current pool. Press AUTO to return
-            to the matched count. Clear a commitment to return the engagement to the rankings.
+            Live updates refresh the current pool and the live count of that unit type in the mission, but they
+            do not modify your count or commitments. Clear a commitment to remove it and return the engagement to
+            a clean slate.
           </p>
         </div>
       </CardContent>
@@ -1432,19 +1554,13 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     () => factionCommitments.filter((commitment) => commitment.poolClass === selectedPoolClass),
     [factionCommitments, selectedPoolClass],
   );
-  const ownedAtCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const commitment of poolCommitments) {
-      const count = commitment.manualObservedCount ?? commitment.observed;
-      if (count > 0) {
-        counts.set(commitment.candidateId, (counts.get(commitment.candidateId) ?? 0) + count);
-      }
-    }
-    return counts;
-  }, [poolCommitments]);
   const ownedAtsTotal = useMemo(
-    () => [...ownedAtCounts.values()].reduce((sum, count) => sum + count, 0),
-    [ownedAtCounts],
+    () =>
+      poolCommitments.reduce(
+        (sum, commitment) => sum + Math.max(commitment.atCount, commitment.requested),
+        0,
+      ),
+    [poolCommitments],
   );
 
   const result = useMemo(
@@ -1460,7 +1576,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
           mode,
           veteran,
         },
-        ownedAtCounts,
+        poolCommitments,
       ),
     [
       factionId,
@@ -1468,7 +1584,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       latest,
       mode,
       opponentFactionId,
-      ownedAtCounts,
+      poolCommitments,
       role,
       unitTypeId,
       veteran,
@@ -1610,25 +1726,15 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     setCommitments((current) => current.filter((entry) => entry.key !== key));
   };
 
-  const setCommitmentManualCount = (key: string, value: number | null) => {
+  const setCommitmentCount = (key: string, value: number) => {
     const now = Date.now();
+    const atCount = Math.min(999, Math.max(0, Math.round(value)));
     setCommitments((current) =>
-      current.map((entry) => {
-        if (entry.key !== key) return entry;
-        if (value === null) {
-          const { manualObservedCount: _manualObservedCount, ...rest } = entry;
-          void _manualObservedCount;
-          return { ...rest, updatedAt: now };
-        }
-        const manualObservedCount = Math.min(999, Math.max(0, Math.round(value)));
-        return { ...entry, manualObservedCount, updatedAt: now };
-      }),
+      current.map((entry) =>
+        entry.key === key ? { ...entry, atCount, updatedAt: now } : entry,
+      ),
     );
   };
-
-  useEffect(() => {
-    setCommitments((current) => reconcileAdvisorCommitments(current, latest));
-  }, [latest]);
 
   useEffect(() => {
     try {
@@ -1685,8 +1791,8 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
             Ranks live assaults and skirmishes for your faction from remaining army resources, assault-team pools,
             tier-level counter matchups, and how Warfunds are shared. Set how many ATs you want to deploy for a
             distribution plan, filter by opponent or engagement type, and mark engagements as yours when you put
-            troops in so live additions are matched to your commitment and counted in your share while the battle
-            stays eligible for adding more.{" "}
+            troops in, then manually set your AT count to include it in your share while the battle stays eligible
+            for adding more.{" "}
             <span className="font-semibold text-[var(--text)]">
               Matchups are unit-vs-tier, not just class-vs-class:
             </span>{" "}
@@ -2002,8 +2108,13 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
                   commitments={factionCommitments}
                   snapshot={latest}
                   onClear={clearCommitment}
-                  onSetManualCount={setCommitmentManualCount}
+                  onSetCount={setCommitmentCount}
                 />
+              ) : null}
+              {role === "air" ? (
+                <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3 font-mono text-[9px] font-bold uppercase leading-relaxed tracking-[0.04em] text-[var(--text-secondary)]">
+                  Battle line advice // Air units cannot choose specific lines; they are assigned randomly.
+                </div>
               ) : null}
               {candidates.length > 0 ? (
                 <DistributionPlanCard
@@ -2102,49 +2213,6 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
               />
 
               <SideSummaryCard
-                title="Warfund Distribution"
-                tag="WARFUND LENS"
-                items={[
-                  {
-                    label: "Bounty pool = killer's character class",
-                    body: "When a player of your character class destroys an enemy resource, that resource's WF bounty is randomly assigned whole to one friendly AT in the same class pool. Infantry killing a tank earns the tank bounty for a random infantry-pool AT. Expected 1/N share assumes uniform random assignment.",
-                  },
-                  {
-                    label: "Kill mix: classes mostly kill their own class",
-                    body: "Infantry mostly kills infantry and soft targets, with only occasional high-value armor kills; armor mostly fights armor and recon vehicles, with occasional soft-target kills. A destroyed tank is worth a lot but is a small percentage of total kills. Aircraft are the exception and hit ground targets heavily; paratroopers mostly kill infantry. Counter weights reflect this kill mix.",
-                  },
-                  {
-                    label: "Reference returns // expected KD",
-                    body: "Calibrated to realistic full-use outcomes: Infantry at neutral conditions without Veteran returns ~105% of full resupply D (net +5%); because the advisor picks favorable battles, filtered plans land around 10-30% profit per cycle. Veteran x1.75 raises the neutral reference to ~184% gross (~210% on selected plans). Expected KD by class (infantry 1.0, armor 1.5, recon 1.15, pilots 1.6, paratroopers 0.7 x airborne risk 0.4) adjusts the class reference; paratroopers stay below break-even. Matchup factor (0.5-1.25 from equipment favor) adjusts the bounty portion. Expected bounty is tied to your own expected resupply loss (KD parity), not the size of the enemy stockpile; enemy composition only affects target fit/equipment favor and kill-mix weights.",
-                  },
-                  {
-                    label: "Pools are per access point / line",
-                    body: "Research indicates the real game pools same-class ATs per access point, not whole battle. The stats API only exposes mission-wide AT counts, so battle pools are approximations; supply-line skirmishes are scored as individual line candidates. An almost-empty line can be worth deploying to because flat p/v are paid per AT and a small pool keeps a larger bounty share.",
-                  },
-                  {
-                    label: "Flat p and v are not diluted",
-                    body: "Each AT earns p (participation) plus v on a win. Local commandnodetemplate values: Guard p 400 / v 150; Motorized Guard 1900/150; Infantry 800/150; Motorized Infantry 3800/150; Mechanized Infantry 4800/150. Armor, recon, pilot, and airborne ATs have p = 0 and larger win bonuses (e.g. Heavy Armor 7586 US / 8936 GE+SU). Veteran membership multiplies p, v, and kill bounties by 1.75; resupply cost is unchanged.",
-                  },
-                  {
-                    label: "Infantry break-even depends on type",
-                    body: "Motorized Guard and Mechanized Infantry have participation bonuses above full resupply (p >= D), so bounties are upside if p is paid. Guard and Infantry rely on bounties: at full use and N = 1, Guard needs about 26 infantry-equivalent kills on a loss or 23 on a win before bonuses; one medium-armor kill pays 250 WF.",
-                  },
-                  {
-                    label: "Airborne ATs are high-risk",
-                    body: "Paratroopers and Pathfinders have no participation bonus and very high resupply cost, making them notoriously hard to profit with. The POC applies an additional x0.4 airborne wipe/drop attrition factor to their KD=1 bounty parity, on top of normal pool consumption and bonus eligibility scaling.",
-                  },
-                  {
-                    label: "Bounty = victim resupply cost",
-                    body: "Infantry 40, tank crew 45, recon 76, light armor 165, medium armor 250, tank destroyer 275, heavy armor 350, fighter plane 650, transport plane 250, recon plane 290, heavy fighter 950. Enemy remaining WF here is the exposure if those resources are destroyed.",
-                  },
-                  {
-                    label: "Sources & caveats",
-                    body: "H&G Wiki (Assault Team, Warfunds, Previous Changelogs) and local commandnodetemplate bonuses (also matching the 2022 community extraction). Uniform 1/N, p eligibility, and whole-battle pooling are unverified model assumptions; Veteran x1.75, consecutive-win cost scaling, and actual resource consumption are not included.",
-                  },
-                ]}
-              />
-
-              <SideSummaryCard
                 title="Score Model"
                 tag={`${focusMeta.label.toUpperCase()} // POC`}
                 items={[
@@ -2182,34 +2250,11 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
                   },
                   {
                     label: "Deployment commitments",
-                    body: "Use I WILL SEND or Mark as my deployment to record ATs you are putting into an engagement. The advisor stores the current friendly count for that unit type, credits your existing ATs to your share, and on each live update matches new friendly ATs of that unit type in that engagement to your commitment. The battle stays in rankings and can still be recommended for more ATs. You can manually adjust your AT count for that specific unit type in the commitments panel; existing share = your ATs / current pool. The public aggregate API cannot identify owners, so simultaneous additions by other players may also be credited.",
+                    body: "Use I WILL SEND or Mark as my deployment to record ATs you are putting into an engagement, then manually enter your AT count for that specific unit type in the commitments panel. Counts never update automatically from live data; existing share = your ATs / current pool. Your existing ATs are included in plan shares and the battle stays in rankings, so it can still be recommended for more ATs.",
                   },
                   {
                     label: "Resupply investment & Veteran",
                     body: "You only resupply resources actually spawned/consumed, not the full AT every battle. Consumption is pool-based: expected friendly spawn demand (skirmish 5k WF, starting 12k WF, running 8k + 14k x players/36 WF; split 70% infantry/recon, 22% armor, 8% air, then scaled by class spawn rate: infantry 1.0, armor 0.8, recon 0.2, pilot 0.3, paratrooper 0.15) is compared with how many friendly resources of each type are already present in the battle pool plus your own AT. Bucket depletion = min(1, demand x share / pool); your AT's use% is the WF-weighted average across its own resource composition. More existing resources in that bucket = lower consumption. Expected resupply cost = use% x full resupply D; net WF = gross - resupply. Participation/victory bonuses are scaled by min(1, use% / 100%) because a barely-used AT is less likely to earn full bonus. Distribution plan caps specialist stacking per battle (recon 2, para 2, pilot 3, armor 4; 6 if no friendly infantry is present). Veteran multiplies Warfund rewards by 1.75 and does not change resupply cost.",
-                  },
-                ]}
-              />
-
-              <SideSummaryCard
-                title="Morale & Tempo"
-                tag="LOCAL TEMPLATE"
-                items={[
-                  {
-                    label: "Morale change: -10 win / -20 loss",
-                    body: "Source: local CommandNodeMoraleTemplate (2023 client) has max 100, 20 morale spent entering battle, 10 recovered on a win, 0.15/min ambient regen, and Hors de Combat below 25. The H&G wiki Morale page matches: 20 spent entering for both sides, 10 earned by winning. Net result: -10 on a win, -20 on a loss.",
-                  },
-                  {
-                    label: "Expected loss & recovery",
-                    body: "Expected net = win% x 10 + (1 - win%) x 20. Recovery at 0.15/min: ~1h 7m after a win (-10), ~2h 13m after a loss (-20). At an 18% win chance the expected loss is -18.2 (~2h 1m). No morale badges assumed.",
-                  },
-                  {
-                    label: "Skirmish tempo penalty",
-                    body: "Skirmishes usually last less time than assaults for the same 20 entry morale, so they automatically get activity 25 (vs 70-100 for running assaults) and a 0.85x overall penalty. An almost-empty line can still rank if its flat p/v and bounty share are strong, but it will not outrank a good assault automatically.",
-                  },
-                  {
-                    label: "What this means for deployment",
-                    body: "Prefer running assaults with strong expected WF per morale spent; value high win-chance battles because they return 10 morale; and plan recovery between battles for the same AT. The planner does not know your individual AT morale or whether you have morale badges.",
                   },
                 ]}
               />
@@ -2244,86 +2289,11 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
                   },
                   {
                     label: "PLAN xN / TOP PICK / I WILL SEND / YOURS xN",
-                    body: "PLAN xN = number of ATs the distribution plan assigns here. TOP PICK = highest overall score under current settings. I WILL SEND xN marks N ATs of the selected unit type as your deployment commitment to this engagement; live additions of that unit type are matched to it. YOURS xN = existing ATs of the selected pool class credited to you by your commitments, included in your total share and plan shares. The battle stays eligible for adding more ATs.",
+                    body: "PLAN xN = number of ATs the distribution plan assigns here. TOP PICK = highest overall score under current settings. I WILL SEND xN marks N ATs of the selected unit type as your deployment commitment to this engagement; enter your AT count manually in the commitments panel. YOURS xN = existing ATs of the selected pool class credited to you by your commitments, included in your total share and plan shares. The battle stays eligible for adding more ATs.",
                   },
                 ]}
               />
 
-              <Card>
-                <CardHeader className="flex-row items-center justify-between gap-2">
-                  <CardTitle>Live Snapshot</CardTitle>
-                  <Target className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                </CardHeader>
-                <CardContent className="space-y-2 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-muted)]">Captured</span>
-                    <span>{latest.capturedAt ? formatDateTime(latest.capturedAt) : "UNKNOWN"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-[var(--text-muted)]">Selection</span>
-                    <span className="text-right">
-                      {factionLabel(factionId).toUpperCase()} // {roleMeta.label.toUpperCase()} // {unitType.shortLabel.toUpperCase()} // {focusMeta.label.toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-[var(--text-muted)]">Filters</span>
-                    <span className="text-right">
-                      {opponentFactionId > 0 ? `VS ${factionLabel(opponentFactionId).toUpperCase()}` : "ANY OPPONENT"} // {modeLabel} // {formatNumber(deployCount)} ATs // {veteran ? `VETERAN x${VETERAN_WARFUND_MULTIPLIER}` : "STANDARD"} // AUTO RESUPPLY USE
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-muted)]">Eligible options</span>
-                    <span>{formatNumber(summary.total)} OPTIONS</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-[var(--text-muted)]">Hidden</span>
-                    <span className="text-right">
-                      {formatNumber(summary.excludedEnding)} ENDING // {formatNumber(summary.excludedUnreachable)} UNREACHABLE
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-[var(--text-muted)]">Your deployments</span>
-                    <span className="text-right">
-                      {formatNumber(factionCommitments.length)} COMMITMENTS // {formatNumber(ownedAtsTotal)} {poolLabel.toUpperCase()} AT(s) COUNTED AS YOURS
-                    </span>
-                  </div>
-                  <p className="border-t border-[var(--border)] pt-2 text-[9px] leading-relaxed text-[var(--text-muted)]">
-                    POC FOCUS: calibrated mainly around Infantry economics; armor/recon/pilot/airborne numbers are
-                    rougher class-based estimates. Running assaults take a 0.35x advice penalty (softened to 0.95x only when friendly
-                    resources are critically low), starting battles 0.78x, skirmishes 0.85x; assumes whole-battle
-                    pools (real pools are per access point), class kill-mix weights (own class primary; planes
-                    exception; paras mostly infantry), calibrated class returns anchored
-                    to Infantry ~105% neutral gross without Veteran (~10-30% on selected plans; ~184% neutral /
-                    ~210% selected gross with Veteran) adjusted by expected KD (infantry 1.0, armor 1.5, recon 1.15, pilots 1.6, paratroopers
-                    0.7 x airborne risk 0.4) and matchup factor 0.5-1.25, bonus eligibility scaled by expected use
-                    fraction, win% from faction war win rate + equipment favor + defender/attacker side adjustment,
-                    resupply cost = pool-based auto AT consumption x full template D (spawn demand x class spawn-rate
-                    multiplier vs friendly resources already present), specialist per-battle stacking caps (recon 2 /
-                    para 2 / pilot 3 / armor 4; 6 without friendly infantry), and morale from local
-                    CommandNodeMoraleTemplate (20 entry, +10 on win = net -10 win / -20 loss; 0.15/min regen; Hors de
-                    Combat below 25) with no badges. Warfund rewards are standard unless Veteran is checked (x1.75 on
-                    p, v, bounties). It ignores consecutive-win cost scaling, account inventory, map layout, capture
-                    progress, and exact kill counts. Not a win probability or guaranteed payout.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex-row items-center justify-between gap-2">
-                  <CardTitle>More</CardTitle>
-                  <Users className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-2 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                  <span className="inline-flex items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-2 py-1">
-                    <Trophy className="h-3.5 w-3.5" />
-                    {formatNumber(summary.bestPick?.scores.warfund ?? 0)} WF SCORE
-                  </span>
-                  <span className="inline-flex items-center gap-1 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-2 py-1">
-                    <Info className="h-3.5 w-3.5" />
-                    SOURCES: H&G WIKI + PUBLIC CHANGELOG
-                  </span>
-                </CardContent>
-              </Card>
             </aside>
           </div>
         </>

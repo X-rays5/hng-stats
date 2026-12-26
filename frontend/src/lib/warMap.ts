@@ -29,6 +29,10 @@ export interface StaticConnection {
   id: string;
   from: string;
   to: string;
+  fromAccessPointTemplateId?: string;
+  toAccessPointTemplateId?: string;
+  fromAccessPointAbbr?: string;
+  toAccessPointAbbr?: string;
 }
 
 export const MAP_DATA = warMapData as {
@@ -37,6 +41,70 @@ export const MAP_DATA = warMapData as {
   capitals: StaticCapital[];
   connections?: StaticConnection[];
 };
+
+/** Sentinel access-point template used by mission details for defender/objective pools. */
+export const DEFENSE_ACCESS_POINT_TEMPLATE_ID = "1234567890";
+
+export interface BattleLineLocation {
+  accessPointTemplateId: string;
+  lineId: string | null;
+  abbr: string;
+  neighborId: string | null;
+  neighborName: string;
+  isDefensePool: boolean;
+}
+
+export function resolveBattleLine(
+  battlefieldId: string,
+  accessPointTemplateId: string,
+): BattleLineLocation {
+  if (accessPointTemplateId === DEFENSE_ACCESS_POINT_TEMPLATE_ID) {
+    return {
+      accessPointTemplateId,
+      lineId: null,
+      abbr: "DEF",
+      neighborId: null,
+      neighborName: "Objectives / defense pool",
+      isDefensePool: true,
+    };
+  }
+  for (const connection of MAP_DATA.connections ?? []) {
+    if (
+      connection.from === battlefieldId &&
+      connection.fromAccessPointTemplateId === accessPointTemplateId
+    ) {
+      return {
+        accessPointTemplateId,
+        lineId: connection.id,
+        abbr: connection.fromAccessPointAbbr ?? "?",
+        neighborId: connection.to,
+        neighborName: BATTLEFIELDS_BY_ID.get(connection.to)?.name ?? connection.to,
+        isDefensePool: false,
+      };
+    }
+    if (
+      connection.to === battlefieldId &&
+      connection.toAccessPointTemplateId === accessPointTemplateId
+    ) {
+      return {
+        accessPointTemplateId,
+        lineId: connection.id,
+        abbr: connection.toAccessPointAbbr ?? "?",
+        neighborId: connection.from,
+        neighborName: BATTLEFIELDS_BY_ID.get(connection.from)?.name ?? connection.from,
+        isDefensePool: false,
+      };
+    }
+  }
+  return {
+    accessPointTemplateId,
+    lineId: null,
+    abbr: "?",
+    neighborId: null,
+    neighborName: `Access point ${accessPointTemplateId}`,
+    isDefensePool: false,
+  };
+}
 
 export const MAP_SIZE = MAP_DATA.mapSize;
 export const MAX_COVERAGE_EDGE = 80;

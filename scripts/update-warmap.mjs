@@ -38,6 +38,12 @@ const ACCESSPOINT_FIELDS = {
   4: { name: "battlefield", type: "int64" },
 };
 
+const ACCESSPOINT_TEMPLATE_FIELDS = {
+  1: { name: "id", type: "int64" },
+  2: { name: "gamemap", type: "int64" },
+  5: { name: "abbr", type: "string" },
+};
+
 const SUPPLYLINE_FIELDS = {
   1: { name: "id", type: "int64" },
   3: { name: "accesspoint1Id", type: "int64" },
@@ -245,6 +251,12 @@ function buildWarMap(sourceDir) {
   const battlefieldsRaw = readTable(sourceDir, "battlefield", "battlefield", BATTLEFIELD_FIELDS);
   const capitalsRaw = readTable(sourceDir, "capital", "capital", CAPITAL_FIELDS);
   const accesspointsRaw = readTable(sourceDir, "accesspoint", "accesspoint", ACCESSPOINT_FIELDS);
+  const accesspointTemplatesRaw = readTable(
+    sourceDir,
+    "accesspointtemplate",
+    "accesspointtemplate",
+    ACCESSPOINT_TEMPLATE_FIELDS,
+  );
   const supplylinesRaw = readTable(sourceDir, "supplyline", "supplyline", SUPPLYLINE_FIELDS);
 
   // Preserve the original layout order used by the existing frontend data file.
@@ -272,19 +284,31 @@ function buildWarMap(sourceDir) {
     };
   });
 
-  const accesspointBattlefield = new Map(
-    accesspointsRaw.map((accesspoint) => [accesspoint.id.toString(), accesspoint.battlefield.toString()]),
+  const accesspointTemplateAbbr = new Map(
+    accesspointTemplatesRaw.map((template) => [template.id.toString(), template.abbr ?? ""]),
+  );
+  const accesspointsById = new Map(
+    accesspointsRaw.map((accesspoint) => [accesspoint.id.toString(), accesspoint]),
   );
   const connections = [];
   for (const supplyline of supplylinesRaw) {
-    const from = accesspointBattlefield.get(supplyline.accesspoint1Id.toString());
-    const to = accesspointBattlefield.get(supplyline.accesspoint2Id.toString());
-    if (!from || !to || from === to) continue;
+    const fromAccessPoint = accesspointsById.get(supplyline.accesspoint1Id.toString());
+    const toAccessPoint = accesspointsById.get(supplyline.accesspoint2Id.toString());
+    if (!fromAccessPoint || !toAccessPoint) continue;
+    const from = fromAccessPoint.battlefield.toString();
+    const to = toAccessPoint.battlefield.toString();
+    if (from === to) continue;
     if (!battlefieldNames.has(from) || !battlefieldNames.has(to)) continue;
+    const fromAccessPointTemplateId = fromAccessPoint.template.toString();
+    const toAccessPointTemplateId = toAccessPoint.template.toString();
     connections.push({
       id: supplyline.id.toString(),
       from,
       to,
+      fromAccessPointTemplateId,
+      toAccessPointTemplateId,
+      fromAccessPointAbbr: accesspointTemplateAbbr.get(fromAccessPointTemplateId) ?? "",
+      toAccessPointAbbr: accesspointTemplateAbbr.get(toAccessPointTemplateId) ?? "",
     });
   }
 

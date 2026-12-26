@@ -1,5 +1,10 @@
 import armyCompositionData from "@/data/armyComposition.json";
-import type { Snapshot, WarMapActionGame, WarMapFactionResources } from "@/lib/api";
+import type {
+  Snapshot,
+  WarMapActionGame,
+  WarMapBattleLine,
+  WarMapFactionResources,
+} from "@/lib/api";
 import { armyResourceMeta } from "@/lib/stats";
 import {
   BATTLEFIELDS_BY_ID,
@@ -7,6 +12,7 @@ import {
   MAP_DATA,
   PLAYBACK_BATTLEFIELDS,
   buildSkirmishRows,
+  resolveBattleLine,
   type StaticBattlefield,
 } from "@/lib/warMap";
 import { formatCommandNodeTemplateName } from "@/lib/warResources";
@@ -972,17 +978,24 @@ export interface UnitEconomics {
   victoryBonus: number;
 }
 
+function compositionTemplateEntryFor(
+  unitTypeId: string,
+  factionTemplateId: number,
+): [string, CompositionTemplate] | undefined {
+  const entries = Object.entries(COMPOSITION_TEMPLATES).filter(
+    ([, template]) => template.name.trim().toLowerCase() === unitTypeId,
+  );
+  return (
+    entries.find(([, template]) => template.factionTemplateId === factionTemplateId) ??
+    entries[0]
+  );
+}
+
 function compositionTemplateFor(
   unitTypeId: string,
   factionTemplateId: number,
 ): CompositionTemplate | undefined {
-  const entries = Object.values(COMPOSITION_TEMPLATES).filter(
-    (template) => template.name.trim().toLowerCase() === unitTypeId,
-  );
-  return (
-    entries.find((template) => template.factionTemplateId === factionTemplateId) ??
-    entries[0]
-  );
+  return compositionTemplateEntryFor(unitTypeId, factionTemplateId)?.[1];
 }
 
 /**
@@ -1242,6 +1255,106 @@ function mergeEnemyLedgers(
 
 export type AdvisorStatus = "running" | "starting" | "skirmish";
 
+export interface AdvisorBattleLine {
+  accessPointTemplateId: string;
+  lineId: string | null;
+  abbr: string;
+  neighborId: string | null;
+  neighborName: string;
+  isDefensePool: boolean;
+  friendly: SideLedger | null;
+  enemy: SideLedger | null;
+  friendlyATs: number;
+  enemyATs: number;
+  friendlyPool: number;
+  enemyPool: number;
+  friendlyPresent: boolean;
+  enemyPresent: boolean;
+  /** Incremental share for one new AT of your pool class on this line: 1 / (friendlyPool + 1). */
+  nextAtSharePct: number;
+  isRecommended: boolean;
+}
+
+function buildAdvisorBattleLines(
+  battlefieldId: string,
+  rawLines: WarMapBattleLine[] | undefined,
+  factionTemplateId: number,
+  poolClass: AdvisorPoolClass,
+  weightFor: CounterWeightFn,
+): AdvisorBattleLine[] {
+  const lines: AdvisorBattleLine[] = [];
+  for (const rawLine of rawLines ?? []) {
+    const location = resolveBattleLine(battlefieldId, rawLine.accessPointTemplateId);
+    const friendlySide = rawLine.resources.find(
+      (side) => side.factionTemplateId === factionTemplateId,
+    );
+    const enemySides = rawLine.resources.filter(
+      (side) => side.factionTemplateId !== factionTemplateId,
+    );
+    const friendlyLedger = friendlySide ? buildSideLedger(friendlySide, weightFor) : null;
+    const enemyLedger =
+      enemySides.length > 0
+        ? mergeEnemyLedgers(
+            enemySides.map((side) => buildSideLedger(side, weightFor)),
+            weightFor,
+          )
+        : null;
+    const friendlyATs = friendlyLedger?.assaultTeamCount ?? 0;
+    const enemyATs = enemyLedger?.assaultTeamCount ?? 0;
+    if (friendlyATs <= 0 && enemyATs <= 0) continue;
+    const friendlyPool = friendlyLedger?.branchCounts[poolClass] ?? 0;
+    lines.push({
+      ...location,
+      friendly: friendlyLedger,
+      enemy: enemyLedger,
+      friendlyATs,
+      enemyATs,
+      friendlyPool,
+      enemyPool: enemyLedger?.branchCounts[poolClass] ?? 0,
+      friendlyPresent: friendlyATs > 0,
+      enemyPresent: enemyATs > 0,
+      nextAtSharePct: (1 / (friendlyPool + 1)) * 100,
+      isRecommended: false,
+    });
+  }
+
+  const friendlyAttackOptions = lines.filter(
+    (line) => !line.isDefensePool && line.friendlyPresent,
+  );
+  if (friendlyAttackOptions.length > 0) {
+    friendlyAttackOptions.sort(
+      (a, b) =>
+        a.friendlyPool - b.friendlyPool ||
+        a.friendlyATs - b.friendlyATs ||
+        a.abbr.localeCompare(b.abbr) ||
+        a.neighborName.localeCompare(b.neighborName),
+    );
+    friendlyAttackOptions[0].isRecommended = true;
+  }
+
+  lines.sort((a, b) => {
+    if (a.friendlyPresent !== b.friendlyPresent) return a.friendlyPresent ? -1 : 1;
+    if (a.friendlyPresent && b.friendlyPresent) {
+      if (a.isRecommended !== b.isRecommended) return a.isRecommended ? -1 : 1;
+      if (a.isDefensePool !== b.isDefensePool) return a.isDefensePool ? 1 : -1;
+      return (
+        a.friendlyPool - b.friendlyPool ||
+        a.friendlyATs - b.friendlyATs ||
+        a.abbr.localeCompare(b.abbr) ||
+        a.neighborName.localeCompare(b.neighborName)
+      );
+    }
+    if (a.isDefensePool !== b.isDefensePool) return a.isDefensePool ? 1 : -1;
+    return (
+      b.enemyPool - a.enemyPool ||
+      b.enemyATs - a.enemyATs ||
+      a.abbr.localeCompare(b.abbr) ||
+      a.neighborName.localeCompare(b.neighborName)
+    );
+  });
+  return lines;
+}
+
 export interface CandidateEconomics extends UnitEconomics {
   /** Faction prior: battlesWon / (battlesWon + battlesLost) from war stats. */
   factionWinRatePct: number;
@@ -1344,6 +1457,10 @@ export interface AdvisorCandidate {
   /** Warfunds you keep from each 1,000 WF of same-class kill rewards. */
   wfPer1000KillRewards: number;
   materialBalancePct: number;
+  /** Per-line AT breakdown for assault battles (empty for skirmishes / older frames). */
+  battleLines: AdvisorBattleLine[];
+  /** Existing friendly attack line with fewest same-class ATs; null for skirmishes/defenders/air. */
+  recommendedLine: AdvisorBattleLine | null;
   economics: CandidateEconomics;
   scores: {
     warfund: number;
@@ -1522,7 +1639,7 @@ export function buildAdvisorCandidates(
   unitTypeId: string = defaultUnitTypeForRole(role).id,
   focus: AdvisorFocus = "balanced",
   filters: AdvisorFilters = {},
-  ownedAtCounts: ReadonlyMap<string, number> = new Map(),
+  commitments: AdvisorDeploymentCommitment[] = [],
 ): AdvisorResult {
   const warMap = snapshot?.warMap;
   const unitType = resolveUnitType(role, unitTypeId);
@@ -1598,6 +1715,7 @@ export function buildAdvisorCandidates(
     sides,
     reachable,
     isDefender,
+    rawLines,
   }: {
     id: string;
     kind: "battle" | "skirmish";
@@ -1609,6 +1727,7 @@ export function buildAdvisorCandidates(
     sides: WarMapFactionResources[];
     reachable: boolean;
     isDefender: boolean;
+    rawLines?: WarMapBattleLine[];
   }) => {
     const friendlySide = sides.find((side) => side.factionTemplateId === factionTemplateId);
     if (!friendlySide) return;
@@ -1629,15 +1748,83 @@ export function buildAdvisorCandidates(
       return;
     }
 
-    const friendly = buildSideLedger(friendlySide, weightFor);
+    const poolClass = poolClassForUnitType(unitType.id);
+    let ownedAts = 0;
+    const teamAdds = new Map<number, number>();
+    const resourceAdds = new Map<string, number>();
+    for (const commitment of commitments) {
+      if (
+        commitment.factionTemplateId !== factionTemplateId ||
+        commitment.poolClass !== poolClass ||
+        commitment.candidateId !== id
+      ) {
+        continue;
+      }
+      ownedAts += Math.max(commitment.atCount, commitment.requested);
+      const pending = Math.max(0, commitment.requested - commitment.atCount);
+      if (pending <= 0) continue;
+      const entry = compositionTemplateEntryFor(commitment.unitTypeId, factionTemplateId);
+      if (!entry) continue;
+      const [templateId, template] = entry;
+      const numericTemplateId = Number(templateId);
+      teamAdds.set(numericTemplateId, (teamAdds.get(numericTemplateId) ?? 0) + pending);
+      for (const resource of template.resources) {
+        resourceAdds.set(
+          resource.categoryId,
+          (resourceAdds.get(resource.categoryId) ?? 0) + resource.count * pending,
+        );
+      }
+    }
+    const projectedSide: WarMapFactionResources =
+      teamAdds.size === 0 && resourceAdds.size === 0
+        ? friendlySide
+        : (() => {
+            const assaultTeams = (friendlySide.assaultTeams ?? []).map((team) => ({ ...team }));
+            for (const [templateId, count] of teamAdds) {
+              const existing = assaultTeams.find(
+                (team) => team.commandNodeTemplateId === templateId,
+              );
+              if (existing) existing.count += count;
+              else assaultTeams.push({ commandNodeTemplateId: templateId, count });
+            }
+            const resources = (friendlySide.resources ?? []).map((resource) => ({
+              ...resource,
+            }));
+            for (const [categoryId, count] of resourceAdds) {
+              const existing = resources.find(
+                (resource) => resource.armyResourceCategoryId === categoryId,
+              );
+              if (existing) existing.count += count;
+              else resources.push({ armyResourceCategoryId: categoryId, count });
+            }
+            return {
+              ...friendlySide,
+              assaultTeamCount:
+                (friendlySide.assaultTeamCount ?? 0) +
+                [...teamAdds.values()].reduce((sum, count) => sum + count, 0),
+              assaultTeams,
+              resources,
+            };
+          })();
+
+    const friendly = buildSideLedger(projectedSide, weightFor);
     const enemy = mergeEnemyLedgers(
       enemySides.map((side) => buildSideLedger(side, weightFor)),
       weightFor,
     );
 
-    const poolClass = poolClassForUnitType(unitType.id);
+    const battleLines =
+      kind === "battle" && unitType.role !== "air"
+        ? buildAdvisorBattleLines(
+            id.slice("battle:".length),
+            rawLines,
+            factionTemplateId,
+            poolClass,
+            weightFor,
+          )
+        : [];
+    const recommendedLine = battleLines.find((line) => line.isRecommended) ?? null;
     const rolePool = friendly.branchCounts[poolClass];
-    const ownedAts = Math.max(0, ownedAtCounts.get(id) ?? 0);
     const poolWithYou = rolePool + 1;
     const sharePct = (1 / poolWithYou) * 100;
     const destroyedShare = enemyDestroyedShare(kind, actionGame);
@@ -1833,6 +2020,8 @@ export function buildAdvisorCandidates(
       warfundIndex,
       wfPer1000KillRewards: 1000 / poolWithYou,
       materialBalancePct,
+      battleLines,
+      recommendedLine,
       economics,
       rawActivityScore,
     });
@@ -1864,6 +2053,7 @@ export function buildAdvisorCandidates(
         sides: battle.resources ?? [],
         reachable: isAirUnit || canReinforceBattle(reachability, battle.battlefieldId),
         isDefender,
+        rawLines: battle.lines,
       });
     }
   }
@@ -2057,6 +2247,10 @@ export interface AdvisorAllocationRow {
   candidateId: string;
   title: string;
   status: AdvisorStatus;
+  /** Recommended battle line label, skirmish line label, defense-pool note, or null. */
+  lineToUse: string | null;
+  /** Existing ATs counted as yours in this engagement (including projected commitments). */
+  ownedAts: number;
   count: number;
   poolBefore: number;
   poolAfter: number;
@@ -2172,10 +2366,19 @@ export function buildAllocationPlan(
       const metrics = groupMetrics(candidate, count);
       const expectedRoiPct =
         metrics.cost > 0 ? (metrics.net / metrics.cost) * 100 : null;
+      const lineToUse = candidate.recommendedLine
+        ? `LINE ${candidate.recommendedLine.abbr} ← ${candidate.recommendedLine.neighborName}`
+        : candidate.kind === "skirmish"
+          ? "SUPPLY LINE"
+          : candidate.side === "defender"
+            ? "DEFENSE POOL"
+            : null;
       return {
         candidateId: candidate.id,
         title: candidate.title,
         status: candidate.status,
+        lineToUse,
+        ownedAts: candidate.ownedAts,
         count,
         poolBefore,
         poolAfter,
@@ -2230,12 +2433,8 @@ export interface AdvisorDeploymentCommitment {
   title: string;
   /** Total ATs you said you will put into this engagement. */
   requested: number;
-  /** Friendly ATs of the committed unit type observed added since the baseline. */
-  observed: number;
-  /** Optional manual override for how many ATs of this unit type are yours in the engagement. */
-  manualObservedCount?: number;
-  /** Last friendly count of the committed unit type seen for this engagement. */
-  baselineUnitCount: number;
+  /** Manually entered count of this unit type that is yours in the engagement. */
+  atCount: number;
   warId?: string;
   createdAt: number;
   updatedAt: number;
@@ -2333,7 +2532,6 @@ export function createAdvisorCommitment(
   now: number = Date.now(),
 ): AdvisorDeploymentCommitment {
   const poolClass = poolClassForUnitType(unitTypeId);
-  const side = friendlyResourcesForCandidate(snapshot, factionTemplateId, candidateId);
   const count = Math.min(999, Math.max(1, Math.round(Number.isFinite(requested) ? requested : 1)));
   const warId = snapshot?.wars?.[0]?.id;
   return {
@@ -2344,64 +2542,11 @@ export function createAdvisorCommitment(
     candidateId,
     title,
     requested: count,
-    observed: 0,
-    baselineUnitCount: countFriendlyUnitType(side, unitTypeId),
+    atCount: 0,
     ...(warId ? { warId } : {}),
     createdAt: now,
     updatedAt: now,
   };
-}
-
-/**
- * Match live friendly AT additions against local deployment commitments.
- * Increments of the committed unit type in the engagement are credited to the
- * commitment; other players' simultaneous additions of the same type are
- * indistinguishable from the public aggregate API and may also count.
- */
-export function reconcileAdvisorCommitments(
-  commitments: AdvisorDeploymentCommitment[],
-  snapshot: Snapshot | null | undefined,
-): AdvisorDeploymentCommitment[] {
-  if (commitments.length === 0 || !snapshot?.warMap || snapshot.ok === false) return commitments;
-  const warId = snapshot.wars?.[0]?.id;
-  let changed = false;
-  const next: AdvisorDeploymentCommitment[] = [];
-  for (const commitment of commitments) {
-    if (warId && commitment.warId && commitment.warId !== warId) {
-      changed = true;
-      continue;
-    }
-    const side = friendlyResourcesForCandidate(
-      snapshot,
-      commitment.factionTemplateId,
-      commitment.candidateId,
-    );
-    if (!side) {
-      changed = true;
-      continue;
-    }
-    const current = countFriendlyUnitType(side, commitment.unitTypeId);
-    let baseline = commitment.baselineUnitCount;
-    let observed = commitment.observed;
-    if (current > baseline) {
-      observed = Math.min(commitment.requested, observed + current - baseline);
-      baseline = current;
-    } else if (current < baseline) {
-      baseline = current;
-    }
-    if (baseline !== commitment.baselineUnitCount || observed !== commitment.observed) {
-      changed = true;
-      next.push({
-        ...commitment,
-        observed,
-        baselineUnitCount: baseline,
-        updatedAt: snapshot.capturedAt ?? commitment.updatedAt,
-      });
-    } else {
-      next.push(commitment);
-    }
-  }
-  return changed ? next : commitments;
 }
 
 export function warfundValueForResource(id: string): number {

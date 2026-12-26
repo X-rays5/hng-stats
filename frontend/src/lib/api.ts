@@ -206,9 +206,15 @@ export interface WarMapFactionResources {
   resources?: WarMapResourceCount[];
 }
 
+export interface WarMapBattleLine {
+  accessPointTemplateId: string;
+  resources: WarMapFactionResources[];
+}
+
 export interface WarMapBattleResources {
   battlefieldId: string;
   resources: WarMapFactionResources[];
+  lines?: WarMapBattleLine[];
 }
 
 export interface WarMapSkirmish {

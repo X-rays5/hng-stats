@@ -111,19 +111,18 @@ message MissionDetailsFaction {
   repeated bytes players = 2;
 }
 
-// Field 3 (owner/player id) is intentionally reserved and never decoded or stored.
+// Field 4 (owner/player id) is intentionally reserved and never decoded or stored.
 message missionassaultteam {
-  reserved 3;
   int64 factionid = 1;
   int64 commandnodetemplateid = 2;
-  int64 id = 4;
+  int64 accesspointtemplateid = 3;
+  reserved 4;
 }
 
-// Field 3 (owner/player id) is intentionally reserved and never decoded or stored.
 message missionarmyresource {
-  reserved 3;
   int64 factionid = 1;
   int64 armyresourcecategoryid = 2;
+  int64 accesspointtemplateid = 3;
   int64 count = 4;
   int64 field5 = 5;
 }

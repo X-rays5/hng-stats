@@ -11,7 +11,8 @@ use tracing::{debug, info, warn};
 use crate::cache::{CACHE_TTL_SECONDS, LATEST_CACHE_KEY};
 use crate::collect::{
     CollectOptions, build_monitor_snapshot, collect_snapshot, convert_mission_resources,
-    create_error_snapshot, qualify_action_game, split_host_port,
+    convert_mission_resources_with_lines, create_error_snapshot, qualify_action_game,
+    split_host_port,
 };
 use crate::db::{
     acquire_advisory_lock, cache_latest_and_status, insert_snapshot, prune_raw_snapshots,
@@ -29,8 +30,8 @@ use crate::hng::proto::wire::{
     MonitorLoadResponse, Supplylinestatus, War,
 };
 use crate::models::{
-    ServerStatusSample, Snapshot, WarMapActionGame, WarMapBattleResources, WarMapBattlefield,
-    WarMapFactionResources, WarMapSkirmish, WarMapSnapshot, WarMapSupplyLine,
+    ServerStatusSample, Snapshot, WarMapActionGame, WarMapBattleLine, WarMapBattleResources,
+    WarMapBattlefield, WarMapFactionResources, WarMapSkirmish, WarMapSnapshot, WarMapSupplyLine,
 };
 use crate::poll::{POLL_LOCK_KEY, POLL_TIMEOUT, send_alert};
 use crate::settings::{LastDiscovered, SettingsDiscovery, discover_settings};
@@ -458,6 +459,7 @@ struct LiveCollector {
     tables: LiveTables,
     hosting_centers: HashMap<i64, HostingCenterInfoData>,
     battle_resources: HashMap<String, Vec<WarMapFactionResources>>,
+    battle_lines: HashMap<String, Vec<WarMapBattleLine>>,
     skirmish_resources: HashMap<String, Vec<WarMapFactionResources>>,
     action_games: BTreeMap<String, WarMapActionGame>,
     subscriptions: Vec<&'static str>,
@@ -490,6 +492,7 @@ impl LiveCollector {
             tables: LiveTables::default(),
             hosting_centers: HashMap::new(),
             battle_resources: HashMap::new(),
+            battle_lines: HashMap::new(),
             skirmish_resources: HashMap::new(),
             action_games: BTreeMap::new(),
             subscriptions: Vec::new(),
@@ -773,6 +776,7 @@ impl LiveCollector {
 
     fn seed_details_from_snapshot(&mut self, snapshot: &Snapshot) {
         self.battle_resources.clear();
+        self.battle_lines.clear();
         self.skirmish_resources.clear();
         self.action_games.clear();
         let Some(war_map) = snapshot.war_map.as_ref() else {
@@ -782,6 +786,10 @@ impl LiveCollector {
             if !battle.resources.is_empty() {
                 self.battle_resources
                     .insert(battle.battlefield_id.clone(), battle.resources.clone());
+                if !battle.lines.is_empty() {
+                    self.battle_lines
+                        .insert(battle.battlefield_id.clone(), battle.lines.clone());
+                }
             }
         }
         for skirmish in &war_map.skirmishes {
@@ -1050,6 +1058,7 @@ impl LiveCollector {
         let mut successful_battlefields: Vec<(
             String,
             Vec<WarMapFactionResources>,
+            Vec<WarMapBattleLine>,
             Option<WarMapActionGame>,
         )> = Vec::new();
         let mut successful_skirmishes: Vec<(String, Vec<WarMapFactionResources>)> = Vec::new();
@@ -1085,9 +1094,11 @@ impl LiveCollector {
                         payload.as_slice(),
                     ) {
                         Ok(details) => {
-                            let resources = convert_mission_resources(&details, &war);
+                            let (resources, lines) =
+                                convert_mission_resources_with_lines(&details, &war);
                             let game = qualify_action_game(battlefield_id, &details);
-                            successful_battlefields.push((battlefield_id.clone(), resources, game));
+                            successful_battlefields
+                                .push((battlefield_id.clone(), resources, lines, game));
                         }
                         Err(err) => {
                             warn!(error = %err, battle_id = %battle_id, "Decode mission details failed");
@@ -1166,13 +1177,19 @@ impl LiveCollector {
 
         let mut successful_battlefield_ids: BTreeSet<String> = BTreeSet::new();
         let mut fresh_games: BTreeMap<String, WarMapActionGame> = BTreeMap::new();
-        for (battlefield_id, resources, game) in successful_battlefields {
+        for (battlefield_id, resources, lines, game) in successful_battlefields {
             successful_battlefield_ids.insert(battlefield_id.clone());
             if resources.is_empty() {
                 self.battle_resources.remove(&battlefield_id);
+                self.battle_lines.remove(&battlefield_id);
             } else {
                 self.battle_resources
                     .insert(battlefield_id.clone(), resources);
+                if lines.is_empty() {
+                    self.battle_lines.remove(&battlefield_id);
+                } else {
+                    self.battle_lines.insert(battlefield_id.clone(), lines);
+                }
             }
             if let Some(game) = game {
                 fresh_games
@@ -1233,6 +1250,8 @@ impl LiveCollector {
             .map(|battle| battle.id.to_string())
             .collect();
         self.battle_resources
+            .retain(|key, _| active_battlefields.contains(key));
+        self.battle_lines
             .retain(|key, _| active_battlefields.contains(key));
         self.action_games
             .retain(|key, _| active_battlefields.contains(key));
@@ -1387,6 +1406,11 @@ impl LiveCollector {
                 Some(WarMapBattleResources {
                     battlefield_id: battlefield_id.clone(),
                     resources: resources.clone(),
+                    lines: self
+                        .battle_lines
+                        .get(battlefield_id)
+                        .cloned()
+                        .unwrap_or_default(),
                 })
             })
             .collect();
