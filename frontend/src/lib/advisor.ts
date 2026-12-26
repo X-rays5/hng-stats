@@ -1272,8 +1272,14 @@ export interface AdvisorBattleLine {
   enemyPresent: boolean;
   /** Incremental share for one new AT of your pool class on this line: 1 / (friendlyPool + 1). */
   nextAtSharePct: number;
+  /** Part of the recommended tier: close to the best available next-AT share. */
   isRecommended: boolean;
+  /** User excluded this line for this battle instance; ignored for recommendations. */
+  isExcluded: boolean;
 }
+
+const MAX_RECOMMENDED_LINES = 2;
+const RECOMMENDED_LINE_SHARE_RATIO = 0.65;
 
 function buildAdvisorBattleLines(
   battlefieldId: string,
@@ -1281,6 +1287,7 @@ function buildAdvisorBattleLines(
   factionTemplateId: number,
   poolClass: AdvisorPoolClass,
   weightFor: CounterWeightFn,
+  excludedLineIds: string[] = [],
 ): AdvisorBattleLine[] {
   const lines: AdvisorBattleLine[] = [];
   for (const rawLine of rawLines ?? []) {
@@ -1315,27 +1322,37 @@ function buildAdvisorBattleLines(
       enemyPresent: enemyATs > 0,
       nextAtSharePct: (1 / (friendlyPool + 1)) * 100,
       isRecommended: false,
+      isExcluded: excludedLineIds.includes(location.accessPointTemplateId),
     });
   }
 
-  const friendlyAttackOptions = lines.filter(
-    (line) => !line.isDefensePool && line.friendlyPresent,
-  );
-  if (friendlyAttackOptions.length > 0) {
-    friendlyAttackOptions.sort(
+  const friendlyAttackOptions = lines
+    .filter((line) => !line.isDefensePool && line.friendlyPresent && !line.isExcluded)
+    .sort(
       (a, b) =>
         a.friendlyPool - b.friendlyPool ||
         a.friendlyATs - b.friendlyATs ||
         a.abbr.localeCompare(b.abbr) ||
         a.neighborName.localeCompare(b.neighborName),
     );
-    friendlyAttackOptions[0].isRecommended = true;
+  if (friendlyAttackOptions.length > 0) {
+    const best = friendlyAttackOptions[0];
+    const bestShare = 1 / (best.friendlyPool + 1);
+    const recommended = friendlyAttackOptions.filter((line) => {
+      if (line === best) return true;
+      const share = 1 / (line.friendlyPool + 1);
+      return line.friendlyPool <= best.friendlyPool + 1 || share >= bestShare * RECOMMENDED_LINE_SHARE_RATIO;
+    });
+    for (const line of recommended.slice(0, MAX_RECOMMENDED_LINES)) {
+      line.isRecommended = true;
+    }
   }
 
   lines.sort((a, b) => {
     if (a.friendlyPresent !== b.friendlyPresent) return a.friendlyPresent ? -1 : 1;
     if (a.friendlyPresent && b.friendlyPresent) {
       if (a.isRecommended !== b.isRecommended) return a.isRecommended ? -1 : 1;
+      if (a.isExcluded !== b.isExcluded) return a.isExcluded ? 1 : -1;
       if (a.isDefensePool !== b.isDefensePool) return a.isDefensePool ? 1 : -1;
       return (
         a.friendlyPool - b.friendlyPool ||
@@ -1459,8 +1476,8 @@ export interface AdvisorCandidate {
   materialBalancePct: number;
   /** Per-line AT breakdown for assault battles (empty for skirmishes / older frames). */
   battleLines: AdvisorBattleLine[];
-  /** Existing friendly attack line with fewest same-class ATs; null for skirmishes/defenders/air. */
-  recommendedLine: AdvisorBattleLine | null;
+  /** Existing friendly attack lines worth using (up to 2, excluding user-excluded lines). */
+  recommendedLines: AdvisorBattleLine[];
   economics: CandidateEconomics;
   scores: {
     warfund: number;
@@ -1640,6 +1657,7 @@ export function buildAdvisorCandidates(
   focus: AdvisorFocus = "balanced",
   filters: AdvisorFilters = {},
   commitments: AdvisorDeploymentCommitment[] = [],
+  excludedLinesByCandidate: Record<string, string[]> = {},
 ): AdvisorResult {
   const warMap = snapshot?.warMap;
   const unitType = resolveUnitType(role, unitTypeId);
@@ -1824,9 +1842,10 @@ export function buildAdvisorCandidates(
             factionTemplateId,
             poolClass,
             weightFor,
+            excludedLinesByCandidate[id] ?? [],
           )
         : [];
-    const recommendedLine = battleLines.find((line) => line.isRecommended) ?? null;
+    const recommendedLines = battleLines.filter((line) => line.isRecommended);
     const rolePool = friendly.branchCounts[poolClass];
     const poolWithYou = rolePool + 1;
     const sharePct = (1 / poolWithYou) * 100;
@@ -2024,7 +2043,7 @@ export function buildAdvisorCandidates(
       wfPer1000KillRewards: 1000 / poolWithYou,
       materialBalancePct,
       battleLines,
-      recommendedLine,
+      recommendedLines,
       economics,
       rawActivityScore,
     });
@@ -2250,8 +2269,8 @@ export interface AdvisorAllocationRow {
   candidateId: string;
   title: string;
   status: AdvisorStatus;
-  /** Recommended battle line label, skirmish line label, defense-pool note, or null. */
-  lineToUse: string | null;
+  /** Recommended battle line labels, skirmish label, defense-pool note, or empty. */
+  linesToUse: string[];
   /** Existing ATs counted as yours in this engagement (including projected commitments). */
   ownedAts: number;
   count: number;
@@ -2369,18 +2388,20 @@ export function buildAllocationPlan(
       const metrics = groupMetrics(candidate, count);
       const expectedRoiPct =
         metrics.cost > 0 ? (metrics.net / metrics.cost) * 100 : null;
-      const lineToUse = candidate.recommendedLine
-        ? `LINE ${candidate.recommendedLine.abbr} ← ${candidate.recommendedLine.neighborName}`
+      const linesToUse = candidate.recommendedLines.length > 0
+        ? candidate.recommendedLines.map(
+            (line) => `LINE ${line.abbr} ← ${line.neighborName}`,
+          )
         : candidate.kind === "skirmish"
-          ? "SUPPLY LINE"
+          ? ["SUPPLY LINE"]
           : candidate.side === "defender"
-            ? "DEFENSE POOL"
-            : null;
+            ? ["DEFENSE POOL"]
+            : [];
       return {
         candidateId: candidate.id,
         title: candidate.title,
         status: candidate.status,
-        lineToUse,
+        linesToUse,
         ownedAts: candidate.ownedAts,
         count,
         poolBefore,

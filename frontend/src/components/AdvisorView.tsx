@@ -125,6 +125,8 @@ const ENGAGEMENT_MODES: Array<{ value: AdvisorEngagementMode; label: string }> =
 const DEPLOY_PRESETS = [1, 5, 10, 30];
 const ADVISOR_STORAGE_KEY = "hng-stats-advisor-settings";
 const ADVISOR_COMMITMENTS_STORAGE_KEY = "hng-stats-advisor-commitments";
+const ADVISOR_LINE_EXCLUSIONS_STORAGE_KEY = "hng-stats-advisor-line-exclusions";
+type AdvisorLineExclusions = Record<string, string[]>;
 
 type AdvisorSection = "board" | "commitments" | "manual";
 const ADVISOR_FOCUS: AdvisorFocus = "warfounds";
@@ -311,6 +313,27 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
     return [...byKey.values()];
   } catch {
     return [];
+  }
+}
+
+function readStoredLineExclusions(): AdvisorLineExclusions {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(ADVISOR_LINE_EXCLUSIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: AdvisorLineExclusions = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!Array.isArray(value)) continue;
+      const ids = value.filter(
+        (entry): entry is string => typeof entry === "string" && entry.length > 0,
+      );
+      if (ids.length > 0) out[key] = [...new Set(ids)].slice(0, 50);
+    }
+    return out;
+  } catch {
+    return {};
   }
 }
 
@@ -1020,6 +1043,7 @@ interface CandidateRowProps {
   expanded: boolean;
   onToggle: () => void;
   onCommit: (count: number) => void;
+  onToggleExcludedLine: (candidateId: string, accessPointTemplateId: string) => void;
 }
 
 function CandidateRow({
@@ -1034,6 +1058,7 @@ function CandidateRow({
   expanded,
   onToggle,
   onCommit,
+  onToggleExcludedLine,
 }: CandidateRowProps) {
   const poolClass = poolClassForUnitType(unitType.id);
   const poolLabel = POOL_CLASS_LABELS[poolClass];
@@ -1099,7 +1124,7 @@ function CandidateRow({
                 : ""}
             </div>
 
-            {plannedCount > 0 || candidate.ownedAts > 0 || candidate.recommendedLine || visibleTags.length > 0 ? (
+            {plannedCount > 0 || candidate.ownedAts > 0 || candidate.recommendedLines.length > 0 || visibleTags.length > 0 ? (
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {plannedCount > 0 ? (
                   <OpsTag
@@ -1117,14 +1142,17 @@ function CandidateRow({
                     Yours x{formatNumber(candidate.ownedAts)}
                   </OpsTag>
                 ) : null}
-                {candidate.recommendedLine && !planRow ? (
-                  <OpsTag
-                    tone="cyan"
-                    title={`Recommended existing attack line: ${candidate.recommendedLine.abbr} from ${candidate.recommendedLine.neighborName}. Fewest friendly ${poolLabel} pool ATs (${formatNumber(candidate.recommendedLine.friendlyPool)}), ${formatNumber(candidate.recommendedLine.friendlyATs)} friendly AT(s) on this line.`}
-                  >
-                    LINE {candidate.recommendedLine.abbr} ← {candidate.recommendedLine.neighborName}
-                  </OpsTag>
-                ) : null}
+                {candidate.recommendedLines.length > 0 && !planRow
+                  ? candidate.recommendedLines.map((line) => (
+                      <OpsTag
+                        key={line.accessPointTemplateId}
+                        tone="cyan"
+                        title={`Recommended existing attack line: ${line.abbr} from ${line.neighborName}. ${formatNumber(line.friendlyPool)} ${poolLabel} pool AT(s), ${formatNumber(line.friendlyATs)} friendly AT(s) on this line; next AT share ${line.nextAtSharePct.toFixed(1)}%.`}
+                      >
+                        LINE {line.abbr} ← {line.neighborName}
+                      </OpsTag>
+                    ))
+                  : null}
                 {visibleTags.slice(0, 4).map((tag) => (
                   <OpsTag key={tag} title={TAG_DESCRIPTIONS[tag] ?? tag}>
                     {tag}
@@ -1150,7 +1178,11 @@ function CandidateRow({
                   <span className="inline-block h-2.5 w-2.5 border border-[var(--skirmish)] bg-[var(--skirmish)]" />
                   Plan x{formatNumber(planRow.count)}
                 </span>
-                <PlanLineBadge value={planRow.lineToUse} />
+                {planRow.linesToUse.length > 0 ? (
+                  planRow.linesToUse.map((value) => <PlanLineBadge key={value} value={value} />)
+                ) : (
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">-</span>
+                )}
                 <span>
                   Class pool{" "}
                   <span className="font-black tabular-nums text-[var(--text)]">
@@ -1217,6 +1249,7 @@ function CandidateRow({
           focus={focus}
           plannedCount={plannedCount}
           onCommit={onCommit}
+          onToggleExcludedLine={onToggleExcludedLine}
         />
       ) : null}
     </div>
@@ -1257,6 +1290,7 @@ function CandidateDetails({
   focus,
   plannedCount,
   onCommit,
+  onToggleExcludedLine,
 }: {
   candidate: AdvisorCandidate;
   palette: Palette;
@@ -1265,6 +1299,7 @@ function CandidateDetails({
   focus: AdvisorFocus;
   plannedCount: number;
   onCommit: (count: number) => void;
+  onToggleExcludedLine: (candidateId: string, accessPointTemplateId: string) => void;
 }) {
   const [commitInput, setCommitInput] = useState(() => String(Math.max(1, plannedCount)));
   const [activeTab, setActiveTab] = useState<AdvisorDetailTab>("overview");
@@ -1366,25 +1401,41 @@ function CandidateDetails({
             </div>
           </div>
 
-          {candidate.kind === "battle" && role !== "air" && candidate.recommendedLine ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
-              <div className="min-w-0">
+          {candidate.kind === "battle" && role !== "air" ? (
+            <div className="flex flex-wrap items-start justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
+              <div className="min-w-0 flex-1">
                 <div className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
-                  Recommended existing line
+                  {candidate.recommendedLines.length > 0
+                    ? `Recommended existing line${candidate.recommendedLines.length === 1 ? "" : "s"}`
+                    : "Recommended existing lines"}
                 </div>
-                <div className="mt-0.5 font-sans text-[15px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
-                  LINE {candidate.recommendedLine.abbr} ← {candidate.recommendedLine.neighborName}
-                </div>
-                <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                  {formatNumber(candidate.recommendedLine.friendlyATs)} friendly AT(s) on line //{" "}
-                  {formatNumber(candidate.recommendedLine.friendlyPool)} {poolLabel} pool ATs // next AT share{" "}
-                  {candidate.recommendedLine.nextAtSharePct.toFixed(1)}%
-                </div>
+                {candidate.recommendedLines.length > 0 ? (
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {candidate.recommendedLines.map((line) => (
+                      <div
+                        key={line.accessPointTemplateId}
+                        className="border-2 border-[var(--live)]/50 bg-[var(--live-tint)] px-2.5 py-2"
+                      >
+                        <div className="font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
+                          LINE {line.abbr} ← {line.neighborName}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-secondary)]">
+                          {formatNumber(line.friendlyPool)} {poolLabel} pool ATs // next share{" "}
+                          {line.nextAtSharePct.toFixed(1)}%
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                    No existing friendly attack lines are currently recommended. Open Battle lines to re-enable excluded lines or review the full list.
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab("lines")}
-                className="inline-flex h-8 items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)] hover:bg-[var(--surface)]"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)] hover:bg-[var(--surface)]"
               >
                 View battle lines
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1466,28 +1517,38 @@ function CandidateDetails({
                   Battle Lines // Which ATs Are On Each Line
                 </div>
                 <div className="mt-1 font-sans text-[16px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
-                  {candidate.recommendedLine
-                    ? `LINE ${candidate.recommendedLine.abbr} ← ${candidate.recommendedLine.neighborName}`
+                  {candidate.recommendedLines.length > 0
+                    ? candidate.recommendedLines
+                        .map((line) => `LINE ${line.abbr} ← ${line.neighborName}`)
+                        .join(" // ")
                     : candidate.side === "defender"
                       ? "Defense pool // no attack line choice"
-                      : "Quiet lines are not suggested"}
+                      : "No recommended existing lines"}
                 </div>
                 <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                  {candidate.recommendedLine
-                    ? `${formatNumber(candidate.recommendedLine.friendlyATs)} friendly AT(s) and ${formatNumber(candidate.recommendedLine.friendlyPool)} ${poolLabel} pool AT(s) on this line; next AT share ${candidate.recommendedLine.nextAtSharePct.toFixed(1)}%.`
+                  {candidate.recommendedLines.length > 0
+                    ? `Recommended lines are existing friendly attack lines whose next-AT share is within 65% of the best available line (up to 2). Current next-AT share: ${candidate.recommendedLines
+                        .map(
+                          (line) =>
+                            `LINE ${line.abbr} ${line.nextAtSharePct.toFixed(1)}% (${formatNumber(line.friendlyPool)} ${poolLabel} pool ATs)`,
+                        )
+                        .join(", ")}. Excluded lines are ignored and remembered for this battle.`
                     : candidate.side === "defender"
                       ? "Defenders share the objective pool and do not pick an attack line; enemy attack lines are listed below."
-                      : "Only existing friendly attack lines are recommended. Joining a quiet line would open a new line."}
+                      : "Only existing friendly attack lines are recommended. Exclude lines below to remove them from advice, or re-enable previously excluded lines. Quiet lines with no friendly ATs are never suggested because joining one would open a new line."}
                 </p>
               </div>
-              {candidate.recommendedLine ? (
-                <OpsTag tone="solid">Use this line</OpsTag>
+              {candidate.recommendedLines.length > 0 ? (
+                <OpsTag tone="solid">
+                  {candidate.recommendedLines.length} line
+                  {candidate.recommendedLines.length === 1 ? "" : "s"} recommended
+                </OpsTag>
               ) : null}
             </div>
 
             <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
               <TableWrap>
-                <Table className="min-w-[760px]">
+                <Table className="min-w-[900px]">
                   <THead>
                     <TR>
                       <TH>Line into town</TH>
@@ -1495,20 +1556,25 @@ function CandidateDetails({
                       <TH className="text-right">{poolLabel} pool</TH>
                       <TH className="text-right">1-AT share</TH>
                       <TH>Enemy ATs on line</TH>
+                      <TH className="text-right">Line advice</TH>
                     </TR>
                   </THead>
                   <TBody>
                     {candidate.battleLines.map((line) => (
                       <TR
                         key={line.accessPointTemplateId}
-                        className={cn(line.isRecommended && "bg-[var(--surface-muted)]")}
+                        className={cn(
+                          line.isRecommended && "bg-[var(--live-tint)]/45",
+                          line.isExcluded && "bg-[var(--surface-muted)]",
+                        )}
                       >
                         <TD className="align-top">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-sans text-[12px] font-black uppercase text-[var(--text)]">
                               {line.isDefensePool ? "Defense pool" : `Line ${line.abbr} ← ${line.neighborName}`}
                             </span>
-                            {line.isRecommended ? <OpsTag tone="solid">Use this line</OpsTag> : null}
+                            {line.isRecommended ? <OpsTag tone="cyan">Recommended</OpsTag> : null}
+                            {line.isExcluded ? <OpsTag tone="muted">Excluded</OpsTag> : null}
                           </div>
                           <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                             {line.isDefensePool ? "Objectives pool" : `Existing supply line ${line.lineId ?? "?"}`}
@@ -1544,15 +1610,47 @@ function CandidateDetails({
                             <span className="text-[var(--text-muted)]">-</span>
                           )}
                         </TD>
+                        <TD className="text-right align-top">
+                          {!line.isDefensePool && line.friendlyPresent ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onToggleExcludedLine(candidate.id, line.accessPointTemplateId)
+                              }
+                              aria-pressed={line.isExcluded}
+                              aria-label={
+                                line.isExcluded
+                                  ? `Allow Line ${line.abbr} for this battle`
+                                  : `Exclude Line ${line.abbr} for this battle`
+                              }
+                              title={
+                                line.isExcluded
+                                  ? "Re-enable this line for recommendations in this battle."
+                                  : "Exclude this line from recommendations for this battle."
+                              }
+                              className={cn(
+                                "inline-flex h-8 cursor-pointer items-center whitespace-nowrap border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.03em] transition-colors",
+                                line.isExcluded
+                                  ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90"
+                                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
+                              )}
+                            >
+                              {line.isExcluded ? "Allow line" : "Exclude line"}
+                            </button>
+                          ) : (
+                            <span className="font-mono text-[10px] text-[var(--text-muted)]">-</span>
+                          )}
+                        </TD>
                       </TR>
                     ))}
                   </TBody>
                 </Table>
               </TableWrap>
               <p className="border-t border-[var(--border)] px-4 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                The recommendation picks the existing friendly attack line with the fewest friendly {poolLabel} pool ATs, then
-                fewest total friendly ATs. Quiet lines with no friendly ATs are never suggested because joining one would open
-                a new line.
+                The advisor recommends up to two existing friendly attack lines whose next-AT share is within 65% of the
+                best available line, preferring smaller {poolLabel} pools and fewer friendly ATs. Excluded lines are ignored
+                for advice and remembered for this battle in your browser. Quiet lines with no friendly ATs are never
+                suggested because joining one would open a new line. Defenders share the objective pool.
               </p>
             </div>
           </div>
@@ -1868,6 +1966,7 @@ function AssaultBoardPanel({
   expandedId,
   onToggleCandidate,
   onCommit,
+  onToggleExcludedLine,
   ownedAtsTotal,
   excludedEnding,
   excludedUnreachable,
@@ -1882,6 +1981,7 @@ function AssaultBoardPanel({
   expandedId: string | null;
   onToggleCandidate: (candidateId: string) => void;
   onCommit: (candidateId: string, title: string, count: number) => void;
+  onToggleExcludedLine: (candidateId: string, accessPointTemplateId: string) => void;
   ownedAtsTotal: number;
   excludedEnding: number;
   excludedUnreachable: number;
@@ -2060,6 +2160,7 @@ function AssaultBoardPanel({
               expanded={expandedId === candidate.id}
               onToggle={() => onToggleCandidate(candidate.id)}
               onCommit={(count) => onCommit(candidate.id, candidate.title, count)}
+              onToggleExcludedLine={onToggleExcludedLine}
             />
           ))}
           {planFilter === "all" && candidates.length > 12 ? (
@@ -2505,6 +2606,18 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const [commitments, setCommitments] = useState<AdvisorDeploymentCommitment[]>(
     readStoredCommitments,
   );
+  const [lineExclusions, setLineExclusions] = useState<AdvisorLineExclusions>(
+    readStoredLineExclusions,
+  );
+  const warKey = latest?.wars?.[0]?.id ?? "live";
+  const scopedLineExclusions = useMemo<AdvisorLineExclusions>(() => {
+    const prefix = `${warKey}:`;
+    const scoped: AdvisorLineExclusions = {};
+    for (const [key, ids] of Object.entries(lineExclusions)) {
+      if (key.startsWith(prefix)) scoped[key.slice(prefix.length)] = ids;
+    }
+    return scoped;
+  }, [lineExclusions, warKey]);
 
   useEffect(() => {
     const onPopState = () => setSection(advisorSectionFromLocation());
@@ -2590,6 +2703,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
           veteran,
         },
         selectedPoolCommitments,
+        scopedLineExclusions,
       ),
     [
       factionId,
@@ -2597,6 +2711,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       mode,
       opponentFactionId,
       role,
+      scopedLineExclusions,
       selectedPoolCommitments,
       unitTypeId,
       veteran,
@@ -2871,6 +2986,20 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     );
   };
 
+  const toggleExcludedLine = (candidateId: string, accessPointTemplateId: string) => {
+    const key = `${warKey}:${candidateId}`;
+    setLineExclusions((current) => {
+      const existing = current[key] ?? [];
+      const next = existing.includes(accessPointTemplateId)
+        ? existing.filter((id) => id !== accessPointTemplateId)
+        : [...existing, accessPointTemplateId];
+      const copy = { ...current };
+      if (next.length > 0) copy[key] = [...new Set(next)].sort();
+      else delete copy[key];
+      return copy;
+    });
+  };
+
   useEffect(() => {
     try {
       window.localStorage.setItem(
@@ -2881,6 +3010,17 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       // ignore storage failures
     }
   }, [commitments]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        ADVISOR_LINE_EXCLUSIONS_STORAGE_KEY,
+        JSON.stringify(lineExclusions),
+      );
+    } catch {
+      // ignore storage failures
+    }
+  }, [lineExclusions]);
 
   useEffect(() => {
     try {
@@ -2998,6 +3138,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
                     setExpandedId((current) => (current === candidateId ? null : candidateId))
                   }
                   onCommit={commitCandidate}
+                  onToggleExcludedLine={toggleExcludedLine}
                   ownedAtsTotal={ownedAtsTotal}
                   excludedEnding={summary.excludedEnding}
                   excludedUnreachable={summary.excludedUnreachable}
