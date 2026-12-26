@@ -104,15 +104,21 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [mapBattlefields, warMap],
   );
 
+  const actionGames = useMemo(() => buildActionGames(warMap?.actionGames), [warMap]);
+
+  // Fun/unfun tickets only make sense for battles that have not started yet.
+  // Running action games are excluded from the ticket calculation everywhere.
   const funBattleByBattlefieldId = useMemo(
     () =>
       new Map<string, BattleFunStatus>(
-        (warMap?.battleResources ?? []).map((battle) => [
-          battle.battlefieldId,
-          evaluateBattleFun(battle.resources, "battle"),
-        ]),
+        (warMap?.battleResources ?? [])
+          .filter((battle) => !actionGames.has(battle.battlefieldId))
+          .map((battle) => [
+            battle.battlefieldId,
+            evaluateBattleFun(battle.resources, "battle"),
+          ]),
       ),
-    [warMap],
+    [actionGames, warMap],
   );
 
   const funBattleBySkirmishId = useMemo(
@@ -195,7 +201,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   );
 
   const activeBattles = useMemo(() => new Set(warMap?.activeBattles ?? []), [warMap]);
-  const actionGames = useMemo(() => buildActionGames(warMap?.actionGames), [warMap]);
   const factionColor = (templateId: number) => factionColorFor(palette, templateId);
 
   const capitalRows = useMemo(
@@ -245,9 +250,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [actionGames, battlefieldsById],
   );
 
-  const unfunRunningCount = liveActionRows.filter(
-    (row) => funBattleByBattlefieldId.get(row.battlefield.id)?.anyUnfun,
-  ).length;
   const unfunStartingCount = startingBattleRows.filter(
     (battlefield) => funBattleByBattlefieldId.get(battlefield.id)?.anyUnfun,
   ).length;
@@ -921,7 +923,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               </span>
               <span
                 className="flex items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)]"
-                title="UNFUN = fails Battle Director ticket criteria (hngtools FBC); dashed red ring on map"
+                title="UNFUN = fails Battle Director ticket criteria (hngtools FBC); battles already running in an action game are excluded; dashed red ring on map"
               >
                 <span
                   className="inline-block h-3 w-3 rounded-full border-2 border-dashed"
@@ -941,11 +943,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     <span>// BATTLES RUNNING</span>
                     <span className="text-[9px] font-bold text-[var(--text-muted)]">
                       {formatNumber(liveActionRows.length)} TOTAL
-                      {unfunRunningCount > 0 ? (
-                        <span style={{ color: UNFUN_COLOR }}>
-                          {" "}// {formatNumber(unfunRunningCount)} UNFUN
-                        </span>
-                      ) : null}
                     </span>
                   </div>
                 </div>
@@ -958,7 +955,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     <div className="divide-y divide-[var(--border)]">
                       {liveActionRows.map(({ battlefield, game }) => {
                         const resources = resourcesByBattlefield.get(battlefield.id);
-                        const fun = funBattleByBattlefieldId.get(battlefield.id);
                         return (
                           <button
                             key={`live-row-${battlefield.id}`}
@@ -993,26 +989,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                     CAPITAL
                                   </span>
                                 ) : null}
-                                {fun ? (
-                                  <span
-                                    className="brut-tag shrink-0"
-                                    style={{
-                                      backgroundColor: fun.anyUnfun ? UNFUN_COLOR : FUN_COLOR,
-                                      color: "#ffffff",
-                                    }}
-                                  >
-                                    {fun.anyUnfun ? "UNFUN" : "FUN"}
-                                  </span>
-                                ) : null}
                               </span>
                               {resources && resources.length > 0 ? (
                                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 font-mono text-[8px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                                   <span className="text-[var(--text-secondary)]">ATs:</span>
                                   {renderResources(resources)}
                                 </span>
-                              ) : null}
-                              {fun ? (
-                                <span className="pl-5">{renderFunStatus(fun, true)}</span>
                               ) : null}
                             </span>
                             <span
