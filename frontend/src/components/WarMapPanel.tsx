@@ -2,10 +2,17 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type P
 import { Bell, BellRing, Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
+import { BattleAlertOptions } from "@/components/BattleAlertOptions";
+import { SectionTabs, type SectionTabOption } from "@/components/SectionTabs";
 import { WarMapBattleModal } from "@/components/WarMapBattleModal";
 import { useBattleAlerts } from "@/hooks/useBattleAlerts";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useMapWheelZoom } from "@/hooks/useMapWheelZoom";
+import {
+  WAR_MAP_FACTION_LABELS,
+  useWarMapFilter,
+  type WarMapFactionFilter,
+} from "@/hooks/useWarMapFilter";
 import {
   WarMapActiveBattleMarkersLayer,
   WarMapCapitalLabelsLayer,
@@ -31,6 +38,7 @@ import {
   LIVE_ACTION_COLOR,
   MAP_DATA,
   MAP_SIZE,
+  battleParticipantIds,
   buildActionGames,
   buildConnectionPaths,
   buildOwnerByBattlefield,
@@ -39,6 +47,7 @@ import {
   factionColor as factionColorFor,
   factionLabel,
   factionShort,
+  skirmishParticipantIds,
   type SkirmishRow,
   type StaticBattlefield,
 } from "@/lib/warMap";
@@ -71,6 +80,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedBattleId, setSelectedBattleId] = useState<string | null>(null);
   const [selectedSkirmishId, setSelectedSkirmishId] = useState<string | null>(null);
+  const { filter: factionFilter, setFilter: setFactionFilter, templateId: selectedFactionTemplateId } =
+    useWarMapFilter();
+  const autoAlertFilterLabel =
+    factionFilter === "all" ? null : WAR_MAP_FACTION_LABELS[factionFilter];
   const [mapWidth, setMapWidth] = useState(0);
   const [autoAlertPending, setAutoAlertPending] = useState(false);
   const { autoWatchAll, toggleAutoWatchAll } = useBattleAlerts();
@@ -118,12 +131,50 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   );
   const battlefieldsById = BATTLEFIELDS_BY_ID;
 
-  const skirmishRows = useMemo(
+  const ownerByBattlefield = useMemo(
+    () => buildOwnerByBattlefield(war, warMap),
+    [war, warMap],
+  );
+
+  const allSkirmishRows = useMemo(
     () => buildSkirmishRows(warMap?.skirmishes, mapBattlefields),
     [mapBattlefields, warMap],
   );
+  const allActionGames = useMemo(() => buildActionGames(warMap?.actionGames), [warMap]);
+  const allActiveBattles = useMemo(() => new Set(warMap?.activeBattles ?? []), [warMap]);
+  const battleResourcesById = useMemo(
+    () => new Map((warMap?.battleResources ?? []).map((battle) => [battle.battlefieldId, battle])),
+    [warMap],
+  );
 
-  const actionGames = useMemo(() => buildActionGames(warMap?.actionGames), [warMap]);
+  const activeBattles = useMemo(() => {
+    if (selectedFactionTemplateId === null) return allActiveBattles;
+    const visible = new Set<string>();
+    for (const battlefieldId of allActiveBattles) {
+      const owner = ownerByBattlefield.get(battlefieldId) ?? 0;
+      const participants = battleParticipantIds(battleResourcesById.get(battlefieldId), owner);
+      if (participants.has(selectedFactionTemplateId)) visible.add(battlefieldId);
+    }
+    return visible;
+  }, [allActiveBattles, battleResourcesById, ownerByBattlefield, selectedFactionTemplateId]);
+
+  const actionGames = useMemo(() => {
+    if (selectedFactionTemplateId === null) return allActionGames;
+    const visible = new Map<string, WarMapActionGame>();
+    for (const [battlefieldId, game] of allActionGames) {
+      const owner = ownerByBattlefield.get(battlefieldId) ?? 0;
+      const participants = battleParticipantIds(battleResourcesById.get(battlefieldId), owner);
+      if (participants.has(selectedFactionTemplateId)) visible.set(battlefieldId, game);
+    }
+    return visible;
+  }, [allActionGames, battleResourcesById, ownerByBattlefield, selectedFactionTemplateId]);
+
+  const skirmishRows = useMemo(() => {
+    if (selectedFactionTemplateId === null) return allSkirmishRows;
+    return allSkirmishRows.filter((row) =>
+      skirmishParticipantIds(row, ownerByBattlefield).has(selectedFactionTemplateId),
+    );
+  }, [allSkirmishRows, ownerByBattlefield, selectedFactionTemplateId]);
 
   // Fun/unfun tickets only make sense for battles that have not started yet.
   // Running action games are excluded from the ticket calculation everywhere.
@@ -131,24 +182,24 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     () =>
       new Map<string, BattleFunStatus>(
         (warMap?.battleResources ?? [])
-          .filter((battle) => !actionGames.has(battle.battlefieldId))
+          .filter((battle) => !allActionGames.has(battle.battlefieldId))
           .map((battle) => [
             battle.battlefieldId,
             evaluateBattleFun(battle.resources, "battle"),
           ]),
       ),
-    [actionGames, warMap],
+    [allActionGames, warMap],
   );
 
   const funBattleBySkirmishId = useMemo(
     () =>
       new Map<string, BattleFunStatus>(
-        skirmishRows.map((skirmish) => [
+        allSkirmishRows.map((skirmish) => [
           skirmish.id,
           evaluateBattleFun(skirmish.resources, "skirmish"),
         ]),
       ),
-    [skirmishRows],
+    [allSkirmishRows],
   );
 
   const skirmishByBattlefieldId = useMemo(() => {
@@ -200,12 +251,13 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [funBattleBySkirmishId],
   );
 
-  const unfunBattleCount = unfunBattlefieldIds.size;
-  const unfunSkirmishCount = unfunSkirmishIds.size;
-
-  const ownerByBattlefield = useMemo(
-    () => buildOwnerByBattlefield(war, warMap),
-    [war, warMap],
+  const unfunBattleCount = useMemo(
+    () => [...activeBattles].filter((id) => unfunBattlefieldIds.has(id)).length,
+    [activeBattles, unfunBattlefieldIds],
+  );
+  const unfunSkirmishCount = useMemo(
+    () => skirmishRows.filter((row) => unfunSkirmishIds.has(row.id)).length,
+    [skirmishRows, unfunSkirmishIds],
   );
 
   const connectionPaths = useMemo(
@@ -219,8 +271,45 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [mapBattlefields, ownerByBattlefield, skirmishRows, warMap],
   );
 
-  const activeBattles = useMemo(() => new Set(warMap?.activeBattles ?? []), [warMap]);
   const factionColor = (templateId: number) => factionColorFor(palette, templateId);
+
+  const factionFilterOptions = useMemo<SectionTabOption<WarMapFactionFilter>[]>(
+    () => [
+      { value: "all", label: "All" },
+      ...(
+        [
+          { value: "us", label: "US", templateId: 1 },
+          { value: "de", label: "DE", templateId: 2 },
+          { value: "su", label: "SU", templateId: 3 },
+        ] as const
+      ).map((option) => ({
+        value: option.value,
+        label: (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-2.5 border border-[var(--border-hard)]"
+              style={{ backgroundColor: factionColorFor(palette, option.templateId) }}
+            />
+            {option.label}
+          </span>
+        ),
+      })),
+    ],
+    [palette],
+  );
+
+  useEffect(() => {
+    if (selectedBattleId && !activeBattles.has(selectedBattleId)) {
+      setSelectedBattleId(null);
+    }
+    if (
+      selectedSkirmishId &&
+      !skirmishRows.some((skirmish) => skirmish.id === selectedSkirmishId)
+    ) {
+      setSelectedSkirmishId(null);
+    }
+  }, [activeBattles, selectedBattleId, selectedSkirmishId, skirmishRows]);
 
   const capitalRows = useMemo(
     () =>
@@ -603,6 +692,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <BattleAlertOptions />
             <button
               type="button"
               onClick={async () => {
@@ -616,11 +706,19 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               }}
               disabled={autoAlertPending}
               aria-pressed={autoWatchAll}
-              aria-label="Automatically notify for every active battle"
+              aria-label={
+                autoAlertFilterLabel
+                  ? `Automatically notify for active battles involving ${autoAlertFilterLabel}`
+                  : "Automatically notify for every active battle"
+              }
               title={
                 autoWatchAll
-                  ? "Auto-alerts are ON: every battle that becomes active is subscribed automatically while this tab is open. Click to disable auto-subscribing for new battles."
-                  : "Auto-alerts: subscribe every battle that becomes active. The tab must stay open so this page can send new push subscriptions."
+                  ? autoAlertFilterLabel
+                    ? `Auto-alerts are ON for ${autoAlertFilterLabel} battles only. Change View as to All to cover every battle, or click to disable auto-subscribing.`
+                    : "Auto-alerts are ON: every battle that becomes active is subscribed automatically while this tab is open. Click to disable auto-subscribing for new battles."
+                  : autoAlertFilterLabel
+                    ? `Auto-alerts: subscribe every active battle involving ${autoAlertFilterLabel}. The tab must stay open so this page can send new push subscriptions.`
+                    : "Auto-alerts: subscribe every battle that becomes active. The tab must stay open so this page can send new push subscriptions."
               }
               className={cn(
                 "inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.05em] shadow-[2px_2px_0_var(--shadow-hard)] transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none",
@@ -631,7 +729,15 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             >
               {autoWatchAll ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               <span>
-                {autoAlertPending ? "Working..." : autoWatchAll ? "Auto-alerts on" : "Auto-alerts"}
+                {autoAlertPending
+                  ? "Working..."
+                  : autoWatchAll
+                    ? autoAlertFilterLabel
+                      ? `Auto-alerts on // ${autoAlertFilterLabel}`
+                      : "Auto-alerts on"
+                    : autoAlertFilterLabel
+                      ? `Auto-alerts // ${autoAlertFilterLabel}`
+                      : "Auto-alerts"}
               </span>
             </button>
             <button
@@ -648,7 +754,41 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
         </CardHeader>
         <CardContent className={cn("p-0", fullscreen && "flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden")}>
           <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3 sm:px-5">
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 font-mono text-[10px] font-black tracking-[0.09em] text-[var(--text-secondary)] uppercase">
+                    View as
+                  </span>
+                  <SectionTabs
+                    value={factionFilter}
+                    options={factionFilterOptions}
+                    onChange={setFactionFilter}
+                    ariaLabel="Filter war map by faction"
+                    className="pb-1"
+                    itemClassName="h-9 px-2.5 sm:px-3"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 border border-[var(--live)]/40 bg-[var(--live-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--live)] uppercase">
+                    Running <span className="font-black tabular-nums">{formatNumber(liveActionRows.length)}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 border border-[var(--starting)]/40 bg-[var(--starting-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--starting)] uppercase">
+                    Starting <span className="font-black tabular-nums">{formatNumber(startingBattleRows.length)}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 border border-[var(--skirmish)]/40 bg-[var(--skirmish-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--skirmish)] uppercase">
+                    Skirmishes <span className="font-black tabular-nums">{formatNumber(skirmishRows.length)}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 border border-[var(--unfun)]/40 bg-[var(--unfun-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--unfun)] uppercase">
+                    Unfun <span className="font-black tabular-nums">{formatNumber(unfunBattleCount + unfunSkirmishCount)}</span>
+                  </span>
+                  {war?.pointsNeededForVictory ? (
+                    <span className="brut-tag-muted">
+                      {formatNumber(war.pointsNeededForVictory)} VP target
+                    </span>
+                  ) : null}
+                </div>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="mr-1 font-mono text-[10px] font-black tracking-[0.09em] text-[var(--text-secondary)] uppercase">
                   Capital control
@@ -671,25 +811,6 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     </span>
                   </div>
                 ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 border border-[var(--live)]/40 bg-[var(--live-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--live)] uppercase">
-                  Running <span className="font-black tabular-nums">{formatNumber(liveActionRows.length)}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 border border-[var(--starting)]/40 bg-[var(--starting-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--starting)] uppercase">
-                  Starting <span className="font-black tabular-nums">{formatNumber(startingBattleRows.length)}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 border border-[var(--skirmish)]/40 bg-[var(--skirmish-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--skirmish)] uppercase">
-                  Skirmishes <span className="font-black tabular-nums">{formatNumber(skirmishRows.length)}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 border border-[var(--unfun)]/40 bg-[var(--unfun-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--unfun)] uppercase">
-                  Unfun <span className="font-black tabular-nums">{formatNumber(unfunBattleCount + unfunSkirmishCount)}</span>
-                </span>
-                {war?.pointsNeededForVictory ? (
-                  <span className="brut-tag-muted">
-                    {formatNumber(war.pointsNeededForVictory)} VP target
-                  </span>
-                ) : null}
               </div>
             </div>
           </div>

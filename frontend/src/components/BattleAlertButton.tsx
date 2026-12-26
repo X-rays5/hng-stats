@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, BellOff, BellRing } from "lucide-react";
+import { Bell, BellRing, Volume2 } from "lucide-react";
 import { useBattleAlerts } from "@/hooks/useBattleAlerts";
 import { cn } from "@/lib/utils";
 
@@ -15,31 +15,29 @@ export function BattleAlertButton({
   const watching = isWatching(battlefieldId);
   const state = stateFor(battlefieldId);
   const blocked = permission === "denied" || permission === "unsupported";
-  const disabled = pending || (!watching && (blocked || state === "ended"));
+  const disabled = pending || (!watching && state === "ended");
 
   const label = watching
     ? "Alerts on"
-    : permission === "denied"
-      ? "Alerts blocked"
-      : permission === "unsupported"
-        ? "Alerts unavailable"
-        : state === "ended"
-          ? "Battle ended"
-          : "Notify me";
+    : state === "ended"
+      ? "Battle ended"
+      : blocked
+        ? "Sound alert"
+        : "Notify me";
 
   const title = watching
-    ? "Browser notification and ping are active for this battle. Click to disable."
+    ? "Beep/TTS and browser notification (when allowed) are active for this battle. Click to disable."
     : permission === "denied"
-      ? "Desktop notifications are blocked for this site. Allow them in browser site settings."
+      ? "Desktop notifications are blocked, but beep/TTS alerts still work while this page is open. Click to enable sound alerts."
       : permission === "unsupported"
-        ? "This browser does not support desktop notifications."
+        ? "Desktop notifications are not supported, but beep/TTS alerts still work while this page is open. Click to enable sound alerts."
         : state === "ended"
           ? "This battle has already ended."
           : state === "ending"
-            ? "This battle is already ending. Enable alerts to be notified with a ping when it ends."
-            : "Notify this browser with a ping when this battle enters the ending state or ends. Alerts work while HNG // Stats is open.";
+            ? "This battle is already ending. Enable alerts to be beeped/spoken when it ends."
+            : "Notify with beep/TTS (and browser notification when allowed) when this battle enters the ending state or ends. Alerts work while HNG // Stats is open.";
 
-  const Icon = watching ? BellRing : blocked ? BellOff : Bell;
+  const Icon = watching ? BellRing : blocked ? Volume2 : Bell;
 
   return (
     <button

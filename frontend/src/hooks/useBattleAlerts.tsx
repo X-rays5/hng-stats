@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNotifications } from "@/components/NotificationCenter";
+import { useWarMapFilter } from "@/hooks/useWarMapFilter";
 import {
   fetchPushConfig,
   subscribePush,
@@ -16,10 +17,60 @@ import {
   type Snapshot,
   type WarMapSnapshot,
 } from "@/lib/api";
+import { battleParticipantIds } from "@/lib/warMapFactions";
 
 const STORAGE_KEY = "hng-stats-battle-alerts";
 const AUTO_STORAGE_KEY = "hng-stats-battle-auto-alerts";
+const SETTINGS_STORAGE_KEY = "hng-stats-battle-alert-settings";
 const MAX_WATCHES = 500;
+
+export interface AlertAudioSettings {
+  soundEnabled: boolean;
+  ttsEnabled: boolean;
+  voiceName: string;
+  speechRate: number;
+}
+
+function clampSpeechRate(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(2, Math.max(0.5, value))
+    : 1;
+}
+
+function readAlertSettings(): AlertAudioSettings {
+  const defaults: AlertAudioSettings = {
+    soundEnabled: true,
+    ttsEnabled: false,
+    voiceName: "",
+    speechRate: 1,
+  };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return defaults;
+    const value = parsed as Record<string, unknown>;
+    return {
+      soundEnabled: value.soundEnabled !== false,
+      ttsEnabled: value.ttsEnabled === true,
+      voiceName:
+        typeof value.voiceName === "string" ? value.voiceName.slice(0, 240) : "",
+      speechRate: clampSpeechRate(value.speechRate),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function writeAlertSettings(settings: AlertAudioSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage failures
+  }
+}
 
 export type BattleWatchState = "starting" | "running" | "ending" | "ended";
 export type BrowserNotificationPermission = NotificationPermission | "unsupported";
@@ -31,13 +82,47 @@ export interface WatchedBattle {
   state: BattleWatchState;
   /** True when the backend Web Push subscription is active for this battle. */
   push: boolean;
+  /** True when this watch was created by the auto-alerts sync. */
+  auto?: boolean;
   enabledAt: number;
+}
+
+function buildOwnerByBattlefield(snapshot: Snapshot | null | undefined): Map<string, number> {
+  const owners = new Map<string, number>();
+  if (!snapshot) return owners;
+  for (const faction of snapshot.wars?.[0]?.factions ?? []) {
+    for (const cityId of faction.ownedMajorCities ?? []) {
+      owners.set(String(cityId), faction.factionTemplateId);
+    }
+  }
+  for (const status of snapshot.warMap?.battlefields ?? []) {
+    owners.set(status.battlefieldId, status.factionTemplateId);
+  }
+  return owners;
+}
+
+function battleMatchesFactionFilter(
+  snapshot: Snapshot | null | undefined,
+  battlefieldId: string,
+  factionTemplateId: number | null,
+  owners?: Map<string, number>,
+): boolean {
+  if (factionTemplateId === null) return true;
+  const battle = (snapshot?.warMap?.battleResources ?? []).find(
+    (entry) => entry.battlefieldId === battlefieldId,
+  );
+  const owner = (owners ?? buildOwnerByBattlefield(snapshot)).get(battlefieldId) ?? 0;
+  return battleParticipantIds(battle, owner).has(factionTemplateId);
 }
 
 interface BattleAlertsContextValue {
   permission: BrowserNotificationPermission;
   watches: WatchedBattle[];
   autoWatchAll: boolean;
+  alertSettings: AlertAudioSettings;
+  updateAlertSettings: (patch: Partial<AlertAudioSettings>) => void;
+  testAlertSound: () => void;
+  testAlertSpeech: () => void;
   isWatching: (battlefieldId: string) => boolean;
   stateFor: (battlefieldId: string) => BattleWatchState | null;
   toggleWatch: (battlefieldId: string, name: string) => Promise<void>;
@@ -90,6 +175,7 @@ function readStoredWatches(): WatchedBattle[] {
             : null,
         state: value.state as BattleWatchState,
         push: value.push === true,
+        auto: value.auto === true,
         enabledAt:
           typeof value.enabledAt === "number" && Number.isFinite(value.enabledAt)
             ? value.enabledAt
@@ -156,7 +242,11 @@ function primeAlertAudio() {
   }
 }
 
-function playAlertPing(state: "ending" | "ended") {
+function playAlertPing(
+  state: "ending" | "ended",
+  settings: AlertAudioSettings = { soundEnabled: true, ttsEnabled: false, voiceName: "", speechRate: 1 },
+) {
+  if (!settings.soundEnabled) return;
   const context = getAlertAudioContext();
   if (!context) return;
   const schedule = () => {
@@ -193,6 +283,42 @@ function playAlertPing(state: "ending" | "ended") {
   } else {
     schedule();
   }
+}
+
+function speakAlertText(text: string, settings: AlertAudioSettings) {
+  if (!settings.ttsEnabled || typeof window === "undefined") return;
+  const synth = window.speechSynthesis;
+  if (!synth || typeof window.SpeechSynthesisUtterance === "undefined") return;
+  try {
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = clampSpeechRate(settings.speechRate);
+    const voices = synth.getVoices();
+    const selected = settings.voiceName
+      ? voices.find((voice) => voice.name === settings.voiceName)
+      : undefined;
+    if (selected) {
+      utterance.voice = selected;
+      utterance.lang = selected.lang;
+    } else {
+      utterance.lang = "en-US";
+    }
+    synth.speak(utterance);
+  } catch {
+    // Speech synthesis can be unavailable or blocked by browser policy.
+  }
+}
+
+function speakBattleAlert(
+  watched: WatchedBattle,
+  state: "ending" | "ended",
+  settings: AlertAudioSettings,
+) {
+  const text =
+    state === "ending"
+      ? `Battle ending: ${watched.name}`
+      : `Battle ended: ${watched.name}`;
+  speakAlertText(text, settings);
 }
 
 function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
@@ -290,17 +416,23 @@ export function BattleAlertsProvider({
   children: ReactNode;
 }) {
   const { notify } = useNotifications();
+  const { templateId: autoFactionTemplateId } = useWarMapFilter();
   const [permission, setPermission] = useState<BrowserNotificationPermission>(readPermission);
   const [watches, setWatches] = useState<WatchedBattle[]>(readStoredWatches);
   const [autoWatchAll, setAutoWatchAll] = useState(readStoredAutoWatchAll);
+  const [alertSettings, setAlertSettings] = useState<AlertAudioSettings>(readAlertSettings);
   const watchesRef = useRef(watches);
   const autoWatchAllRef = useRef(autoWatchAll);
   const latestRef = useRef(latest);
+  const autoFactionTemplateIdRef = useRef(autoFactionTemplateId);
+  const alertSettingsRef = useRef(alertSettings);
   const autoSyncingRef = useRef(false);
   const pendingTogglesRef = useRef<Set<string>>(new Set());
   const pushRetryAfterRef = useRef(0);
   autoWatchAllRef.current = autoWatchAll;
   latestRef.current = latest;
+  autoFactionTemplateIdRef.current = autoFactionTemplateId;
+  alertSettingsRef.current = alertSettings;
 
   useEffect(() => {
     const refreshPermission = () => setPermission(readPermission());
@@ -317,6 +449,38 @@ export function BattleAlertsProvider({
     watchesRef.current = next;
     setWatches(next);
     writeStoredWatches(next);
+  }, []);
+
+  const updateAlertSettings = useCallback((patch: Partial<AlertAudioSettings>) => {
+    setAlertSettings((previous) => {
+      const next: AlertAudioSettings = {
+        ...previous,
+        ...patch,
+        voiceName:
+          patch.voiceName !== undefined
+            ? String(patch.voiceName).slice(0, 240)
+            : previous.voiceName,
+        speechRate:
+          patch.speechRate !== undefined
+            ? clampSpeechRate(patch.speechRate)
+            : previous.speechRate,
+      };
+      alertSettingsRef.current = next;
+      writeAlertSettings(next);
+      return next;
+    });
+  }, []);
+
+  const testAlertSound = useCallback(() => {
+    primeAlertAudio();
+    playAlertPing("ending", { ...alertSettingsRef.current, soundEnabled: true });
+  }, []);
+
+  const testAlertSpeech = useCallback(() => {
+    speakAlertText("Battle ending: Test City", {
+      ...alertSettingsRef.current,
+      ttsEnabled: true,
+    });
   }, []);
 
   useEffect(() => {
@@ -357,33 +521,76 @@ export function BattleAlertsProvider({
       if (!alert.watch.push) {
         sendBrowserNotification(alert.watch, alert.state);
       }
-      playAlertPing(alert.state);
+      const settings = alertSettingsRef.current;
+      playAlertPing(alert.state, settings);
+      speakBattleAlert(alert.watch, alert.state, settings);
     }
   }, [commitWatches, latest]);
 
   useEffect(() => {
     if (autoSyncingRef.current) return;
     const warMap = latest?.warMap;
-    if (!autoWatchAll || !warMap || readPermission() !== "granted") return;
+    if (!autoWatchAll || !warMap) return;
+    const activeWarId = latest?.wars?.[0]?.id ?? null;
+    const owners = buildOwnerByBattlefield(latest);
+    const activeBattleSet = new Set(warMap.activeBattles ?? []);
+    const matchesFaction = (battlefieldId: string) =>
+      battleMatchesFactionFilter(latest, battlefieldId, autoFactionTemplateId, owners);
     const activeIds = (warMap.activeBattles ?? []).filter((id) => {
       const state = resolveBattleWatchState(warMap, id);
-      return state !== null && state !== "ended";
+      return state !== null && state !== "ended" && matchesFaction(id);
     });
+    const staleAutoWatches = watchesRef.current.filter(
+      (watch) =>
+        watch.auto === true &&
+        activeBattleSet.has(watch.battlefieldId) &&
+        (!watch.warId || !activeWarId || watch.warId === activeWarId) &&
+        !matchesFaction(watch.battlefieldId),
+    );
     const missing = activeIds.filter(
       (id) => !watchesRef.current.some((watch) => watch.battlefieldId === id),
     );
-    const canAttemptPush = pushSupported() && Date.now() >= pushRetryAfterRef.current;
+    const canAttemptPush =
+      pushSupported() &&
+      readPermission() === "granted" &&
+      Date.now() >= pushRetryAfterRef.current;
     const tabOnly = canAttemptPush
       ? activeIds.filter((id) =>
           watchesRef.current.some((watch) => watch.battlefieldId === id && !watch.push),
         )
       : [];
-    if (missing.length === 0 && tabOnly.length === 0) return;
+    if (missing.length === 0 && tabOnly.length === 0 && staleAutoWatches.length === 0) return;
     const toSync = [...new Set([...missing, ...tabOnly])];
 
     autoSyncingRef.current = true;
     void (async () => {
       try {
+        if (staleAutoWatches.length > 0) {
+          const removedIds = new Set<string>();
+          for (const watch of staleAutoWatches) {
+            if (!autoWatchAllRef.current) break;
+            if (watch.push) {
+              try {
+                const subscription = await getExistingPushSubscription();
+                if (subscription) {
+                  await unsubscribePush({
+                    endpoint: subscription.endpoint,
+                    battlefieldId: watch.battlefieldId,
+                  });
+                }
+              } catch {
+                // Keep the watch so a later sync can retry removal.
+                continue;
+              }
+            }
+            removedIds.add(watch.battlefieldId);
+          }
+          if (removedIds.size > 0) {
+            commitWatches(
+              watchesRef.current.filter((watch) => !removedIds.has(watch.battlefieldId)),
+            );
+          }
+        }
         let pushConfig: { enabled: boolean; publicKey: string | null } | null = null;
         let subscription: PushSubscription | null = null;
         if (canAttemptPush) {
@@ -404,6 +611,15 @@ export function BattleAlertsProvider({
         for (const battlefieldId of toSync) {
           if (!autoWatchAllRef.current) break;
           if (pendingTogglesRef.current.has(battlefieldId)) continue;
+          if (
+            !battleMatchesFactionFilter(
+              latestRef.current,
+              battlefieldId,
+              autoFactionTemplateIdRef.current,
+            )
+          ) {
+            continue;
+          }
           const currentWarMap = latestRef.current?.warMap;
           const currentState = resolveBattleWatchState(currentWarMap, battlefieldId);
           if (!currentState || currentState === "ended") continue;
@@ -474,6 +690,7 @@ export function BattleAlertsProvider({
               warId,
               state: watchState,
               push: pushWatch,
+              auto: true,
               enabledAt: Date.now(),
             };
             commitWatches([...watchesRef.current, watch].slice(-MAX_WATCHES));
@@ -483,7 +700,7 @@ export function BattleAlertsProvider({
         autoSyncingRef.current = false;
       }
     })();
-  }, [autoWatchAll, commitWatches, latest]);
+  }, [autoFactionTemplateId, autoWatchAll, commitWatches, latest, permission]);
 
   const isWatching = useCallback(
     (battlefieldId: string) =>
@@ -533,36 +750,26 @@ export function BattleAlertsProvider({
           return;
         }
 
-        if (typeof window === "undefined" || !("Notification" in window)) {
-          setPermission("unsupported");
-          notify({
-            key: "battle-alert-permission",
-            title: "BATTLE ALERTS UNAVAILABLE",
-            message: "This browser does not support desktop notifications.",
-            variant: "error",
-          });
-          return;
-        }
-
         primeAlertAudio();
-        let currentPermission = Notification.permission;
-        if (currentPermission === "default") {
+        let currentPermission: BrowserNotificationPermission = readPermission();
+        if (currentPermission === "default" && "Notification" in window) {
           try {
             currentPermission = await Notification.requestPermission();
           } catch {
-            currentPermission = Notification.permission;
+            currentPermission = readPermission();
           }
         }
         setPermission(currentPermission);
         if (currentPermission !== "granted") {
           notify({
             key: "battle-alert-permission",
-            title: "BATTLE ALERTS BLOCKED",
+            title: "SOUND-ONLY BATTLE ALERTS",
             message:
-              "Allow browser notifications for this site to enable battle ending alerts.",
-            variant: "error",
+              currentPermission === "denied"
+                ? "Browser notifications are blocked; beep/TTS alerts will still play while this tab stays open."
+                : "Desktop notifications are unavailable; beep/TTS alerts will still play while this tab stays open.",
+            variant: "warning",
           });
-          return;
         }
 
         const state = resolveBattleWatchState(latest?.warMap, battlefieldId);
@@ -573,7 +780,7 @@ export function BattleAlertsProvider({
 
         let pushWatch = false;
         let watchState: BattleWatchState = state;
-        if (pushSupported()) {
+        if (pushSupported() && currentPermission === "granted") {
           try {
             const config = await fetchPushConfig();
             if (config.enabled && config.publicKey) {
@@ -617,7 +824,7 @@ export function BattleAlertsProvider({
               variant: "warning",
             });
           }
-        } else {
+        } else if (currentPermission === "granted" && !pushSupported()) {
           notify({
             key: "battle-alert-push-unsupported",
             title: "TAB-ONLY BATTLE ALERTS",
@@ -633,6 +840,7 @@ export function BattleAlertsProvider({
           warId: latest?.wars?.[0]?.id ?? null,
           state: watchState,
           push: pushWatch,
+          auto: false,
           enabledAt: Date.now(),
         };
         const currentWatches = watchesRef.current;
@@ -672,38 +880,29 @@ export function BattleAlertsProvider({
       writeStoredAutoWatchAll(false);
       return;
     }
-    if (typeof window === "undefined" || !("Notification" in window)) {
-      setPermission("unsupported");
-      notify({
-        key: "battle-auto-alerts-unavailable",
-        title: "AUTO BATTLE ALERTS UNAVAILABLE",
-        message: "This browser does not support desktop notifications.",
-        variant: "error",
-      });
-      return;
-    }
     primeAlertAudio();
-    let currentPermission = Notification.permission;
-    if (currentPermission === "default") {
+    let currentPermission: BrowserNotificationPermission = readPermission();
+    if (currentPermission === "default" && "Notification" in window) {
       try {
         currentPermission = await Notification.requestPermission();
       } catch {
-        currentPermission = Notification.permission;
+        currentPermission = readPermission();
       }
     }
     setPermission(currentPermission);
     if (currentPermission !== "granted") {
       notify({
         key: "battle-alert-permission",
-        title: "BATTLE ALERTS BLOCKED",
+        title: "SOUND-ONLY AUTO ALERTS",
         message:
-          "Allow browser notifications for this site to enable automatic battle alerts.",
-        variant: "error",
+          currentPermission === "denied"
+            ? "Browser notifications are blocked; beep/TTS alerts will still play for watched battles while this tab stays open."
+            : "Desktop notifications are unavailable; beep/TTS alerts will still play for watched battles while this tab stays open.",
+        variant: "warning",
       });
-      return;
     }
     pushRetryAfterRef.current = 0;
-    if (pushSupported()) {
+    if (pushSupported() && currentPermission === "granted") {
       try {
         const config = await fetchPushConfig();
         if (config.enabled && config.publicKey) {
@@ -726,7 +925,7 @@ export function BattleAlertsProvider({
           variant: "warning",
         });
       }
-    } else {
+    } else if (currentPermission === "granted" && !pushSupported()) {
       notify({
         key: "battle-alert-push-unsupported",
         title: "TAB-ONLY AUTO ALERTS",
@@ -741,8 +940,32 @@ export function BattleAlertsProvider({
   }, [notify]);
 
   const value = useMemo<BattleAlertsContextValue>(
-    () => ({ permission, watches, autoWatchAll, isWatching, stateFor, toggleWatch, toggleAutoWatchAll }),
-    [autoWatchAll, isWatching, permission, stateFor, toggleAutoWatchAll, toggleWatch, watches],
+    () => ({
+      permission,
+      watches,
+      autoWatchAll,
+      alertSettings,
+      updateAlertSettings,
+      testAlertSound,
+      testAlertSpeech,
+      isWatching,
+      stateFor,
+      toggleWatch,
+      toggleAutoWatchAll,
+    }),
+    [
+      alertSettings,
+      autoWatchAll,
+      isWatching,
+      permission,
+      stateFor,
+      testAlertSound,
+      testAlertSpeech,
+      toggleAutoWatchAll,
+      toggleWatch,
+      updateAlertSettings,
+      watches,
+    ],
   );
 
   return (

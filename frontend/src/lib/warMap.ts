@@ -8,6 +8,8 @@ import type {
   WarMapSupplyLine,
 } from "@/lib/api";
 
+export { battleParticipantIds, skirmishParticipantIds } from "@/lib/warMapFactions";
+
 export interface StaticBattlefield {
   id: string;
   name: string;

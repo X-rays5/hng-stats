@@ -6,6 +6,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
 import App from "./App";
 import { NotificationProvider } from "@/components/NotificationCenter";
+import { WarMapFilterProvider } from "@/hooks/useWarMapFilter";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,7 +23,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <NotificationProvider>
-        <App />
+        <WarMapFilterProvider>
+          <App />
+        </WarMapFilterProvider>
       </NotificationProvider>
     </QueryClientProvider>
   </React.StrictMode>,
