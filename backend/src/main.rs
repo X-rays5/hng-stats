@@ -74,6 +74,7 @@ async fn main() -> ExitCode {
     }
 
     let result = match command {
+        Some("migrate") => run_migrate().await,
         Some("backup-once") => run_backup_once().await,
         _ => run_server().await,
     };
@@ -108,11 +109,57 @@ fn init_tracing() {
     }
 }
 
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects");
+        }
+        let url = attempt.url();
+        if !matches!(url.scheme(), "http" | "https") {
+            return attempt.error("invalid redirect scheme");
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return attempt.error("redirect with credentials");
+        }
+        let Some(host) = url.host_str() else {
+            return attempt.error("redirect missing host");
+        };
+        let normalized = crate::net::normalize_host(host);
+        let previous_host = attempt
+            .previous()
+            .first()
+            .and_then(|u| u.host_str())
+            .map(crate::net::normalize_host)
+            .unwrap_or_default();
+        if let Some(ip) = crate::net::parse_host_ip(&normalized) {
+            let previous_loopback = crate::net::parse_host_ip(&previous_host)
+                .is_some_and(|previous| previous.is_loopback());
+            if !crate::net::is_public_ip(ip) && !previous_loopback {
+                return attempt.error("redirect to non-public address");
+            }
+        } else if normalized == "localhost"
+            || normalized.ends_with(".localhost")
+            || normalized.ends_with(".local")
+            || normalized.ends_with(".internal")
+            || normalized.ends_with(".home.arpa")
+        {
+            let previous_local = previous_host == "localhost"
+                || previous_host.ends_with(".localhost")
+                || previous_host.ends_with(".local");
+            if !previous_local {
+                return attempt.error("redirect to internal host");
+            }
+        }
+        attempt.follow()
+    })
+}
+
 async fn build_http_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent("hng-stats/0.1")
         .connect_timeout(Duration::from_secs(6))
         .timeout(Duration::from_secs(15))
+        .redirect(redirect_policy())
         .build()
         .context("failed to build HTTP client")
 }
@@ -146,7 +193,31 @@ async fn build_state(config: Config, live: Option<Arc<LiveHandle>>) -> Result<Ap
         metrics: Arc::new(metrics::Metrics::new()),
         live,
         push,
+        sse_slots: Arc::new(tokio::sync::Semaphore::new(128)),
+        query_slots: Arc::new(tokio::sync::Semaphore::new(32)),
     })
+}
+
+fn required_env(name: &str) -> Result<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow!("{name} is required"))
+}
+
+async fn run_migrate() -> Result<()> {
+    init_tracing();
+    let migrate_url = required_env("MIGRATE_DATABASE_URL")?;
+    let app_url = std::env::var("DATABASE_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| migrate_url.clone());
+    db::run_migrations(migrate_url.clone()).await?;
+    db::ensure_app_role(&migrate_url, &app_url).await?;
+    info!("Database migrations and app role provisioning complete");
+    Ok(())
 }
 
 async fn run_server() -> Result<()> {
@@ -159,8 +230,14 @@ async fn run_server() -> Result<()> {
         .unwrap_or(3000);
     info!(settings_url = %config.settings_url, "Starting hng-stats backend");
 
-    db::run_migrations(migrate_url.clone()).await?;
-    db::ensure_app_role(&migrate_url, &app_url).await?;
+    if !migrate_url.is_empty() {
+        db::run_migrations(migrate_url.clone()).await?;
+        db::ensure_app_role(&migrate_url, &app_url).await?;
+    } else {
+        info!(
+            "MIGRATE_DATABASE_URL not set; skipping embedded migrations (run `hng-stats migrate` first)"
+        );
+    }
     let poller_enabled = config.poller_enabled;
     let (state, live_rx) = if poller_enabled {
         let (live_tx, live_rx) = mpsc::channel(16);
@@ -234,7 +311,7 @@ async fn run_healthcheck() -> Result<()> {
         .unwrap_or(3000);
     let client = build_http_client().await?;
     let response = client
-        .get(format!("http://127.0.0.1:{port}/api/health"))
+        .get(format!("http://127.0.0.1:{port}/api/ready"))
         .send()
         .await
         .map_err(|e| anyhow!("healthcheck request failed: {e}"))?;

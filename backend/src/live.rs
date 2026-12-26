@@ -41,6 +41,7 @@ pub const LIVE_SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(20);
 pub const LIVE_UNSUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(5);
 const MONITOR_DEBOUNCE: Duration = Duration::from_secs(2);
 const COMMAND_POLL_SLICE: Duration = Duration::from_millis(250);
+const MAX_PENDING_PUSHES: usize = 4096;
 
 const WARMAP_VIEW: &str = "subscribewarmapview";
 const RESOURCE_VIEW: &str = "subscriberesourceview";
@@ -91,10 +92,11 @@ fn parse_zulu_ms(value: &str) -> Option<i64> {
         return None;
     }
     let digits = trimmed.trim_end_matches('Z');
-    if digits.len() < 14 {
+    let timestamp = digits.get(..14)?;
+    if timestamp.len() < 14 {
         return None;
     }
-    chrono::NaiveDateTime::parse_from_str(&digits[..14], "%Y%m%d%H%M%S")
+    chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d%H%M%S")
         .ok()
         .map(|value| value.and_utc().timestamp_millis())
 }
@@ -161,6 +163,9 @@ async fn request_raw(
             continue;
         }
         if title == "KeyValueChangeSet" {
+            if pushes.len() >= MAX_PENDING_PUSHES {
+                bail!("too many pending live pushes during request");
+            }
             pushes.push(chunk);
             continue;
         }
@@ -976,6 +981,9 @@ impl LiveCollector {
             crate::hng::client::MONITOR_LOAD_TIMEOUT,
         )
         .await?;
+        if title != "MonitorLoadResponse" {
+            bail!("Unexpected monitor load response: {title}");
+        }
         let mut effects = PushEffects::default();
         let before = self.tables.active_keys();
         for chunk in pushes {
@@ -995,9 +1003,6 @@ impl LiveCollector {
         } else {
             false
         };
-        if title != "MonitorLoadResponse" {
-            bail!("Unexpected monitor load response: {title}");
-        }
         let response = MonitorLoadResponse::decode(payload.as_slice())
             .map_err(|e| anyhow!("decode MonitorLoadResponse failed: {e}"))?;
         let monitor = convert_monitor_load(response);
@@ -1281,6 +1286,9 @@ impl LiveCollector {
                 .then_with(|| a.ping_service_connect.cmp(&b.ping_service_connect))
         });
         if centers.is_empty() {
+            snapshot
+                .servers
+                .retain(|sample| sample.server_type != "action");
             return;
         }
         let mut action_samples = Vec::with_capacity(centers.len());
@@ -1677,6 +1685,7 @@ mod tests {
         );
         assert!(parse_zulu_ms("99991231225959Z").is_none());
         assert!(parse_zulu_ms("bad").is_none());
+        assert!(parse_zulu_ms("1234567890123é").is_none());
     }
 
     #[test]

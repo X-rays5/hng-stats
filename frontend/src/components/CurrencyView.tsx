@@ -9,7 +9,7 @@ import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
-import type { SeriesDef } from "@/components/TimeSeriesChart";
+import { seriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
@@ -48,48 +48,44 @@ export function CurrencyView({
   const chartRows = useMemo(() => rows.map(deriveHistoryRow), [rows]);
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
 
-  const series = (key: string, label: string, color: string, dashed = false): SeriesDef => ({
-    key,
-    label,
-    color,
-    dashed,
-  });
-
-  const metrics: ExplorerMetric[] = [
-    {
-      id: "gold",
-      tag: "01",
-      label: "Gold Balance",
-      description: "Average and median available Gold held by players.",
-      series: [
-        series("avgGoldAvailable", "Average", palette.warning),
-        series("medianGoldAvailable", "Median", palette.neutralSoft, true),
-      ],
-      summary: { key: "avgGoldAvailable", label: "Latest average Gold" },
-    },
-    {
-      id: "credits",
-      tag: "02",
-      label: "Credit Balance",
-      description: "Average and median available Credits held by players.",
-      series: [
-        series("avgCreditsAvailable", "Average", palette.accent),
-        series("medianCreditsAvailable", "Median", palette.neutralSoft, true),
-      ],
-      summary: { key: "avgCreditsAvailable", label: "Latest average Credits" },
-    },
-    {
-      id: "warfunds",
-      tag: "03",
-      label: "Warfund Balance",
-      description: "Average and median available Warfunds held by players.",
-      series: [
-        series("avgWarfundsAvailable", "Average", palette.success),
-        series("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
-      ],
-      summary: { key: "avgWarfundsAvailable", label: "Latest average Warfunds" },
-    },
-  ];
+  const metrics = useMemo<ExplorerMetric[]>(
+    () => [
+      {
+        id: "gold",
+        tag: "01",
+        label: "Gold Balance",
+        description: "Average and median available Gold held by players.",
+        series: [
+          seriesDef("avgGoldAvailable", "Average", palette.warning),
+          seriesDef("medianGoldAvailable", "Median", palette.neutralSoft, true),
+        ],
+        summary: { key: "avgGoldAvailable", label: "Latest average Gold" },
+      },
+      {
+        id: "credits",
+        tag: "02",
+        label: "Credit Balance",
+        description: "Average and median available Credits held by players.",
+        series: [
+          seriesDef("avgCreditsAvailable", "Average", palette.accent),
+          seriesDef("medianCreditsAvailable", "Median", palette.neutralSoft, true),
+        ],
+        summary: { key: "avgCreditsAvailable", label: "Latest average Credits" },
+      },
+      {
+        id: "warfunds",
+        tag: "03",
+        label: "Warfund Balance",
+        description: "Average and median available Warfunds held by players.",
+        series: [
+          seriesDef("avgWarfundsAvailable", "Average", palette.success),
+          seriesDef("medianWarfundsAvailable", "Median", palette.neutralSoft, true),
+        ],
+        summary: { key: "avgWarfundsAvailable", label: "Latest average Warfunds" },
+      },
+    ],
+    [palette],
+  );
 
   return (
     <div className="hng-page space-y-4 sm:space-y-5">

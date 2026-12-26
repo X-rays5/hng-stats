@@ -29,10 +29,11 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open `http://localhost:8080`.
+Open `http://localhost:8080` (the frontend binds to `127.0.0.1` by default; set `HOST_BIND_IP` / `FRONTEND_PORT` if needed).
 
 - Using a different server? Set `SETTINGS_URL` in `.env`.
-- Putting a TLS reverse proxy in front? Disable response buffering for `/api/events` so live updates stay live.
+- Production? Copy to `.env.prod` (`chmod 600`), pass `--env-file .env.prod` to every `docker compose` command, pin `HNG_BACKEND_IMAGE` / `HNG_FRONTEND_IMAGE` release tags, set `ALLOWED_ORIGIN` to your HTTPS origin, and configure `ALERT_WEBHOOK_URL`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Putting a TLS reverse proxy in front? Required for public hosts; disable response buffering for `/api/events` so live updates stay live. nginx already sets a strict CSP and security headers.
 - Want background battle notifications while the site is closed? Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in `.env`; Web Push requires HTTPS outside localhost.
 - Need the full list of settings? See [`.env.example`](.env.example).
 

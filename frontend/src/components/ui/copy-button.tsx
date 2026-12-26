@@ -12,8 +12,12 @@ interface CopyButtonProps {
 
 async function writeClipboard(value: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-    return;
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // Fall back to execCommand when the Clipboard API is denied/unavailable.
+    }
   }
   const area = document.createElement("textarea");
   area.value = value;
@@ -21,10 +25,13 @@ async function writeClipboard(value: string): Promise<void> {
   area.style.position = "fixed";
   area.style.opacity = "0";
   document.body.appendChild(area);
-  area.select();
-  const ok = document.execCommand("copy");
-  area.remove();
-  if (!ok) throw new Error("Copy command failed");
+  try {
+    area.select();
+    const ok = document.execCommand("copy");
+    if (!ok) throw new Error("Copy command failed");
+  } finally {
+    area.remove();
+  }
 }
 
 /** Small icon button that copies a value and briefly confirms with a check mark. */

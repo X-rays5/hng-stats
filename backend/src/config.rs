@@ -16,7 +16,6 @@ pub struct Config {
     pub game_servers: Option<String>,
     pub irc_server: Option<String>,
     pub allowed_origin: String,
-    pub poll_cron: String,
     pub fetch_on_startup: bool,
     pub poller_enabled: bool,
     pub db_write_interval_seconds: u64,
@@ -56,13 +55,16 @@ fn non_empty(name: &str) -> Option<String> {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let settings_url = non_empty("SETTINGS_URL")
-            .unwrap_or_else(|| "http://game.hng-group.com/settings.js".to_string());
-        reqwest::Url::parse(&settings_url)
-            .map_err(|e| anyhow!("SETTINGS_URL is not a valid URL: {e}"))?;
-        if !settings_url.starts_with("http://") && !settings_url.starts_with("https://") {
-            return Err(anyhow!("SETTINGS_URL must use http:// or https://"));
+        let mut settings_url = non_empty("SETTINGS_URL")
+            .unwrap_or_else(|| "https://game.hng-group.com/settings.js".to_string());
+        if settings_url == "http://game.hng-group.com/settings.js" {
+            // Transparently upgrade the legacy default URL still present in
+            // older .env files and deployments.
+            settings_url = "https://game.hng-group.com/settings.js".to_string();
         }
+        validate_settings_url(&settings_url)?;
+        let allowed_origin = non_empty("ALLOWED_ORIGIN").unwrap_or_else(|| "*".to_string());
+        validate_allowed_origin(&allowed_origin)?;
 
         let hng_pass = non_empty("HNG_PASS").unwrap_or_default();
         if !hng_pass.is_ascii() {
@@ -71,11 +73,15 @@ impl Config {
             ));
         }
 
-        let migrate_database_url = non_empty("MIGRATE_DATABASE_URL")
-            .or_else(|| non_empty("DATABASE_URL"))
+        // MIGRATE_DATABASE_URL is optional in server mode: Compose runs the
+        // one-shot `migrate` service with the owner role, so the runtime
+        // container can hold only the least-privilege app credentials.
+        // Standalone deployments that still provide it keep the old
+        // migrate-on-startup behavior.
+        let migrate_database_url = non_empty("MIGRATE_DATABASE_URL").unwrap_or_default();
+        let database_url = non_empty("DATABASE_URL")
+            .or_else(|| non_empty("MIGRATE_DATABASE_URL"))
             .unwrap_or_default();
-        let database_url =
-            non_empty("DATABASE_URL").unwrap_or_else(|| migrate_database_url.clone());
 
         let config = Self {
             database_url,
@@ -89,8 +95,7 @@ impl Config {
             settings_url,
             game_servers: non_empty("GAME_SERVERS"),
             irc_server: non_empty("IRC_SERVER"),
-            allowed_origin: non_empty("ALLOWED_ORIGIN").unwrap_or_else(|| "*".to_string()),
-            poll_cron: non_empty("POLL_CRON").unwrap_or_else(|| "0 */5 * * * *".to_string()),
+            allowed_origin,
             fetch_on_startup: env_bool("FETCH_ON_STARTUP", true),
             poller_enabled: env_bool("POLLER_ENABLED", true),
             db_write_interval_seconds: non_empty("DB_WRITE_INTERVAL_SECONDS")
@@ -145,9 +150,6 @@ impl Config {
         if self.database_url.is_empty() {
             missing.push("DATABASE_URL");
         }
-        if self.migrate_database_url.is_empty() {
-            missing.push("MIGRATE_DATABASE_URL");
-        }
         if self.hng_user.is_empty() {
             missing.push("HNG_USER");
         }
@@ -168,12 +170,60 @@ pub struct Readiness {
     pub valkey: &'static str,
 }
 
+fn validate_settings_url(raw: &str) -> Result<()> {
+    let url =
+        reqwest::Url::parse(raw).map_err(|e| anyhow!("SETTINGS_URL is not a valid URL: {e}"))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("SETTINGS_URL must include a host"))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(anyhow!("SETTINGS_URL must not include credentials"));
+    }
+    let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]");
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if loopback => Ok(()),
+        "http" => Err(anyhow!(
+            "SETTINGS_URL must use https:// (http is only allowed for loopback)"
+        )),
+        _ => Err(anyhow!("SETTINGS_URL must use https://")),
+    }
+}
+
+fn validate_allowed_origin(raw: &str) -> Result<()> {
+    if raw == "*" {
+        return Ok(());
+    }
+    if raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(anyhow!("ALLOWED_ORIGIN contains invalid characters"));
+    }
+    let url = reqwest::Url::parse(raw)
+        .map_err(|_| anyhow!("ALLOWED_ORIGIN must be a valid origin or *"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(anyhow!("ALLOWED_ORIGIN must use http:// or https://"));
+    }
+    if url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || (url.path() != "/" && !url.path().is_empty())
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(anyhow!(
+            "ALLOWED_ORIGIN must be an origin such as https://example.com"
+        ));
+    }
+    axum::http::HeaderValue::from_str(raw)
+        .map_err(|_| anyhow!("ALLOWED_ORIGIN is not a valid header value"))?;
+    Ok(())
+}
+
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
             .field("database_url", &"<redacted>")
             .field("migrate_database_url", &"<redacted>")
-            .field("valkey_url", &self.valkey_url)
+            .field("valkey_url", &"<redacted>")
             .field("hng_user", &self.hng_user)
             .field("hng_pass", &"<redacted>")
             .field("refresh_token", &"<redacted>")
@@ -185,7 +235,6 @@ impl std::fmt::Debug for Config {
             .field("game_servers", &self.game_servers)
             .field("irc_server", &self.irc_server)
             .field("allowed_origin", &self.allowed_origin)
-            .field("poll_cron", &self.poll_cron)
             .field("fetch_on_startup", &self.fetch_on_startup)
             .field("poller_enabled", &self.poller_enabled)
             .field("db_write_interval_seconds", &self.db_write_interval_seconds)
@@ -203,7 +252,10 @@ impl std::fmt::Debug for Config {
                 "raw_snapshot_retention_days",
                 &self.raw_snapshot_retention_days,
             )
-            .field("alert_webhook_url", &self.alert_webhook_url)
+            .field(
+                "alert_webhook_url",
+                &self.alert_webhook_url.as_ref().map(|_| "<redacted>"),
+            )
             .field(
                 "vapid_public_key",
                 &self.vapid_public_key.as_ref().map(|_| "<set>"),
@@ -214,5 +266,29 @@ impl std::fmt::Debug for Config {
             )
             .field("vapid_subject", &self.vapid_subject)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_settings_urls() {
+        assert!(validate_settings_url("https://game.hng-group.com/settings.js").is_ok());
+        assert!(validate_settings_url("http://127.0.0.1:8080/settings.js").is_ok());
+        assert!(validate_settings_url("http://game.hng-group.com/settings.js").is_err());
+        assert!(validate_settings_url("https://user:pass@example.com/settings.js").is_err());
+        assert!(validate_settings_url("ftp://example.com/settings.js").is_err());
+    }
+
+    #[test]
+    fn validates_allowed_origins() {
+        assert!(validate_allowed_origin("*").is_ok());
+        assert!(validate_allowed_origin("https://stats.example.com").is_ok());
+        assert!(validate_allowed_origin("http://localhost:8080").is_ok());
+        assert!(validate_allowed_origin("https://example.com/path").is_err());
+        assert!(validate_allowed_origin("not a url").is_err());
+        assert!(validate_allowed_origin("https://example.com\r\n").is_err());
     }
 }

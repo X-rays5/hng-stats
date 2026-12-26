@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/rust-backend]
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -15,14 +16,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  diesel-migrations:
-    uses: ./.github/workflows/diesel-test.yml
-
   backend:
     runs-on: ubuntu-latest
+    env:
+      DIESEL_CLI_VERSION: 2.3.3
+      DATABASE_URL: postgres://testuser:testpassword@localhost:5432/testdb
+      MIGRATE_DATABASE_URL: postgres://testuser:testpassword@localhost:5432/testdb
+      VALKEY_URL: redis://localhost:6379
     services:
       postgres:
-        image: postgres:alpine
+        image: postgres:19-alpine
         ports:
           - 5432:5432
         env:
@@ -35,7 +38,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       valkey:
-        image: valkey/valkey:latest
+        image: valkey/valkey:9-alpine
         ports:
           - 6379:6379
         options: >-
@@ -43,10 +46,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-    env:
-      DATABASE_URL: postgres://testuser:testpassword@localhost:5432/testdb
-      MIGRATE_DATABASE_URL: postgres://testuser:testpassword@localhost:5432/testdb
-      VALKEY_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install system deps
@@ -71,9 +70,23 @@ jobs:
       - name: Unit tests
         working-directory: backend
         run: cargo test --locked
-      - name: Build debug binary
+      - name: Cache Diesel CLI
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cargo/bin
+          key: ${{ runner.os }}-diesel-cli-${{ env.DIESEL_CLI_VERSION }}
+      - name: Install Diesel CLI
+        run: |
+          if ! command -v diesel >/dev/null 2>&1; then
+            cargo install diesel_cli --version "${DIESEL_CLI_VERSION}" --no-default-features --features postgres
+          fi
+      - name: Run migrations, rollback, and re-run
         working-directory: backend
-        run: cargo build --locked
+        run: |
+          diesel migration run
+          diesel migration revert --all
+          diesel migration run
+          diesel migration run
 
   frontend:
     runs-on: ubuntu-latest
@@ -87,10 +100,8 @@ jobs:
       - name: Install
         working-directory: frontend
         run: npm ci --fund=false --audit=false
-      - name: Typecheck
-        working-directory: frontend
-        run: npm run typecheck
-      - name: Build
+      # `npm run build` runs `tsc --noEmit` (typecheck) before Vite builds.
+      - name: Typecheck and build
         working-directory: frontend
         run: npm run build
 
@@ -121,10 +132,7 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
       - name: Validate compose config
-        run: |
-          cp .env.example .env
-          docker compose config >/dev/null
-          rm .env
+        run: docker compose --env-file .env.example config >/dev/null
       - name: Compose end-to-end + failure-injection tests
         env:
           E2E_SKIP_BUILD: "true"

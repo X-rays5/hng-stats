@@ -64,7 +64,7 @@ export function StatusBanner({ latest, latestError }: StatusBannerProps) {
         <span>
           <span className="font-black">STALE TELEMETRY</span>
           <span className="ml-2 font-medium normal-case tracking-normal">
-            Last snapshot was {formatRelative(latest.capturedAt, Date.now())}. Collection may be paused.
+            Last snapshot was {formatRelative(latest.capturedAt, now)}. Collection may be paused.
           </span>
         </span>
       </Alert>

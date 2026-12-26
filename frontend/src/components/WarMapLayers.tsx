@@ -14,6 +14,34 @@ import {
   type StaticBattlefield,
 } from "@/lib/warMap";
 
+export function WarMapSvgDefs({
+  battleGlowFilterId,
+  liveGlowFilterId,
+  clipPathId,
+  clipPathData,
+  markerScale,
+}: {
+  battleGlowFilterId: string;
+  liveGlowFilterId: string;
+  clipPathId: string;
+  clipPathData: string;
+  markerScale: number;
+}) {
+  return (
+    <defs>
+      <filter id={battleGlowFilterId} x="-150%" y="-150%" width="400%" height="400%">
+        <feGaussianBlur stdDeviation={3.2 * markerScale} />
+      </filter>
+      <filter id={liveGlowFilterId} x="-200%" y="-200%" width="500%" height="500%">
+        <feGaussianBlur stdDeviation={4.5 * markerScale} />
+      </filter>
+      <clipPath id={clipPathId}>
+        <path d={clipPathData} />
+      </clipPath>
+    </defs>
+  );
+}
+
 export function WarMapConnectionsLayer({
   paths,
   markerScale,
@@ -101,11 +129,13 @@ export function WarMapSkirmishLayer({
   markerScale,
   onSelect,
   unfunIds,
+  battleGlowFilterId,
 }: {
   rows: SkirmishRow[];
   markerScale: number;
   onSelect?: (skirmish: SkirmishRow) => void;
   unfunIds?: Set<string>;
+  battleGlowFilterId: string;
 }) {
   const interactive = Boolean(onSelect);
   return (
@@ -144,7 +174,7 @@ export function WarMapSkirmishLayer({
           <circle
             r={6.25 * markerScale}
             fill={SKIRMISH_COLOR}
-            filter="url(#warmap-battle-glow-filter)"
+            filter={`url(#${battleGlowFilterId})`}
             className="warmap-battle-glow pointer-events-none"
           />
           <path
@@ -174,6 +204,7 @@ export function WarMapCapitalsLayer({
   hoveredId,
   markerScale,
   palette,
+  liveGlowFilterId,
   unfunBattlefieldIds,
 }: {
   ownerByBattlefield: Map<string, number>;
@@ -182,6 +213,7 @@ export function WarMapCapitalsLayer({
   hoveredId?: string | null;
   markerScale: number;
   palette: Palette;
+  liveGlowFilterId: string;
   unfunBattlefieldIds?: Set<string>;
 }) {
   return (
@@ -202,7 +234,7 @@ export function WarMapCapitalsLayer({
                 cy={battlefield.y}
                 r={baseRadius + 5 * markerScale}
                 fill={LIVE_ACTION_COLOR}
-                filter="url(#warmap-live-glow-filter)"
+                filter={`url(#${liveGlowFilterId})`}
                 className="warmap-live-glow"
               />
             ) : null}
@@ -277,11 +309,13 @@ export function WarMapActiveBattleMarkersLayer({
   battlefields,
   hoveredId,
   markerScale,
+  battleGlowFilterId,
   unfunBattlefieldIds,
 }: {
   battlefields: StaticBattlefield[];
   hoveredId?: string | null;
   markerScale: number;
+  battleGlowFilterId: string;
   unfunBattlefieldIds?: Set<string>;
 }) {
   return (
@@ -297,7 +331,7 @@ export function WarMapActiveBattleMarkersLayer({
             <circle
               r={13.5 * markerScale}
               fill={BATTLE_MARKER_COLOR}
-              filter="url(#warmap-battle-glow-filter)"
+              filter={`url(#${battleGlowFilterId})`}
               className="warmap-battle-glow"
             />
             <path

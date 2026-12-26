@@ -429,8 +429,12 @@ export function apiUrl(path: string): string {
   return `${base}${path}`;
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(apiUrl(path), { headers: { Accept: "application/json" }, cache: "no-store" });
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(apiUrl(path), {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
   let body: unknown = null;
   try {
     body = await res.json();
@@ -472,8 +476,8 @@ async function sendJson<T>(path: string, method: string, body: unknown): Promise
   return parsed as T;
 }
 
-export function fetchPushConfig(): Promise<PushConfig> {
-  return getJson<PushConfig>("/api/push/config");
+export function fetchPushConfig(signal?: AbortSignal): Promise<PushConfig> {
+  return getJson<PushConfig>("/api/push/config", signal);
 }
 
 export function subscribePush(payload: PushSubscribePayload): Promise<{ ok: boolean; state: string }> {
@@ -484,37 +488,50 @@ export function unsubscribePush(payload: PushUnsubscribePayload): Promise<{ ok: 
   return sendJson<{ ok: boolean; deleted: number }>("/api/push/subscribe", "DELETE", payload);
 }
 
-export function fetchConfig(): Promise<RuntimeConfig> {
-  return getJson<RuntimeConfig>("/api/config");
+export function fetchConfig(signal?: AbortSignal): Promise<RuntimeConfig> {
+  return getJson<RuntimeConfig>("/api/config", signal);
 }
 
-export function fetchLatest(): Promise<Snapshot | null> {
-  return getJson<Snapshot | null>("/api/latest");
+export function fetchLatest(signal?: AbortSignal): Promise<Snapshot | null> {
+  return getJson<Snapshot | null>("/api/latest", signal);
 }
 
-export function fetchHistory(range: TimeRange, warId?: string | null): Promise<HistoryResponse> {
+export function fetchHistory(
+  range: TimeRange,
+  warId?: string | null,
+  signal?: AbortSignal,
+): Promise<HistoryResponse> {
   const warQuery = warId ? `&warId=${encodeURIComponent(warId)}` : "";
-  return getJson<HistoryResponse>(`/api/history?${rangeQuery(range)}${warQuery}`);
+  return getJson<HistoryResponse>(`/api/history?${rangeQuery(range)}${warQuery}`, signal);
 }
 
-export function fetchWars(): Promise<WarHistoryListResponse> {
-  return getJson<WarHistoryListResponse>("/api/wars");
+export function fetchWars(signal?: AbortSignal): Promise<WarHistoryListResponse> {
+  return getJson<WarHistoryListResponse>("/api/wars", signal);
 }
 
-export function fetchWarHistory(warId: string): Promise<WarHistoryResponse> {
-  return getJson<WarHistoryResponse>(`/api/wars/history?warId=${encodeURIComponent(warId)}`);
+export function fetchWarHistory(warId: string, signal?: AbortSignal): Promise<WarHistoryResponse> {
+  return getJson<WarHistoryResponse>(
+    `/api/wars/history?warId=${encodeURIComponent(warId)}`,
+    signal,
+  );
 }
 
-export function fetchWarMapHistory(warId: string): Promise<WarMapHistoryResponse> {
-  return getJson<WarMapHistoryResponse>(`/api/wars/map-history?warId=${encodeURIComponent(warId)}`);
+export function fetchWarMapHistory(
+  warId: string,
+  signal?: AbortSignal,
+): Promise<WarMapHistoryResponse> {
+  return getJson<WarMapHistoryResponse>(
+    `/api/wars/map-history?warId=${encodeURIComponent(warId)}`,
+    signal,
+  );
 }
 
-export function fetchStatusLatest(): Promise<StatusLatest> {
-  return getJson<StatusLatest>("/api/status/latest");
+export function fetchStatusLatest(signal?: AbortSignal): Promise<StatusLatest> {
+  return getJson<StatusLatest>("/api/status/latest", signal);
 }
 
-export function fetchStatusTrends(range: TimeRange): Promise<StatusTrends> {
-  return getJson<StatusTrends>(`/api/status/trends?${rangeQuery(range)}`);
+export function fetchStatusTrends(range: TimeRange, signal?: AbortSignal): Promise<StatusTrends> {
+  return getJson<StatusTrends>(`/api/status/trends?${rangeQuery(range)}`, signal);
 }
 
 export function eventsUrl(): string {

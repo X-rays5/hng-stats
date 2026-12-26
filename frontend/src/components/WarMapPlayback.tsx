@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
+import { useFullscreen } from "@/hooks/useFullscreen";
+import { useMapWheelZoom } from "@/hooks/useMapWheelZoom";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import {
   WarMapActiveBattleMarkersLayer,
@@ -8,10 +10,12 @@ import {
   WarMapCityDotsLayer,
   WarMapConnectionsLayer,
   WarMapSkirmishLayer,
+  WarMapSvgDefs,
 } from "@/components/WarMapLayers";
 import type { Palette } from "@/lib/colors";
 import type { WarMapHistoryFrame, WarMapSnapshot } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { buildTerritoryGeometry } from "@/lib/territoryGeometry";
 import {
   BATTLEFIELDS_BY_ID,
   BATTLE_MARKER_COLOR,
@@ -23,15 +27,12 @@ import {
   buildConnectionPaths,
   buildOwnerByBattlefield,
   buildSkirmishRows,
-  buildTerritoryGeometry,
-  clamp,
   factionColor,
   type StaticBattlefield,
 } from "@/lib/warMap";
 import {
-  clampView,
+  dragViewAt,
   fitView,
-  zoomViewAt,
   zoomViewBy,
   type MapView,
 } from "@/lib/warMapViewport";
@@ -62,17 +63,20 @@ export function WarMapPlayback({
   error,
   palette,
 }: WarMapPlaybackProps) {
-  const clipId = `war-map-playback-clip-${useId().replace(/:/g, "")}`;
+  const playbackUid = useId().replace(/:/g, "");
+  const clipId = `war-map-playback-clip-${playbackUid}`;
+  const battleGlowFilterId = `warmap-battle-glow-${playbackUid}`;
+  const liveGlowFilterId = `warmap-live-glow-${playbackUid}`;
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [aspect, setAspect] = useState(1);
   const [view, setView] = useState<MapView>(() => fitView(1));
   const [dragging, setDragging] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const [mapWidth, setMapWidth] = useState(0);
   const mapRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<HTMLDivElement | null>(null);
+  const { fullscreen, toggleFullscreen } = useFullscreen(widgetRef);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -170,14 +174,6 @@ export function WarMapPlayback({
   }, [mapReady, fullscreen]);
 
   useEffect(() => {
-    const onFullscreenChange = () => {
-      setFullscreen(document.fullscreenElement === widgetRef.current);
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
-  }, []);
-
-  useEffect(() => {
     const element = mapRef.current;
     if (!element) return;
     if (!fullscreen) {
@@ -201,31 +197,12 @@ export function WarMapPlayback({
     setView(fitView(aspect));
   }, [aspect]);
 
-  const toggleFullscreen = () => {
-    const element = widgetRef.current;
-    if (!element) return;
-    if (document.fullscreenElement === element) {
-      void document.exitFullscreen();
-    } else {
-      void element.requestFullscreen().catch(() => {});
-    }
-  };
-
-  useEffect(() => {
-    const element = mapRef.current;
-    if (!element) return;
-    const onWheel = (event: globalThis.WheelEvent) => {
-      event.preventDefault();
-      const rect = element.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
-      const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-      const factor = event.deltaY > 0 ? 1.18 : 1 / 1.18;
-      setView((previous) => zoomViewAt(previous, aspect, factor, px, py));
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [aspect, mapReady]);
+  useMapWheelZoom({
+    mapRef,
+    aspect,
+    enabled: mapReady,
+    setView,
+  });
 
   const zoomBy = (factor: number) => {
     setView((previous) => zoomViewBy(previous, aspect, factor));
@@ -254,18 +231,7 @@ export function WarMapPlayback({
     if (!drag || drag.pointerId !== event.pointerId) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    const moveX = event.clientX - drag.startX;
-    const moveY = event.clientY - drag.startY;
-    const dx = (moveX * drag.viewWidth) / rect.width;
-    const dy = (moveY * drag.viewHeight) / rect.height;
-    setView(
-      clampView({
-        x: drag.viewX - dx,
-        y: drag.viewY - dy,
-        width: drag.viewWidth,
-        height: drag.viewHeight,
-      }),
-    );
+    setView(dragViewAt(drag, event.clientX, event.clientY, rect));
   };
 
   const endDrag = (event: PointerEvent<SVGSVGElement>) => {
@@ -344,17 +310,13 @@ export function WarMapPlayback({
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
-          <defs>
-            <filter id="warmap-battle-glow-filter" x="-150%" y="-150%" width="400%" height="400%">
-              <feGaussianBlur stdDeviation={3.2 * markerScale} />
-            </filter>
-            <filter id="warmap-live-glow-filter" x="-200%" y="-200%" width="500%" height="500%">
-              <feGaussianBlur stdDeviation={4.5 * markerScale} />
-            </filter>
-            <clipPath id={clipId}>
-              <path d={coveragePath} />
-            </clipPath>
-          </defs>
+          <WarMapSvgDefs
+            battleGlowFilterId={battleGlowFilterId}
+            liveGlowFilterId={liveGlowFilterId}
+            clipPathId={clipId}
+            clipPathData={coveragePath}
+            markerScale={markerScale}
+          />
           <image href="/warmap-background.webp" x={0} y={0} width={MAP_SIZE} height={MAP_SIZE} preserveAspectRatio="none" />
           <g opacity={0.2} clipPath={`url(#${clipId})`}>
             {PLAYBACK_BATTLEFIELDS.map((battlefield, i) => (
@@ -375,15 +337,24 @@ export function WarMapPlayback({
             markerScale={markerScale}
             palette={palette}
           />
-          <WarMapSkirmishLayer rows={skirmishRows} markerScale={markerScale} />
+          <WarMapSkirmishLayer
+            rows={skirmishRows}
+            markerScale={markerScale}
+            battleGlowFilterId={battleGlowFilterId}
+          />
           <WarMapCapitalsLayer
             ownerByBattlefield={ownerByBattlefield}
             activeBattles={activeBattles}
             actionGames={actionGames}
             markerScale={markerScale}
             palette={palette}
+            liveGlowFilterId={liveGlowFilterId}
           />
-          <WarMapActiveBattleMarkersLayer battlefields={activeBattleMarkers} markerScale={markerScale} />
+          <WarMapActiveBattleMarkersLayer
+            battlefields={activeBattleMarkers}
+            markerScale={markerScale}
+            battleGlowFilterId={battleGlowFilterId}
+          />
           {[...actionGames.entries()].map(([battlefieldId, game]) => {
             const battlefield = BATTLEFIELDS_BY_ID.get(battlefieldId);
             if (!battlefield || CAPITAL_IDS.has(battlefieldId)) return null;

@@ -12,7 +12,7 @@ import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
 import { StatGridSkeleton } from "@/components/StatGridSkeleton";
 import { StatusBanner } from "@/components/StatusBanner";
-import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { TimeSeriesChart, seriesDef } from "@/components/TimeSeriesChart";
 import type { HistoryResponse, Snapshot, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { formatAverage, formatNumber } from "@/lib/format";
@@ -82,55 +82,51 @@ export function Dashboard({
   }, [rows]);
   const pointMeta = rows.length > 0 ? `${rows.length} PTS` : undefined;
 
-  const series = (key: string, label: string, color: string, dashed = false, suffix?: string): SeriesDef => ({
-    key,
-    label,
-    color,
-    dashed,
-    suffix,
-  });
-
-  const activeSeries = [
-    series("totalOnline", "Total online", palette.accent),
-    series("playersInWar", "Players in war", palette.neutral, true),
-  ];
-  const factionOnlineSeries = [
-    ...FACTIONS.map((f) => series(factionField(f.key, "Online"), f.label, factionColor(palette, f.key))),
-    series("noFactionOnline", "No faction", palette.neutralSoft, true),
-  ];
-  const factionWarSeries = FACTIONS.map((f) =>
-    series(factionField(f.key, "WarPlayers"), f.label, factionColor(palette, f.key)),
-  );
-  const battlefieldSeries = FACTIONS.map((f) =>
-    series(factionField(f.key, "Battlefields"), f.label, factionColor(palette, f.key)),
-  );
-
-  const explorerMetrics: ExplorerMetric[] = [
-    {
-      id: "faction-online",
-      tag: "02",
-      label: "Faction Online",
-      description: "Online players by game faction plus players outside a faction.",
-      series: factionOnlineSeries,
-      summary: { mode: "sum", label: "Latest total online" },
-    },
-    {
-      id: "war-signups",
-      tag: "03",
-      label: "Faction War Signups",
-      description: "War signups and current share by faction.",
-      series: factionWarSeries,
-      summary: { mode: "sum", label: "Latest total signups" },
-    },
-    {
-      id: "battlefields",
-      tag: "04",
-      label: "Battlefields Controlled",
-      description: "Battlefield control over the selected range.",
-      series: battlefieldSeries,
-      summary: { mode: "sum", label: "Latest total battlefields" },
-    },
-  ];
+  const { activeSeries, explorerMetrics } = useMemo(() => {
+    const activeSeries = [
+      seriesDef("totalOnline", "Total online", palette.accent),
+      seriesDef("playersInWar", "Players in war", palette.neutral, true),
+    ];
+    const factionOnlineSeries = [
+      ...FACTIONS.map((f) =>
+        seriesDef(factionField(f.key, "Online"), f.label, factionColor(palette, f.key)),
+      ),
+      seriesDef("noFactionOnline", "No faction", palette.neutralSoft, true),
+    ];
+    const factionWarSeries = FACTIONS.map((f) =>
+      seriesDef(factionField(f.key, "WarPlayers"), f.label, factionColor(palette, f.key)),
+    );
+    const battlefieldSeries = FACTIONS.map((f) =>
+      seriesDef(factionField(f.key, "Battlefields"), f.label, factionColor(palette, f.key)),
+    );
+    const explorerMetrics: ExplorerMetric[] = [
+      {
+        id: "faction-online",
+        tag: "02",
+        label: "Faction Online",
+        description: "Online players by game faction plus players outside a faction.",
+        series: factionOnlineSeries,
+        summary: { mode: "sum", label: "Latest total online" },
+      },
+      {
+        id: "war-signups",
+        tag: "03",
+        label: "Faction War Signups",
+        description: "War signups and current share by faction.",
+        series: factionWarSeries,
+        summary: { mode: "sum", label: "Latest total signups" },
+      },
+      {
+        id: "battlefields",
+        tag: "04",
+        label: "Battlefields Controlled",
+        description: "Battlefield control over the selected range.",
+        series: battlefieldSeries,
+        summary: { mode: "sum", label: "Latest total battlefields" },
+      },
+    ];
+    return { activeSeries, explorerMetrics };
+  }, [palette]);
 
   const waitingText =
     monitor?.waiting.avgWait !== null && monitor?.waiting.avgWait !== undefined

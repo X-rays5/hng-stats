@@ -1,4 +1,3 @@
-import { Delaunay } from "d3-delaunay";
 import warMapData from "@/data/warMap.json";
 import type { Palette } from "@/lib/colors";
 import type {
@@ -91,6 +90,32 @@ export interface BattleLineLocation {
   isDefensePool: boolean;
 }
 
+interface IndexedConnection {
+  connection: StaticConnection;
+  role: "from" | "to";
+}
+
+const CONNECTIONS_BY_BATTLEFIELD_ACCESS_POINT = new Map<string, IndexedConnection>();
+
+function accessPointKey(battlefieldId: string, accessPointTemplateId: string): string {
+  return `${battlefieldId}|${accessPointTemplateId}`;
+}
+
+for (const connection of MAP_DATA.connections ?? []) {
+  if (connection.fromAccessPointTemplateId) {
+    const key = accessPointKey(connection.from, connection.fromAccessPointTemplateId);
+    if (!CONNECTIONS_BY_BATTLEFIELD_ACCESS_POINT.has(key)) {
+      CONNECTIONS_BY_BATTLEFIELD_ACCESS_POINT.set(key, { connection, role: "from" });
+    }
+  }
+  if (connection.toAccessPointTemplateId) {
+    const key = accessPointKey(connection.to, connection.toAccessPointTemplateId);
+    if (!CONNECTIONS_BY_BATTLEFIELD_ACCESS_POINT.has(key)) {
+      CONNECTIONS_BY_BATTLEFIELD_ACCESS_POINT.set(key, { connection, role: "to" });
+    }
+  }
+}
+
 export function resolveBattleLine(
   battlefieldId: string,
   accessPointTemplateId: string,
@@ -105,33 +130,24 @@ export function resolveBattleLine(
       isDefensePool: true,
     };
   }
-  for (const connection of MAP_DATA.connections ?? []) {
-    if (
-      connection.from === battlefieldId &&
-      connection.fromAccessPointTemplateId === accessPointTemplateId
-    ) {
-      return {
-        accessPointTemplateId,
-        lineId: connection.id,
-        abbr: connection.fromAccessPointAbbr ?? "?",
-        neighborId: connection.to,
-        neighborName: BATTLEFIELDS_BY_ID.get(connection.to)?.name ?? connection.to,
-        isDefensePool: false,
-      };
-    }
-    if (
-      connection.to === battlefieldId &&
-      connection.toAccessPointTemplateId === accessPointTemplateId
-    ) {
-      return {
-        accessPointTemplateId,
-        lineId: connection.id,
-        abbr: connection.toAccessPointAbbr ?? "?",
-        neighborId: connection.from,
-        neighborName: BATTLEFIELDS_BY_ID.get(connection.from)?.name ?? connection.from,
-        isDefensePool: false,
-      };
-    }
+  const indexed = CONNECTIONS_BY_BATTLEFIELD_ACCESS_POINT.get(
+    accessPointKey(battlefieldId, accessPointTemplateId),
+  );
+  if (indexed) {
+    const { connection, role } = indexed;
+    const neighborId = role === "from" ? connection.to : connection.from;
+    const abbr =
+      role === "from"
+        ? connection.fromAccessPointAbbr ?? "?"
+        : connection.toAccessPointAbbr ?? "?";
+    return {
+      accessPointTemplateId,
+      lineId: connection.id,
+      abbr,
+      neighborId,
+      neighborName: BATTLEFIELDS_BY_ID.get(neighborId)?.name ?? neighborId,
+      isDefensePool: false,
+    };
   }
   return {
     accessPointTemplateId,
@@ -144,7 +160,6 @@ export function resolveBattleLine(
 }
 
 export const MAP_SIZE = MAP_DATA.mapSize;
-export const MAX_COVERAGE_EDGE = 80;
 export const BATTLE_MARKER_COLOR = "#ff4d00";
 export const LIVE_ACTION_COLOR = "#00e5ff";
 export const SKIRMISH_COLOR = "#ffd400";
@@ -207,35 +222,6 @@ export function factionColor(palette: Palette, templateId: number): string {
   if (templateId === 2) return palette.de;
   if (templateId === 3) return palette.su;
   return palette.neutralSoft;
-}
-
-function pointDistance(a: StaticBattlefield, b: StaticBattlefield): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-export function buildTerritoryGeometry(battlefields: StaticBattlefield[]): {
-  cellPaths: string[];
-  coveragePath: string;
-} {
-  const points = battlefields.map(
-    (battlefield) => [battlefield.x, battlefield.y] as [number, number],
-  );
-  const delaunay = Delaunay.from(points);
-  const voronoi = delaunay.voronoi([0, 0, MAP_SIZE, MAP_SIZE]);
-  const fragments: string[] = [];
-  for (let index = 0; index < delaunay.triangles.length; index += 3) {
-    const a = battlefields[delaunay.triangles[index]];
-    const b = battlefields[delaunay.triangles[index + 1]];
-    const c = battlefields[delaunay.triangles[index + 2]];
-    const maxEdge = Math.max(pointDistance(a, b), pointDistance(b, c), pointDistance(c, a));
-    if (maxEdge <= MAX_COVERAGE_EDGE) {
-      fragments.push(`M${a.x} ${a.y}L${b.x} ${b.y}L${c.x} ${c.y}Z`);
-    }
-  }
-  return {
-    cellPaths: battlefields.map((_, index) => voronoi.renderCell(index) ?? ""),
-    coveragePath: fragments.join(""),
-  };
 }
 
 export function buildOwnerByBattlefield(

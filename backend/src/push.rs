@@ -3,7 +3,7 @@ use aes_gcm::{Aes128Gcm, Nonce};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use diesel::sql_types::{BigInt, Nullable, Text};
+use diesel::sql_types::{Array, BigInt, Nullable, Text};
 use diesel_async::RunQueryDsl;
 use hkdf::Hkdf;
 use p256::PublicKey;
@@ -16,6 +16,7 @@ use rand::rngs::OsRng;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
+use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{info, warn};
@@ -25,9 +26,12 @@ use crate::db::{DbPool, get_latest_snapshot};
 use crate::models::{Snapshot, WarMapSnapshot};
 use crate::state::AppState;
 
-const PUSH_ROW_LIMIT: i64 = 5_000;
+const PUSH_PAGE_SIZE: i64 = 1_000;
+const PUSH_MAX_PER_ENDPOINT: i64 = 64;
+const PUSH_MAX_TOTAL: i64 = 50_000;
 const PUSH_RECORD_SIZE: u32 = 4096;
 const PUSH_ENDPOINT_MAX_LEN: usize = 2048;
+const PUSH_SEND_CONCURRENCY: usize = 16;
 
 #[derive(Clone)]
 pub struct PushClient {
@@ -35,9 +39,10 @@ pub struct PushClient {
     public_key_bytes: Vec<u8>,
     private_key_bytes: Vec<u8>,
     subject: String,
+    http: reqwest::Client,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PushKeys {
     pub p256dh: String,
@@ -131,11 +136,26 @@ impl PushClient {
             .filter(|value| !value.is_empty())
             .unwrap_or("mailto:admin@sunrise.scheenen.dev")
             .to_string();
+        // Re-validate the stored endpoint at send time as defense in depth.
+        let http = match reqwest::Client::builder()
+            .user_agent("hng-stats/0.1")
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+        {
+            Ok(client) => client,
+            Err(err) => {
+                warn!(error = %err, "Failed to build push HTTP client; background push disabled");
+                return None;
+            }
+        };
         Some(Self {
             public_key_b64: public_key.to_string(),
             public_key_bytes,
             private_key_bytes,
             subject,
+            http,
         })
     }
 
@@ -143,22 +163,18 @@ impl PushClient {
         &self.public_key_b64
     }
 
-    pub async fn send(
-        &self,
-        http: &reqwest::Client,
-        row: &PushSubscriptionRow,
-        payload: &Value,
-    ) -> Result<u16> {
+    pub async fn send(&self, row: &PushSubscriptionRow, payload: &Value) -> Result<u16> {
+        validate_push_endpoint(&row.endpoint)?;
         let message = serde_json::to_vec(payload)?;
         let (body, authorization) = build_encrypted_push(self, row, &message)?;
-        let response = http
+        let response = self
+            .http
             .post(&row.endpoint)
             .header("Authorization", authorization)
             .header("Content-Encoding", "aes128gcm")
             .header("TTL", "3600")
             .header("Urgency", "high")
             .header("Content-Type", "application/octet-stream")
-            .timeout(Duration::from_secs(12))
             .body(body)
             .send()
             .await
@@ -167,18 +183,58 @@ impl PushClient {
     }
 }
 
-pub fn validate_subscribe_request(req: &PushSubscribeRequest) -> Result<()> {
-    let endpoint = req.endpoint.trim();
-    if endpoint.len() < 12
-        || endpoint.len() > PUSH_ENDPOINT_MAX_LEN
-        || !endpoint.starts_with("https://")
-    {
+fn is_allowed_push_host(host: &str) -> bool {
+    host == "fcm.googleapis.com"
+        || host == "web.push.apple.com"
+        || host.ends_with(".push.apple.com")
+        || host == "push.services.mozilla.com"
+        || host.ends_with(".push.services.mozilla.com")
+        || host.ends_with(".notify.windows.com")
+}
+
+fn validate_push_endpoint(endpoint: &str) -> Result<()> {
+    if endpoint.len() < 12 || endpoint.len() > PUSH_ENDPOINT_MAX_LEN {
         bail!("Invalid push endpoint");
     }
+    let url = reqwest::Url::parse(endpoint).map_err(|_| anyhow!("Invalid push endpoint"))?;
+    if url.scheme() != "https" {
+        bail!("Invalid push endpoint");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("Invalid push endpoint");
+    }
+    if url.port().is_some_and(|port| port != 443) {
+        bail!("Invalid push endpoint");
+    }
+    if url.fragment().is_some() {
+        bail!("Invalid push endpoint");
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("Invalid push endpoint"))?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if host.is_empty() || !is_allowed_push_host(&host) {
+        bail!("Invalid push endpoint");
+    }
+    Ok(())
+}
+
+fn valid_safe_id(value: &str, max_len: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max_len
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+pub fn validate_subscribe_request(req: &PushSubscribeRequest) -> Result<()> {
+    validate_push_endpoint(req.endpoint.trim())?;
     let p256dh = URL_SAFE_NO_PAD
         .decode(req.keys.p256dh.trim())
         .map_err(|_| anyhow!("Invalid p256dh key"))?;
-    if p256dh.len() != 65 || p256dh[0] != 4 {
+    if p256dh.len() != 65 || p256dh[0] != 4 || PublicKey::from_sec1_bytes(&p256dh).is_err() {
         bail!("Invalid p256dh key");
     }
     let auth = URL_SAFE_NO_PAD
@@ -188,34 +244,27 @@ pub fn validate_subscribe_request(req: &PushSubscribeRequest) -> Result<()> {
         bail!("Invalid auth secret");
     }
     let battlefield_id = req.battlefield_id.trim();
-    if battlefield_id.is_empty() || battlefield_id.len() > 128 {
+    if !valid_safe_id(battlefield_id, 128) {
         bail!("Invalid battlefieldId");
     }
     let name = req.battlefield_name.trim();
-    if name.is_empty() || name.len() > 200 {
+    if name.is_empty() || name.len() > 200 || name.chars().any(|c| c.is_control()) {
         bail!("Invalid battlefieldName");
     }
-    if req
-        .war_id
-        .as_deref()
-        .is_some_and(|war_id| war_id.len() > 200)
-    {
-        bail!("Invalid warId");
+    if let Some(war_id) = req.war_id.as_deref().map(str::trim) {
+        if !war_id.is_empty() && !valid_safe_id(war_id, 200) {
+            bail!("Invalid warId");
+        }
     }
     Ok(())
 }
 
 pub fn validate_unsubscribe_request(req: &PushUnsubscribeRequest) -> Result<()> {
-    let endpoint = req.endpoint.trim();
-    if endpoint.is_empty() || endpoint.len() > PUSH_ENDPOINT_MAX_LEN {
-        bail!("Invalid push endpoint");
-    }
-    if req
-        .battlefield_id
-        .as_deref()
-        .is_some_and(|id| id.is_empty() || id.len() > 128)
-    {
-        bail!("Invalid battlefieldId");
+    validate_push_endpoint(req.endpoint.trim())?;
+    if let Some(id) = req.battlefield_id.as_deref().map(str::trim) {
+        if !id.is_empty() && !valid_safe_id(id, 128) {
+            bail!("Invalid battlefieldId");
+        }
     }
     Ok(())
 }
@@ -244,16 +293,27 @@ pub async fn latest_snapshot_for_push(state: &AppState) -> Option<Snapshot> {
     get_latest_snapshot(&state.pool).await.ok().flatten()
 }
 
-pub async fn load_subscriptions(pool: &DbPool) -> Result<Vec<PushSubscriptionRow>> {
+#[derive(diesel::QueryableByName)]
+struct CountRow {
+    #[diesel(sql_type = BigInt)]
+    count: i64,
+}
+
+async fn load_subscriptions_page(
+    pool: &DbPool,
+    after_id: i64,
+    limit: i64,
+) -> Result<Vec<PushSubscriptionRow>> {
     let mut conn = pool
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
     let rows = diesel::sql_query(
         "SELECT id, endpoint, p256dh, auth, battlefield_id, battlefield_name, war_id, state
-         FROM push_subscriptions ORDER BY id ASC LIMIT $1",
+         FROM push_subscriptions WHERE id > $1 ORDER BY id ASC LIMIT $2",
     )
-    .bind::<BigInt, _>(PUSH_ROW_LIMIT)
+    .bind::<BigInt, _>(after_id)
+    .bind::<BigInt, _>(limit)
     .load::<PushSubscriptionRow>(&mut conn)
     .await
     .map_err(|e| anyhow!("load push subscriptions failed: {e}"))?;
@@ -275,6 +335,25 @@ pub async fn upsert_subscription(
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let existing: CountRow = diesel::sql_query(
+        "SELECT COUNT(*)::bigint AS count FROM push_subscriptions
+         WHERE endpoint = $1 AND battlefield_id = $2",
+    )
+    .bind::<Text, _>(endpoint)
+    .bind::<Text, _>(battlefield_id)
+    .get_result(&mut conn)
+    .await
+    .map_err(|e| anyhow!("push subscription lookup failed: {e}"))?;
+    if existing.count == 0 {
+        let total: CountRow =
+            diesel::sql_query("SELECT COUNT(*)::bigint AS count FROM push_subscriptions")
+                .get_result(&mut conn)
+                .await
+                .map_err(|e| anyhow!("push subscription count failed: {e}"))?;
+        if total.count >= PUSH_MAX_TOTAL {
+            bail!("Push subscription capacity reached");
+        }
+    }
     let row = diesel::sql_query(
         "INSERT INTO push_subscriptions
             (endpoint, p256dh, auth, battlefield_id, battlefield_name, war_id, state, created_at, updated_at)
@@ -299,6 +378,22 @@ pub async fn upsert_subscription(
     .get_result::<PushSubscriptionRow>(&mut conn)
     .await
     .map_err(|e| anyhow!("upsert push subscription failed: {e}"))?;
+    // Keep a single browser endpoint bounded across battlefield churn.
+    diesel::sql_query(
+        "DELETE FROM push_subscriptions
+         WHERE endpoint = $1
+           AND id NOT IN (
+               SELECT id FROM push_subscriptions
+               WHERE endpoint = $1
+               ORDER BY updated_at DESC, id DESC
+               LIMIT $2
+           )",
+    )
+    .bind::<Text, _>(endpoint)
+    .bind::<BigInt, _>(PUSH_MAX_PER_ENDPOINT)
+    .execute(&mut conn)
+    .await
+    .map_err(|e| anyhow!("push subscription trim failed: {e}"))?;
     Ok(row)
 }
 
@@ -329,32 +424,40 @@ pub async fn delete_subscription(
     Ok(deleted)
 }
 
-async fn mark_subscription_state(pool: &DbPool, id: i64, state: &str) -> Result<()> {
+async fn update_subscription_states(pool: &DbPool, ids: &[i64], state: &str) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let now = chrono::Utc::now().timestamp_millis();
     let mut conn = pool
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    diesel::sql_query("UPDATE push_subscriptions SET state = $1, updated_at = $2 WHERE id = $3")
-        .bind::<Text, _>(state)
-        .bind::<BigInt, _>(now)
-        .bind::<BigInt, _>(id)
-        .execute(&mut conn)
-        .await
-        .map_err(|e| anyhow!("update push subscription state failed: {e}"))?;
+    diesel::sql_query(
+        "UPDATE push_subscriptions SET state = $1, updated_at = $2 WHERE id = ANY($3)",
+    )
+    .bind::<Text, _>(state)
+    .bind::<BigInt, _>(now)
+    .bind::<Array<BigInt>, _>(ids.to_vec())
+    .execute(&mut conn)
+    .await
+    .map_err(|e| anyhow!("update push subscription states failed: {e}"))?;
     Ok(())
 }
 
-async fn delete_subscription_by_id(pool: &DbPool, id: i64) -> Result<()> {
+async fn delete_subscription_ids(pool: &DbPool, ids: &[i64]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let mut conn = pool
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    diesel::sql_query("DELETE FROM push_subscriptions WHERE id = $1")
-        .bind::<BigInt, _>(id)
+    diesel::sql_query("DELETE FROM push_subscriptions WHERE id = ANY($1)")
+        .bind::<Array<BigInt>, _>(ids.to_vec())
         .execute(&mut conn)
         .await
-        .map_err(|e| anyhow!("delete push subscription failed: {e}"))?;
+        .map_err(|e| anyhow!("delete push subscriptions failed: {e}"))?;
     Ok(())
 }
 
@@ -469,9 +572,8 @@ pub fn spawn_worker(state: AppState) {
     }
     tokio::spawn(async move {
         let mut events = state.events.subscribe();
-        if let Err(err) = process_transitions(&state).await {
-            warn!(error = %err, "Initial battle push check failed");
-        }
+        let mut last_signature: Option<String> = None;
+        last_signature = run_transition_check(state.clone(), last_signature).await;
         let mut interval = tokio::time::interval(Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         interval.tick().await;
@@ -482,67 +584,121 @@ pub fn spawn_worker(state: AppState) {
                     match event {
                         Ok(event) => {
                             if event.kind == "live" || event.kind == "snapshot" {
-                                if let Err(err) = process_transitions(&state).await {
-                                    warn!(error = %err, "Battle push check failed");
-                                }
+                                last_signature = run_transition_check(state.clone(), last_signature).await;
                             }
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            if let Err(err) = process_transitions(&state).await {
-                                warn!(error = %err, "Battle push check failed after lag");
-                            }
+                            last_signature = run_transition_check(state.clone(), last_signature).await;
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     }
                 }
                 _ = interval.tick() => {
-                    if let Err(err) = process_transitions(&state).await {
-                        warn!(error = %err, "Scheduled battle push check failed");
-                    }
+                    last_signature = run_transition_check(state.clone(), last_signature).await;
                 }
             }
         }
     });
 }
 
-async fn process_transitions(state: &AppState) -> Result<()> {
-    let Some(snapshot) = latest_snapshot_for_push(state).await else {
-        return Ok(());
-    };
-    let Some(war_map) = snapshot.war_map.as_ref() else {
-        return Ok(());
-    };
+async fn run_transition_check(state: AppState, last_signature: Option<String>) -> Option<String> {
+    let snapshot = latest_snapshot_for_push(&state).await?;
+    let war_map = snapshot.war_map.as_ref()?;
+    let active_war_id = snapshot
+        .wars
+        .first()
+        .map(|war| war.id.as_str())
+        .unwrap_or("");
+    let signature = format!(
+        "{active_war_id}:{}",
+        serde_json::to_string(war_map).unwrap_or_default()
+    );
+    if last_signature.as_deref() == Some(signature.as_str()) {
+        return last_signature;
+    }
+    match process_transitions(&state, &snapshot, war_map).await {
+        Ok(()) => Some(signature),
+        Err(err) => {
+            warn!(error = %err, "Battle push transition check failed");
+            last_signature
+        }
+    }
+}
+
+async fn process_transitions(
+    state: &AppState,
+    snapshot: &Snapshot,
+    war_map: &WarMapSnapshot,
+) -> Result<()> {
     let active_war_id = snapshot.wars.first().map(|war| war.id.as_str());
-    let subscriptions = load_subscriptions(&state.pool).await?;
-    for row in subscriptions {
-        let next_state = if row
-            .war_id
-            .as_deref()
-            .is_some_and(|war_id| active_war_id.is_some_and(|active| war_id != active))
-        {
-            "ended"
-        } else {
-            let Some(resolved) = resolve_battle_state(war_map, &row.battlefield_id) else {
-                continue;
+    let mut last_id = 0i64;
+    let mut state_updates: HashMap<&'static str, Vec<i64>> = HashMap::new();
+    let mut delete_ids: Vec<i64> = Vec::new();
+    let mut notifications: Vec<(PushSubscriptionRow, &'static str)> = Vec::new();
+    loop {
+        let page = load_subscriptions_page(&state.pool, last_id, PUSH_PAGE_SIZE).await?;
+        if page.is_empty() {
+            break;
+        }
+        last_id = page.last().map(|row| row.id).unwrap_or(last_id);
+        for row in page {
+            let next_state = if row
+                .war_id
+                .as_deref()
+                .is_some_and(|war_id| active_war_id.is_some_and(|active| war_id != active))
+            {
+                "ended"
+            } else {
+                let Some(resolved) = resolve_battle_state(war_map, &row.battlefield_id) else {
+                    continue;
+                };
+                resolved
             };
-            resolved
-        };
-        if next_state == row.state {
-            continue;
+            if next_state == row.state {
+                continue;
+            }
+            match next_state {
+                "ending" if row.state != "ending" && row.state != "ended" => {
+                    state_updates.entry("ending").or_default().push(row.id);
+                    notifications.push((row, "ending"));
+                }
+                "ended" => {
+                    delete_ids.push(row.id);
+                    notifications.push((row, "ended"));
+                }
+                other => {
+                    state_updates.entry(other).or_default().push(row.id);
+                }
+            }
         }
-        match next_state {
-            "ending" if row.state != "ending" && row.state != "ended" => {
-                mark_subscription_state(&state.pool, row.id, "ending").await?;
-                notify_battle(state, &row, "ending").await;
-            }
-            "ended" => {
-                delete_subscription_by_id(&state.pool, row.id).await?;
-                notify_battle(state, &row, "ended").await;
-            }
-            other => {
-                mark_subscription_state(&state.pool, row.id, other).await?;
-            }
+    }
+    let mut db_error: Option<anyhow::Error> = None;
+    for (next_state, ids) in &state_updates {
+        if let Err(err) = update_subscription_states(&state.pool, ids, next_state).await {
+            db_error.get_or_insert(err);
         }
+    }
+    if let Err(err) = delete_subscription_ids(&state.pool, &delete_ids).await {
+        db_error.get_or_insert(err);
+    }
+    if !notifications.is_empty() {
+        let state = AppState::clone(state);
+        let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(PUSH_SEND_CONCURRENCY));
+        let mut tasks = tokio::task::JoinSet::new();
+        for (row, next_state) in notifications {
+            let state = AppState::clone(&state);
+            let permits = permits.clone();
+            tasks.spawn(async move {
+                let Ok(_permit) = permits.acquire_owned().await else {
+                    return;
+                };
+                notify_battle(&state, &row, next_state).await;
+            });
+        }
+        while tasks.join_next().await.is_some() {}
+    }
+    if let Some(err) = db_error {
+        return Err(err);
     }
     Ok(())
 }
@@ -570,7 +726,7 @@ async fn notify_battle(state: &AppState, row: &PushSubscriptionRow, next_state: 
         "battlefieldId": row.battlefield_id,
         "state": next_state,
     });
-    match push.send(&state.http_client, row, &payload).await {
+    match push.send(row, &payload).await {
         Ok(status) if (200..300).contains(&status) => {
             info!(
                 battlefield_id = %row.battlefield_id,
@@ -719,5 +875,77 @@ mod tests {
         assert_eq!(resolve_battle_state(&war_map, "2"), Some("running"));
         assert_eq!(resolve_battle_state(&war_map, "3"), Some("ending"));
         assert_eq!(resolve_battle_state(&war_map, "4"), Some("ended"));
+    }
+
+    #[test]
+    fn validates_subscribe_keys_and_ids() {
+        let receiver_secret = EphemeralSecret::random(&mut OsRng);
+        let receiver_public = receiver_secret.public_key().to_encoded_point(false);
+        let mut auth_secret = [0u8; 16];
+        OsRng.fill_bytes(&mut auth_secret);
+        let valid = PushSubscribeRequest {
+            endpoint: "https://fcm.googleapis.com/fcm/send/abc".to_string(),
+            keys: PushKeys {
+                p256dh: URL_SAFE_NO_PAD.encode(receiver_public.as_bytes()),
+                auth: URL_SAFE_NO_PAD.encode(auth_secret),
+            },
+            battlefield_id: "123".to_string(),
+            battlefield_name: "Test City".to_string(),
+            war_id: Some("war-1".to_string()),
+        };
+        assert!(validate_subscribe_request(&valid).is_ok());
+
+        let mut bad_curve = PushSubscribeRequest {
+            endpoint: valid.endpoint.clone(),
+            keys: PushKeys {
+                p256dh: URL_SAFE_NO_PAD.encode([&[4u8][..], &[0u8; 64][..]].concat()),
+                auth: valid.keys.auth.clone(),
+            },
+            battlefield_id: valid.battlefield_id.clone(),
+            battlefield_name: valid.battlefield_name.clone(),
+            war_id: valid.war_id.clone(),
+        };
+        assert!(validate_subscribe_request(&bad_curve).is_err());
+
+        bad_curve.keys = valid.keys.clone();
+        bad_curve.battlefield_id = "bad/id".to_string();
+        assert!(validate_subscribe_request(&bad_curve).is_err());
+
+        bad_curve.battlefield_id = valid.battlefield_id.clone();
+        bad_curve.battlefield_name = "bad\nname".to_string();
+        assert!(validate_subscribe_request(&bad_curve).is_err());
+    }
+
+    #[test]
+    fn validates_push_endpoint_targets() {
+        for bad in [
+            "http://fcm.googleapis.com/fcm/send/abc",
+            "https://localhost/push",
+            "https://127.0.0.1/push",
+            "https://[::1]/push",
+            "https://push.example.com/send",
+            "https://push.example.com:8443/send",
+            "https://user:pass@fcm.googleapis.com/send",
+            "https://printer.local/push",
+            "https://service.internal/push",
+            "https://fcm.googleapis.com.evil.example/send",
+            "https://fcm.googleapis.com/fcm/send/abc#frag",
+        ] {
+            assert!(
+                validate_push_endpoint(bad).is_err(),
+                "endpoint should be rejected: {bad}"
+            );
+        }
+        for good in [
+            "https://fcm.googleapis.com/fcm/send/abc",
+            "https://updates.push.services.mozilla.com/wpush/v2/abc",
+            "https://wns2-par02p.notify.windows.com/w/?token=abc",
+            "https://web.push.apple.com/abc",
+        ] {
+            assert!(
+                validate_push_endpoint(good).is_ok(),
+                "endpoint should be accepted: {good}"
+            );
+        }
     }
 }

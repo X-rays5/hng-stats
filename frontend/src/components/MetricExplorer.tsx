@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { AnimatedValue } from "@/components/ui/animated-value";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -91,7 +91,7 @@ function summarySuffixFor(metric: ExplorerMetric): string {
  * chart. Supports optional grouping (e.g. Territory/Battles/Losses/Command) while
  * keeping the currently selected metric stable when switching views.
  */
-export function MetricExplorer({
+export const MetricExplorer = memo(function MetricExplorer({
   title,
   eyebrow = "Trend explorer",
   metrics,
@@ -322,4 +322,4 @@ export function MetricExplorer({
       </CardContent>
     </Card>
   );
-}
+});

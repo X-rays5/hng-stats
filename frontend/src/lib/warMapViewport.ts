@@ -37,6 +37,32 @@ export function clampView(view: MapView): MapView {
   };
 }
 
+export interface DragViewStart {
+  startX: number;
+  startY: number;
+  viewX: number;
+  viewY: number;
+  viewWidth: number;
+  viewHeight: number;
+}
+
+/** Computes the clamped map view after dragging from a pointer start position. */
+export function dragViewAt(
+  drag: DragViewStart,
+  clientX: number,
+  clientY: number,
+  rect: { width: number; height: number },
+): MapView {
+  const dx = ((clientX - drag.startX) * drag.viewWidth) / rect.width;
+  const dy = ((clientY - drag.startY) * drag.viewHeight) / rect.height;
+  return clampView({
+    x: drag.viewX - dx,
+    y: drag.viewY - dy,
+    width: drag.viewWidth,
+    height: drag.viewHeight,
+  });
+}
+
 export function zoomViewAt(
   view: MapView,
   aspect: number,

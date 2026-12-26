@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   Ban,
   ChevronDown,
@@ -225,7 +233,9 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
       updatedAt: number,
     ) => {
       if (!ADVISOR_UNIT_TYPES.some((unit) => unit.id === unitTypeId)) return;
-      const key = `${factionTemplateId}:${candidateId}`;
+      const normalizedWarId =
+        typeof warId === "string" && warId.length > 0 ? warId.slice(0, 200) : "live";
+      const key = `${factionTemplateId}:${normalizedWarId}:${candidateId}`;
       let commitment = byKey.get(key);
       if (!commitment) {
         commitment = {
@@ -234,7 +244,7 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
           candidateId,
           title,
           ats: [],
-          ...(typeof warId === "string" && warId.length > 0 ? { warId } : {}),
+          warId: normalizedWarId,
           createdAt,
           updatedAt,
         };
@@ -256,18 +266,27 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
         continue;
       }
       if (typeof value.candidateId !== "string" || value.candidateId.length === 0) continue;
+      if (value.candidateId.length > 300) continue;
       if (typeof value.title !== "string" || value.title.length === 0) continue;
-      const createdAt = typeof value.createdAt === "number" ? value.createdAt : Date.now();
-      const updatedAt = typeof value.updatedAt === "number" ? value.updatedAt : createdAt;
+      const title = value.title.slice(0, 240);
+      const createdAt =
+        typeof value.createdAt === "number" && Number.isFinite(value.createdAt)
+          ? value.createdAt
+          : Date.now();
+      const updatedAt =
+        typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)
+          ? value.updatedAt
+          : createdAt;
       if (Array.isArray(value.ats)) {
         for (const rawAt of value.ats.slice(0, 50)) {
           if (!rawAt || typeof rawAt !== "object") continue;
           const at = rawAt as Record<string, unknown>;
           if (typeof at.unitTypeId !== "string") continue;
-          const requested = Math.min(
-            999,
-            Math.max(1, Math.round(typeof at.requested === "number" ? at.requested : 1)),
-          );
+          const requestedValue =
+            typeof at.requested === "number" && Number.isFinite(at.requested)
+              ? at.requested
+              : 1;
+          const requested = Math.min(999, Math.max(1, Math.round(requestedValue)));
           const atCount =
             typeof at.atCount === "number" && Number.isFinite(at.atCount)
               ? Math.min(999, Math.max(0, Math.round(at.atCount)))
@@ -275,7 +294,7 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
           addAt(
             value.factionTemplateId,
             value.candidateId,
-            value.title,
+            title,
             at.unitTypeId,
             requested,
             atCount,
@@ -285,10 +304,11 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
           );
         }
       } else if (typeof value.unitTypeId === "string") {
-        const requested = Math.min(
-          999,
-          Math.max(1, Math.round(typeof value.requested === "number" ? value.requested : 1)),
-        );
+        const requestedValue =
+          typeof value.requested === "number" && Number.isFinite(value.requested)
+            ? value.requested
+            : 1;
+        const requested = Math.min(999, Math.max(1, Math.round(requestedValue)));
         const rawAtCount =
           typeof value.atCount === "number"
             ? value.atCount
@@ -303,7 +323,7 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
         addAt(
           value.factionTemplateId,
           value.candidateId,
-          value.title,
+          title,
           value.unitTypeId,
           requested,
           atCount,
@@ -327,10 +347,12 @@ function readStoredLineExclusions(): AdvisorLineExclusions {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: AdvisorLineExclusions = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>).slice(0, 500)) {
       if (!Array.isArray(value)) continue;
+      if (key.length > 400) continue;
       const ids = value.filter(
-        (entry): entry is string => typeof entry === "string" && entry.length > 0,
+        (entry): entry is string =>
+          typeof entry === "string" && entry.length > 0 && entry.length <= 120,
       );
       if (ids.length > 0) out[key] = [...new Set(ids)].slice(0, 50);
     }
@@ -347,7 +369,16 @@ function readStoredExcludedBattles(): string[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return [...new Set(parsed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0))];
+    return [
+      ...new Set(
+        parsed
+          .filter(
+            (entry): entry is string =>
+              typeof entry === "string" && entry.length > 0 && entry.length <= 300,
+          )
+          .slice(0, 500),
+      ),
+    ];
   } catch {
     return [];
   }
@@ -1340,6 +1371,10 @@ function CandidateDetails({
 }) {
   const [commitInput, setCommitInput] = useState(() => String(Math.max(1, plannedCount)));
   const [activeTab, setActiveTab] = useState<AdvisorDetailTab>("overview");
+  const tabUid = useId().replace(/:/g, "");
+  const tabPanelId = `advisor-tabpanel-${tabUid}`;
+  const tabIdPrefix = `advisor-tab-${tabUid}`;
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const commitValue = Math.min(
     999,
     Math.max(1, Math.round(Number.isFinite(Number(commitInput)) ? Number(commitInput) : 1)),
@@ -1370,23 +1405,43 @@ function CandidateDetails({
     { id: "math", label: "Warfund math" },
     { id: "ledger", label: "Force & ledger" },
   ];
+  const effectiveTab: AdvisorDetailTab = tabs.some((tab) => tab.id === activeTab)
+    ? activeTab
+    : "overview";
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    setActiveTab(nextTab.id);
+    tabRefs.current[nextTab.id]?.focus();
+  };
 
   return (
     <div className="hng-detail-in border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Recommendation details" className="flex flex-wrap items-center gap-1.5">
-          {tabs.map((tab) => (
+          {tabs.map((tab, index) => (
             <button
               key={tab.id}
+              ref={(node) => {
+                tabRefs.current[tab.id] = node;
+              }}
               type="button"
               role="tab"
-              id={`advisor-tab-${tab.id}`}
-              aria-selected={activeTab === tab.id}
-              aria-controls="advisor-tabpanel"
+              id={`${tabIdPrefix}-${tab.id}`}
+              aria-selected={effectiveTab === tab.id}
+              aria-controls={tabPanelId}
+              tabIndex={effectiveTab === tab.id ? 0 : -1}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
                 "inline-flex h-9 cursor-pointer items-center border-2 border-[var(--border-hard)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.04em] transition-colors",
-                activeTab === tab.id
+                effectiveTab === tab.id
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
               )}
@@ -1401,12 +1456,12 @@ function CandidateDetails({
       </div>
 
       <div
-        id="advisor-tabpanel"
+        id={tabPanelId}
         role="tabpanel"
-        aria-labelledby={`advisor-tab-${activeTab}`}
+        aria-labelledby={`${tabIdPrefix}-${effectiveTab}`}
         className="mt-4"
       >
-      {activeTab === "overview" ? (
+      {effectiveTab === "overview" ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
             <div className="min-w-[200px] flex-1">
@@ -1537,7 +1592,7 @@ function CandidateDetails({
         </div>
       ) : null}
 
-      {activeTab === "lines" ? (
+      {effectiveTab === "lines" ? (
         role === "air" ? (
           <div className="mt-4 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-4 text-[12px] leading-relaxed text-[var(--text-secondary)]">
             Air units cannot choose specific lines; they are assigned randomly.
@@ -1694,7 +1749,7 @@ function CandidateDetails({
         )
       ) : null}
 
-      {activeTab === "math" ? (
+      {effectiveTab === "math" ? (
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           <DetailPanel title="Bounty & share">
             <DetailRow label="Enemy remaining WF" value={formatNumber(candidate.enemy.totalWarfundValue)} />
@@ -1808,7 +1863,7 @@ function CandidateDetails({
         </div>
       ) : null}
 
-      {activeTab === "ledger" ? (
+      {effectiveTab === "ledger" ? (
         <div className="mt-4 space-y-3">
           <div className="grid gap-3 lg:grid-cols-2">
             <DetailPanel title="Remaining force balance">
@@ -2734,12 +2789,18 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
 
   const selectedUnitType = useMemo(() => resolveUnitType(role, unitTypeId), [role, unitTypeId]);
   const selectedPoolClass = poolClassForUnitType(selectedUnitType.id);
+  const currentWarMap = latest?.warMap;
   const factionCommitments = useMemo(
-    () => commitments.filter((commitment) => commitment.factionTemplateId === factionId),
-    [commitments, factionId],
+    () =>
+      commitments.filter(
+        (commitment) =>
+          commitment.factionTemplateId === factionId &&
+          (commitment.warId ?? "live") === warKey,
+      ),
+    [commitments, factionId, warKey],
   );
   const engagementOptions = useMemo(() => {
-    const warMap = latest?.warMap;
+    const warMap = currentWarMap;
     if (!warMap) return [];
     const battles = (warMap.battleResources ?? []).map((battle) => {
       const title = BATTLEFIELDS_BY_ID.get(battle.battlefieldId)?.name ?? `Battlefield ${battle.battlefieldId}`;
@@ -2753,7 +2814,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       return { id: `skirmish:${row.id}`, title, label: title };
     });
     return [...battles, ...skirmishes].sort((a, b) => a.title.localeCompare(b.title));
-  }, [latest]);
+  }, [currentWarMap]);
   const selectedPoolCommitments = useMemo(
     () =>
       factionCommitments.filter((commitment) =>
@@ -3028,9 +3089,14 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
       Math.max(1, Math.round(Number.isFinite(requested) ? requested : 1)),
     );
     const now = Date.now();
+    const warId = latest.wars?.[0]?.id ?? "live";
     setCommitments((current) => {
-      const key = `${factionId}:${candidateId}`;
-      const existing = current.find((entry) => entry.key === key);
+      const existing = current.find(
+        (entry) =>
+          entry.factionTemplateId === factionId &&
+          entry.candidateId === candidateId &&
+          (entry.warId ?? "live") === warId,
+      );
       if (existing) {
         const hasType = existing.ats.some((at) => at.unitTypeId === addUnitTypeId);
         const ats = hasType
@@ -3041,13 +3107,13 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
             )
           : [...existing.ats, { unitTypeId: addUnitTypeId, requested: count, atCount: 0 }];
         return current.map((entry) =>
-          entry.key === key ? { ...entry, title, ats, updatedAt: now } : entry,
+          entry.key === existing.key ? { ...entry, title, ats, updatedAt: now } : entry,
         );
       }
       return [
         ...current,
         createAdvisorCommitment(latest, factionId, candidateId, title, addUnitTypeId, count, now),
-      ];
+      ].slice(-300);
     });
   };
 

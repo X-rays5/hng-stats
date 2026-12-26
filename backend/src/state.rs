@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::cache::Cache;
@@ -24,4 +24,6 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub live: Option<Arc<LiveHandle>>,
     pub push: Option<Arc<PushClient>>,
+    pub sse_slots: Arc<Semaphore>,
+    pub query_slots: Arc<Semaphore>,
 }

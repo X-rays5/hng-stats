@@ -1,18 +1,22 @@
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::extract::{DefaultBodyLimit, Query, Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use diesel_async::RunQueryDsl;
 use futures::stream;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tower_http::compression::CompressionLayer;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use tracing::warn;
 
@@ -39,7 +43,9 @@ use crate::state::AppState;
 const MAX_RANGE_DAYS: i64 = 365;
 const MAX_RANGE_HOURS: f64 = (MAX_RANGE_DAYS * 24) as f64;
 const MAX_RANGE_MS: i64 = MAX_RANGE_DAYS * 24 * 3600 * 1000;
+const MAX_FUTURE_MS: i64 = 24 * 3600 * 1000;
 const HISTORY_CACHE_TTL: u64 = 90;
+const PUSH_SUBSCRIBE_LIMIT_PER_MINUTE: u64 = 60;
 
 fn json_error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
@@ -61,38 +67,64 @@ fn json_response<T: serde::Serialize>(
     response
 }
 
-fn parse_time_range(params: &HashMap<String, String>) -> Result<(i64, i64, Option<i64>), Response> {
+fn invalid_range() -> Response {
+    json_error(StatusCode::BAD_REQUEST, "Invalid time range")
+}
+
+fn parse_time_range(
+    params: &HashMap<String, String>,
+) -> Result<(i64, i64, Option<String>), Response> {
     let now = chrono::Utc::now().timestamp_millis();
     let from_raw = params.get("from");
     let to_raw = params.get("to");
     if from_raw.is_some() || to_raw.is_some() {
         let from = from_raw
             .and_then(|v| v.parse::<i64>().ok())
-            .ok_or_else(|| json_error(StatusCode::BAD_REQUEST, "Invalid time range"))?;
+            .ok_or_else(invalid_range)?;
         let to = match to_raw {
-            Some(raw) => raw
-                .parse::<i64>()
-                .map_err(|_| json_error(StatusCode::BAD_REQUEST, "Invalid time range"))?,
+            Some(raw) => raw.parse::<i64>().map_err(|_| invalid_range())?,
             None => now,
         };
-        if from >= to {
-            return Err(json_error(StatusCode::BAD_REQUEST, "Invalid time range"));
+        if from < 0 || to < 0 || from >= to || to > now.saturating_add(MAX_FUTURE_MS) {
+            return Err(invalid_range());
         }
-        let clamped_from = from.max(to - MAX_RANGE_MS);
+        let clamped_from = from.max(to.saturating_sub(MAX_RANGE_MS));
         return Ok((clamped_from, to, None));
     }
     let hours = match params.get("hours") {
-        Some(raw) => raw
-            .parse::<f64>()
-            .map_err(|_| json_error(StatusCode::BAD_REQUEST, "Invalid time range"))?,
+        Some(raw) => raw.parse::<f64>().map_err(|_| invalid_range())?,
         None => 24.0,
     };
     if !hours.is_finite() || hours <= 0.0 || hours > MAX_RANGE_HOURS {
-        return Err(json_error(StatusCode::BAD_REQUEST, "Invalid time range"));
+        return Err(invalid_range());
     }
-    let hours_i = hours as i64;
-    let range_ms = (hours * 3_600_000.0) as i64;
-    Ok((now - range_ms, now, Some(hours_i)))
+    let range_ms = (hours * 3_600_000.0).round() as i64;
+    if range_ms <= 0 || range_ms > MAX_RANGE_MS {
+        return Err(invalid_range());
+    }
+    // Cache by the exact millisecond span so fractional-hour requests cannot
+    // collide with a coarser preset (e.g. 1.5h vs 1h).
+    Ok((
+        now.saturating_sub(range_ms),
+        now,
+        Some(range_ms.to_string()),
+    ))
+}
+
+fn valid_war_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 200
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+async fn query_slot(state: &AppState) -> Result<tokio::sync::OwnedSemaphorePermit, Response> {
+    state
+        .query_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| json_error(StatusCode::TOO_MANY_REQUESTS, "Too many requests"))
 }
 
 async fn health() -> Json<Value> {
@@ -121,14 +153,25 @@ async fn health() -> Json<Value> {
 }
 
 async fn runtime_config(State(state): State<AppState>) -> Json<Value> {
+    let generation = state
+        .cache
+        .get_string(GENERATION_KEY)
+        .await
+        .unwrap_or_else(|| "0".to_string());
+    let cache_key = format!("hng-stats:config:v1:{generation}");
+    if let Some(cached) = state.cache.get_json::<Value>(&cache_key).await {
+        return Json(cached);
+    }
     let (history_from, history_to) = get_history_bounds(&state.pool)
         .await
         .unwrap_or((None, None));
-    Json(json!({
+    let value = json!({
         "maxRangeDays": MAX_RANGE_DAYS,
         "historyFrom": history_from,
         "historyTo": history_to
-    }))
+    });
+    state.cache.put_json(&cache_key, &value, 300).await;
+    Json(value)
 }
 
 async fn metrics(State(state): State<AppState>) -> Response {
@@ -203,16 +246,13 @@ async fn history(
         Ok(range) => range,
         Err(response) => return response,
     };
+    let _slot = match query_slot(&state).await {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     let war_id = match params.get("warId").map(|value| value.trim()) {
         None | Some("") => None,
-        Some(value)
-            if value.len() <= 200
-                && value
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) =>
-        {
-            Some(value)
-        }
+        Some(value) if valid_war_id(value) => Some(value),
         Some(_) => return json_error(StatusCode::BAD_REQUEST, "Invalid warId"),
     };
     let generation = state
@@ -220,11 +260,11 @@ async fn history(
         .get_string(GENERATION_KEY)
         .await
         .unwrap_or_else(|| "0".to_string());
-    let cache_key = hours_opt.map(|hours| {
-        format!(
-            "hng-stats:history:v2:{hours}:{}:{generation}",
-            war_id.unwrap_or("all")
-        )
+    let cache_key = hours_opt.map(|range_key| {
+        let war_segment = war_id
+            .map(|id| format!("war-{id}"))
+            .unwrap_or_else(|| "any".to_string());
+        format!("hng-stats:history:v3:{range_key}:{war_segment}:{generation}")
     });
     if let Some(key) = &cache_key {
         if let Some(cached) = state.cache.get_json::<HistoryResponse>(key).await {
@@ -276,6 +316,28 @@ async fn push_subscribe(
     if let Err(err) = validate_subscribe_request(&req) {
         return json_error(StatusCode::BAD_REQUEST, &err.to_string());
     }
+    if !state.cache.url().is_empty() {
+        let endpoint = req.endpoint.trim();
+        let digest = Sha256::digest(endpoint.as_bytes());
+        let limit_key = format!(
+            "hng-stats:push:subscribe:{}",
+            URL_SAFE_NO_PAD.encode(digest)
+        );
+        match state
+            .cache
+            .rate_limit_allow(&limit_key, 60, PUSH_SUBSCRIBE_LIMIT_PER_MINUTE)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many subscribe requests");
+            }
+            Err(err) => {
+                warn!(error = %err, "Push subscribe rate limiter unavailable");
+                return json_error(StatusCode::SERVICE_UNAVAILABLE, "Rate limiter unavailable");
+            }
+        }
+    }
     let Some(snapshot) = latest_snapshot_for_push(&state).await else {
         return json_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -293,7 +355,12 @@ async fn push_subscribe(
         None => return json_error(StatusCode::BAD_REQUEST, "Invalid battlefieldId"),
     };
     let active_war_id = snapshot.wars.first().map(|war| war.id.as_str());
-    let war_id = active_war_id.or(req.war_id.as_deref());
+    let requested_war_id = req
+        .war_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let war_id = active_war_id.or(requested_war_id);
     match upsert_subscription(
         &state.pool,
         req.endpoint.trim(),
@@ -313,10 +380,18 @@ async fn push_subscribe(
         ),
         Err(err) => {
             warn!(error = %err, "Push subscribe failed");
-            json_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Failed to store push subscription",
-            )
+            let message = err.to_string();
+            if message.contains("capacity reached") {
+                json_error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Push subscription capacity reached",
+                )
+            } else {
+                json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to store push subscription",
+                )
+            }
         }
     }
 }
@@ -351,6 +426,10 @@ async fn push_unsubscribe(
 }
 
 async fn wars(State(state): State<AppState>) -> Response {
+    let _slot = match query_slot(&state).await {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     let generation = state
         .cache
         .get_string(GENERATION_KEY)
@@ -389,9 +468,13 @@ async fn war_history(
     let Some(war_id) = params
         .get("warId")
         .map(|value| value.trim())
-        .filter(|value| !value.is_empty() && value.len() <= 200)
+        .filter(|value| valid_war_id(value))
     else {
-        return json_error(StatusCode::BAD_REQUEST, "Missing warId");
+        return json_error(StatusCode::BAD_REQUEST, "Missing or invalid warId");
+    };
+    let _slot = match query_slot(&state).await {
+        Ok(slot) => slot,
+        Err(response) => return response,
     };
     let generation = state
         .cache
@@ -433,9 +516,13 @@ async fn war_map_history(
     let Some(war_id) = params
         .get("warId")
         .map(|value| value.trim())
-        .filter(|value| !value.is_empty() && value.len() <= 200)
+        .filter(|value| valid_war_id(value))
     else {
-        return json_error(StatusCode::BAD_REQUEST, "Missing warId");
+        return json_error(StatusCode::BAD_REQUEST, "Missing or invalid warId");
+    };
+    let _slot = match query_slot(&state).await {
+        Ok(slot) => slot,
+        Err(response) => return response,
     };
     let generation = state
         .cache
@@ -494,17 +581,50 @@ async fn status_history(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    let (from, to, _) = match parse_time_range(&params) {
+    let (from, to, range_key) = match parse_time_range(&params) {
         Ok(range) => range,
         Err(response) => return response,
     };
-    let address = params.get("address").map(String::as_str);
+    let address = match params.get("address").map(|value| value.trim()) {
+        None | Some("") => None,
+        Some(value) if value.len() <= 255 && !value.chars().any(|c| c.is_control()) => Some(value),
+        Some(_) => return json_error(StatusCode::BAD_REQUEST, "Invalid address"),
+    };
+    let _slot = match query_slot(&state).await {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
+    let cache_key = match range_key {
+        Some(range_key) => {
+            let generation = state
+                .cache
+                .get_string(GENERATION_KEY)
+                .await
+                .unwrap_or_else(|| "0".to_string());
+            let address_segment = address
+                .map(|value| format!("addr-{value}"))
+                .unwrap_or_else(|| "all".to_string());
+            Some(format!(
+                "hng-stats:status-history:v1:{range_key}:{address_segment}:{generation}"
+            ))
+        }
+        None => None,
+    };
+    if let Some(key) = &cache_key {
+        if let Some(cached) = state.cache.get_json::<Value>(key).await {
+            Metrics::inc(&state.metrics.cache_hits_total);
+            return json_response(cached, StatusCode::OK, Some("HIT"));
+        }
+        Metrics::inc(&state.metrics.cache_misses_total);
+    }
     match get_status_history(&state.pool, from, to, address).await {
-        Ok(rows) => json_response(
-            json!({ "from": from, "to": to, "rows": rows }),
-            StatusCode::OK,
-            Some("MISS"),
-        ),
+        Ok(rows) => {
+            let value = json!({ "from": from, "to": to, "rows": rows });
+            if let Some(key) = &cache_key {
+                state.cache.put_json(key, &value, HISTORY_CACHE_TTL).await;
+            }
+            json_response(value, StatusCode::OK, Some("MISS"))
+        }
         Err(err) => {
             warn!(error = %err, "status history query failed");
             json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
@@ -520,12 +640,17 @@ async fn status_trends(
         Ok(range) => range,
         Err(response) => return response,
     };
+    let _slot = match query_slot(&state).await {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     let generation = state
         .cache
         .get_string(GENERATION_KEY)
         .await
         .unwrap_or_else(|| "0".to_string());
-    let cache_key = hours_opt.map(|hours| format!("hng-stats:trends:v1:{hours}:{generation}"));
+    let cache_key =
+        hours_opt.map(|range_key| format!("hng-stats:trends:v2:{range_key}:{generation}"));
     if let Some(key) = &cache_key {
         if let Some(cached) = state.cache.get_json::<StatusTrends>(key).await {
             Metrics::inc(&state.metrics.cache_hits_total);
@@ -629,13 +754,22 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
     }
 }
 
-async fn events(State(state): State<AppState>) -> impl IntoResponse {
+async fn events(State(state): State<AppState>) -> Response {
+    let permit = match state.sse_slots.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => {
+            return json_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Too many event subscribers",
+            );
+        }
+    };
     let rx = state.events.subscribe();
     let shutdown = state.shutdown.clone();
     let guard = SseClientGuard::new(state.metrics.clone());
     let stream = stream::unfold(
-        (rx, shutdown, guard),
-        |(mut rx, shutdown, guard)| async move {
+        (rx, shutdown, guard, permit),
+        |(mut rx, shutdown, guard, permit)| async move {
             loop {
                 tokio::select! {
                     _ = shutdown.cancelled() => return None,
@@ -644,20 +778,20 @@ async fn events(State(state): State<AppState>) -> impl IntoResponse {
                             Ok(event) => {
                                 let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
                                 let sse_event = Event::default().event("stats-updated").data(data);
-                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard)));
+                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard, permit)));
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                                 let event = StatsEvent {
-                    captured_at: 0,
-                    ok: true,
-                    kind: "snapshot".to_string(),
-                };
+                                    captured_at: 0,
+                                    ok: true,
+                                    kind: "snapshot".to_string(),
+                                };
                                 let mut data = serde_json::to_value(&event).unwrap_or_else(|_| json!({}));
                                 if let Value::Object(map) = &mut data {
                                     map.insert("resync".to_string(), Value::Bool(true));
                                 }
                                 let sse_event = Event::default().event("stats-updated").data(data.to_string());
-                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard)));
+                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard, permit)));
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                         }
@@ -678,6 +812,30 @@ async fn events(State(state): State<AppState>) -> impl IntoResponse {
         ],
         sse,
     )
+        .into_response()
+}
+
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+    headers.insert(
+        HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    response
 }
 
 async fn not_found() -> Response {
@@ -689,21 +847,26 @@ async fn method_not_allowed() -> Response {
 }
 
 pub fn build_router(state: AppState) -> Router {
-    let cors = if state.config.allowed_origin == "*" {
+    let allowed_origin = state.config.allowed_origin.trim();
+    let cors = if allowed_origin == "*" {
         CorsLayer::new()
-            .allow_origin(Any)
-            .allow_methods(Any)
-            .allow_headers(Any)
+            .allow_origin(AllowOrigin::any())
+            .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+            .allow_headers([header::ACCEPT, header::CONTENT_TYPE, header::AUTHORIZATION])
     } else {
-        match HeaderValue::from_str(&state.config.allowed_origin) {
+        match HeaderValue::from_str(allowed_origin) {
             Ok(origin) => CorsLayer::new()
-                .allow_origin(origin)
-                .allow_methods(Any)
-                .allow_headers(Any),
-            Err(_) => CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods(Any)
-                .allow_headers(Any),
+                .allow_origin(AllowOrigin::exact(origin))
+                .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+                .allow_headers([header::ACCEPT, header::CONTENT_TYPE, header::AUTHORIZATION]),
+            Err(_) => {
+                // Do not silently widen an invalid explicit origin to "*".
+                warn!(
+                    allowed_origin,
+                    "Invalid ALLOWED_ORIGIN; cross-origin browser requests disabled"
+                );
+                CorsLayer::new()
+            }
         }
     };
 
@@ -726,6 +889,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/refresh", post(refresh))
         .route("/api/metrics", get(metrics))
         .route("/api/config", get(runtime_config))
+        .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
@@ -738,6 +902,51 @@ pub fn build_router(state: AppState) -> Router {
         .merge(api)
         .merge(event_router)
         .layer(cors)
+        .layer(middleware::from_fn(security_headers))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn fractional_hours_have_distinct_cache_keys() {
+        let one = parse_time_range(&params(&[("hours", "1")])).unwrap();
+        let one_and_half = parse_time_range(&params(&[("hours", "1.5")])).unwrap();
+        assert_eq!(one.2, Some("3600000".to_string()));
+        assert_eq!(one_and_half.2, Some("5400000".to_string()));
+        assert_ne!(one.2, one_and_half.2);
+    }
+
+    #[test]
+    fn rejects_invalid_or_overflowing_ranges() {
+        assert!(parse_time_range(&params(&[("hours", "0")])).is_err());
+        assert!(parse_time_range(&params(&[("hours", "NaN")])).is_err());
+        assert!(parse_time_range(&params(&[("hours", "9000")])).is_err());
+        assert!(
+            parse_time_range(&params(&[
+                ("from", "-9223372036854775807"),
+                ("to", "-9223372036850000000"),
+            ]))
+            .is_err()
+        );
+        assert!(parse_time_range(&params(&[("from", "1000"), ("to", "2000"),])).is_ok());
+    }
+
+    #[test]
+    fn validates_war_ids() {
+        assert!(valid_war_id("war-123_abc.1"));
+        assert!(!valid_war_id(""));
+        assert!(!valid_war_id("bad:key"));
+        assert!(!valid_war_id(&"a".repeat(201)));
+    }
 }

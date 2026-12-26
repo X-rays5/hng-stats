@@ -7,6 +7,7 @@ import type { WarMapActionGame, WarMapFactionResources } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { funSideSummary, type BattleFunStatus } from "@/lib/funBattle";
 import { cn } from "@/lib/utils";
+import { factionColor, factionLabel, factionShort } from "@/lib/warMap";
 import { getFactionResourceBreakdowns } from "@/lib/warResources";
 
 export interface SkirmishModalInfo {
@@ -27,27 +28,6 @@ interface WarMapBattleModalProps {
   isCapital?: boolean;
   palette: Palette;
   onClose: () => void;
-}
-
-function factionShort(templateId: number): string {
-  if (templateId === 1) return "US";
-  if (templateId === 2) return "DE";
-  if (templateId === 3) return "SU";
-  return "NEUTRAL";
-}
-
-function factionLabel(templateId: number): string {
-  if (templateId === 1) return "United States";
-  if (templateId === 2) return "Germany";
-  if (templateId === 3) return "Soviet Union";
-  return "Neutral";
-}
-
-function factionColor(palette: Palette, templateId: number): string {
-  if (templateId === 1) return palette.us;
-  if (templateId === 2) return palette.de;
-  if (templateId === 3) return palette.su;
-  return palette.neutralSoft;
 }
 
 const FOCUSABLE_SELECTOR =

@@ -8,7 +8,9 @@ import { BattleAlertsProvider } from "@/hooks/useBattleAlerts";
 import { useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
 import type { TimeRange } from "@/lib/api";
 import { PALETTES, type Theme } from "@/lib/colors";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { warSectionFromLocation, type WarSection } from "@/lib/warSection";
 
 const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
 const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
@@ -16,11 +18,6 @@ const AdvisorView = lazy(() => import("@/components/AdvisorView").then((module) 
 const ActivityView = lazy(() => import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })));
 const CurrencyView = lazy(() => import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })));
 const StatusView = lazy(() => import("@/components/StatusView").then((module) => ({ default: module.StatusView })));
-
-function errText(err: unknown): string | null {
-  if (!err) return null;
-  return err instanceof Error ? err.message : String(err);
-}
 
 const VIEWS: View[] = ["overview", "war", "advisor", "activity", "currency", "servers"];
 
@@ -64,6 +61,7 @@ export default function App() {
   const [systemTheme, setSystemTheme] = useState<Theme>(readSystemTheme);
   const theme = themeOverride ?? systemTheme;
   const [view, setView] = useState<View>(initialView);
+  const [warSection, setWarSection] = useState<WarSection>(warSectionFromLocation);
   const [range, setRange] = useState<TimeRange>({ hours: 24 });
 
   useEffect(() => {
@@ -81,6 +79,7 @@ export default function App() {
     const onPopState = () => {
       const next = viewFromPath(window.location.pathname) ?? "overview";
       setView(next);
+      if (next === "war") setWarSection(warSectionFromLocation());
       try {
         localStorage.setItem("hng-stats-view", next);
       } catch {
@@ -96,6 +95,9 @@ export default function App() {
   const changeView = (next: View) => {
     if (next === view) return;
     setView(next);
+    if (next === "war") {
+      setWarSection("overview");
+    }
     try {
       localStorage.setItem("hng-stats-view", next);
     } catch {
@@ -137,20 +139,25 @@ export default function App() {
   const pollInterval = liveConnected ? 300_000 : 60_000;
   const latestQuery = useLatest(pollInterval);
   const activeWarId = latestQuery.data?.wars?.[0]?.id ?? null;
+  const historyEnabled =
+    view === "overview" ||
+    view === "activity" ||
+    view === "currency" ||
+    (view === "war" && warSection === "trends");
   const historyQuery = useHistory(range, pollInterval, {
     warId: view === "war" ? activeWarId : null,
-    enabled: view !== "war" || Boolean(activeWarId),
+    enabled: historyEnabled && (view !== "war" || Boolean(activeWarId)),
   });
-  const statusQuery = useStatusLatest(pollInterval);
+  const statusQuery = useStatusLatest(pollInterval, { enabled: view === "servers" });
   const { notify, dismiss } = useNotifications();
 
   const isFetching = latestQuery.isFetching || historyQuery.isFetching || statusQuery.isFetching;
   const lastUpdated = latestQuery.dataUpdatedAt || statusQuery.dataUpdatedAt || null;
   const warName = latestQuery.data?.wars?.[0]?.name ?? null;
 
-  const historyError = errText(historyQuery.error);
+  const historyError = historyEnabled ? errorMessage(historyQuery.error) : null;
   const refreshAll = () => {
-    void queryClient.invalidateQueries();
+    void queryClient.invalidateQueries(undefined, { cancelRefetch: false });
   };
 
   useEffect(() => {
@@ -189,7 +196,7 @@ export default function App() {
         warName={warName}
       />
       <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-7">
-        <ErrorBoundary>
+        <ErrorBoundary key={view}>
           <Suspense
             fallback={
               <LoadingPanel label="LOADING VIEW" className="py-14" />
@@ -199,10 +206,10 @@ export default function App() {
             {view === "overview" ? (
               <Dashboard
                 latest={latestQuery.data}
-                latestError={errText(latestQuery.error)}
-                latestLoading={latestQuery.isLoading}
+                latestError={errorMessage(latestQuery.error)}
+                latestLoading={latestQuery.isPending}
                 history={historyQuery.data}
-                historyLoading={historyQuery.isLoading}
+                historyLoading={historyQuery.isPending}
                 historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
@@ -212,32 +219,33 @@ export default function App() {
             ) : view === "war" ? (
               <WarView
                 latest={latestQuery.data}
-                latestError={errText(latestQuery.error)}
-                latestLoading={latestQuery.isLoading}
+                latestError={errorMessage(latestQuery.error)}
+                latestLoading={latestQuery.isPending}
                 history={historyQuery.data}
                 historyLoading={
-                  historyQuery.isLoading || (!activeWarId && latestQuery.isLoading)
+                  historyQuery.isPending || (!activeWarId && latestQuery.isPending)
                 }
                 historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}
                 onRetry={refreshAll}
+                onSectionChange={setWarSection}
               />
             ) : view === "advisor" ? (
               <AdvisorView
                 latest={latestQuery.data}
-                latestError={errText(latestQuery.error)}
-                latestLoading={latestQuery.isLoading}
+                latestError={errorMessage(latestQuery.error)}
+                latestLoading={latestQuery.isPending}
                 palette={palette}
               />
             ) : view === "activity" ? (
               <ActivityView
                 latest={latestQuery.data}
-                latestError={errText(latestQuery.error)}
-                latestLoading={latestQuery.isLoading}
+                latestError={errorMessage(latestQuery.error)}
+                latestLoading={latestQuery.isPending}
                 history={historyQuery.data}
-                historyLoading={historyQuery.isLoading}
+                historyLoading={historyQuery.isPending}
                 historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
@@ -247,10 +255,10 @@ export default function App() {
             ) : view === "currency" ? (
               <CurrencyView
                 latest={latestQuery.data}
-                latestError={errText(latestQuery.error)}
-                latestLoading={latestQuery.isLoading}
+                latestError={errorMessage(latestQuery.error)}
+                latestLoading={latestQuery.isPending}
                 history={historyQuery.data}
-                historyLoading={historyQuery.isLoading}
+                historyLoading={historyQuery.isPending}
                 historyError={historyError}
                 range={range}
                 onRangeChange={setRange}
@@ -260,8 +268,8 @@ export default function App() {
             ) : (
               <StatusView
                 status={statusQuery.data}
-                isLoading={statusQuery.isLoading}
-                error={errText(statusQuery.error)}
+                isLoading={statusQuery.isPending}
+                error={errorMessage(statusQuery.error)}
                 range={range}
                 onRangeChange={setRange}
                 palette={palette}

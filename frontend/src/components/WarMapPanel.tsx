@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Bell, BellRing, Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { WarMapBattleModal } from "@/components/WarMapBattleModal";
 import { useBattleAlerts } from "@/hooks/useBattleAlerts";
+import { useFullscreen } from "@/hooks/useFullscreen";
+import { useMapWheelZoom } from "@/hooks/useMapWheelZoom";
 import {
   WarMapActiveBattleMarkersLayer,
   WarMapCapitalLabelsLayer,
@@ -11,6 +13,7 @@ import {
   WarMapCityDotsLayer,
   WarMapConnectionsLayer,
   WarMapSkirmishLayer,
+  WarMapSvgDefs,
 } from "@/components/WarMapLayers";
 import type { Palette } from "@/lib/colors";
 import {
@@ -20,6 +23,7 @@ import {
 } from "@/lib/funBattle";
 import { formatNumber } from "@/lib/format";
 import type { Snapshot, WarMapActionGame, WarMapFactionResources } from "@/lib/api";
+import { buildTerritoryGeometry } from "@/lib/territoryGeometry";
 import { cn } from "@/lib/utils";
 import {
   BATTLEFIELDS_BY_ID,
@@ -31,7 +35,6 @@ import {
   buildConnectionPaths,
   buildOwnerByBattlefield,
   buildSkirmishRows,
-  buildTerritoryGeometry,
   clamp,
   factionColor as factionColorFor,
   factionLabel,
@@ -41,10 +44,10 @@ import {
 } from "@/lib/warMap";
 import {
   clampView,
+  dragViewAt,
   fitView,
   fitWidthFor,
   minWidthFor,
-  zoomViewAt,
   zoomViewBy,
   type MapView,
 } from "@/lib/warMapViewport";
@@ -57,6 +60,11 @@ interface WarMapPanelProps {
 export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const war = latest?.wars?.[0] ?? null;
   const warMap = latest?.warMap ?? null;
+  const hasMap = Boolean(war || warMap);
+  const mapUid = useId().replace(/:/g, "");
+  const battleGlowFilterId = `warmap-battle-glow-${mapUid}`;
+  const liveGlowFilterId = `warmap-live-glow-${mapUid}`;
+  const territoryClipId = `warmap-territory-clip-${mapUid}`;
   const [aspect, setAspect] = useState(1);
   const [view, setView] = useState<MapView>(() => fitView(1));
   const [dragging, setDragging] = useState(false);
@@ -64,12 +72,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const [selectedBattleId, setSelectedBattleId] = useState<string | null>(null);
   const [selectedSkirmishId, setSelectedSkirmishId] = useState<string | null>(null);
   const [mapWidth, setMapWidth] = useState(0);
-  const [fullscreen, setFullscreen] = useState(false);
   const [autoAlertPending, setAutoAlertPending] = useState(false);
   const { autoWatchAll, toggleAutoWatchAll } = useBattleAlerts();
   const mapRef = useRef<HTMLDivElement | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<HTMLDivElement | null>(null);
+  const { fullscreen, toggleFullscreen } = useFullscreen(widgetRef);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -288,6 +296,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   );
 
   useEffect(() => {
+    if (!hasMap) return;
     const element = mapRef.current;
     if (!element) return;
     const updateWidth = () => setMapWidth(element.clientWidth);
@@ -295,15 +304,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     const observer = new ResizeObserver(updateWidth);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const onFullscreenChange = () => {
-      setFullscreen(document.fullscreenElement === widgetRef.current);
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
-  }, []);
+  }, [hasMap]);
 
   useEffect(() => {
     if (!fullscreen) {
@@ -330,32 +331,13 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     setView(fitView(aspect));
   }, [aspect]);
 
-  const toggleFullscreen = () => {
-    const element = widgetRef.current;
-    if (!element) return;
-    if (document.fullscreenElement === element) {
-      void document.exitFullscreen();
-    } else {
-      void element.requestFullscreen().catch(() => {});
-    }
-  };
-
-  useEffect(() => {
-    const element = mapRef.current;
-    if (!element) return;
-    const onWheel = (event: globalThis.WheelEvent) => {
-      event.preventDefault();
-      cancelViewAnimation();
-      const rect = element.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
-      const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-      const factor = event.deltaY > 0 ? 1.18 : 1 / 1.18;
-      setView((previous) => zoomViewAt(previous, aspect, factor, px, py));
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [aspect]);
+  useMapWheelZoom({
+    mapRef,
+    aspect,
+    enabled: hasMap,
+    setView,
+    onBeforeZoom: cancelViewAnimation,
+  });
 
   const animateViewTo = (target: MapView, duration = 280) => {
     cancelViewAnimation();
@@ -455,16 +437,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       const moveX = event.clientX - drag.startX;
       const moveY = event.clientY - drag.startY;
       if (Math.abs(moveX) > 2 || Math.abs(moveY) > 2) drag.moved = true;
-      const dx = (moveX * drag.viewWidth) / rect.width;
-      const dy = (moveY * drag.viewHeight) / rect.height;
-      setView(
-        clampView({
-          x: drag.viewX - dx,
-          y: drag.viewY - dy,
-          width: drag.viewWidth,
-          height: drag.viewHeight,
-        }),
-      );
+      setView(dragViewAt(drag, event.clientX, event.clientY, rect));
       return;
     }
     const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
@@ -476,24 +449,30 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     setHoveredId(nearest?.id ?? null);
   };
 
-  const endDrag = (event: PointerEvent<SVGSVGElement>) => {
+  const cancelDrag = (event: PointerEvent<SVGSVGElement>) => {
     const drag = dragRef.current;
     if (drag?.pointerId === event.pointerId) {
       dragRef.current = null;
       setDragging(false);
-      if (!drag.moved) {
-        const rect = event.currentTarget.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
-          const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-          const nearest = pickNearestBattlefield(
-            view.x + px * view.width,
-            view.y + py * view.height,
-          );
-          if (nearest && activeBattles.has(nearest.id)) {
-            setSelectedSkirmishId(null);
-            setSelectedBattleId(nearest.id);
-          }
+    }
+  };
+
+  const endDrag = (event: PointerEvent<SVGSVGElement>) => {
+    const drag = dragRef.current;
+    if (drag && drag.pointerId !== event.pointerId) return;
+    cancelDrag(event);
+    if (drag && !drag.moved) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+        const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
+        const nearest = pickNearestBattlefield(
+          view.x + px * view.width,
+          view.y + py * view.height,
+        );
+        if (nearest && activeBattles.has(nearest.id)) {
+          setSelectedSkirmishId(null);
+          setSelectedBattleId(nearest.id);
         }
       }
     }
@@ -581,7 +560,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       }
     : undefined;
 
-  if (!war && !warMap) {
+  if (!hasMap) {
     return (
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
@@ -741,20 +720,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
+                  onPointerCancel={cancelDrag}
                   onMouseLeave={() => setHoveredId(null)}
                 >
-                  <defs>
-                    <filter id="warmap-battle-glow-filter" x="-150%" y="-150%" width="400%" height="400%">
-                      <feGaussianBlur stdDeviation={3.2 * markerScale} />
-                    </filter>
-                    <filter id="warmap-live-glow-filter" x="-200%" y="-200%" width="500%" height="500%">
-                      <feGaussianBlur stdDeviation={4.5 * markerScale} />
-                    </filter>
-                    <clipPath id="warmap-territory-clip">
-                      <path d={coveragePath} />
-                    </clipPath>
-                  </defs>
+                  <WarMapSvgDefs
+                    battleGlowFilterId={battleGlowFilterId}
+                    liveGlowFilterId={liveGlowFilterId}
+                    clipPathId={territoryClipId}
+                    clipPathData={coveragePath}
+                    markerScale={markerScale}
+                  />
                   <image
                     href="/warmap-background.webp"
                     x={0}
@@ -763,7 +738,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     height={MAP_SIZE}
                     preserveAspectRatio="none"
                   />
-                  <g opacity={0.2} clipPath="url(#warmap-territory-clip)">
+                  <g opacity={0.2} clipPath={`url(#${territoryClipId})`}>
                     {mapBattlefields.map((battlefield, index) => (
                       <path
                         key={battlefield.id}
@@ -797,6 +772,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   <WarMapSkirmishLayer
                     rows={skirmishRows}
                     markerScale={markerScale}
+                    battleGlowFilterId={battleGlowFilterId}
                     unfunIds={unfunSkirmishIds}
                     onSelect={(skirmish: SkirmishRow) => {
                       setSelectedBattleId(null);
@@ -810,12 +786,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     hoveredId={hoveredId}
                     markerScale={markerScale}
                     palette={palette}
+                    liveGlowFilterId={liveGlowFilterId}
                     unfunBattlefieldIds={unfunBattlefieldIds}
                   />
                   <WarMapActiveBattleMarkersLayer
                     battlefields={activeBattleRows}
                     hoveredId={hoveredId}
                     markerScale={markerScale}
+                    battleGlowFilterId={battleGlowFilterId}
                     unfunBattlefieldIds={unfunBattlefieldIds}
                   />
 
@@ -831,7 +809,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         <circle
                           r={24 * markerScale}
                           fill={LIVE_ACTION_COLOR}
-                          filter="url(#warmap-live-glow-filter)"
+                          filter={`url(#${liveGlowFilterId})`}
                           className="warmap-live-glow"
                         />
                         <circle

@@ -1,63 +1,121 @@
+# Production-oriented Compose stack.
+# - Postgres and Valkey are only attached to the internal network (no published
+#   ports and no outbound egress). The backend is dual-homed (internal + app).
+# - The frontend publishes on 127.0.0.1:${FRONTEND_PORT:-8080} by default. Put a
+#   TLS reverse proxy in front for public deployments. Set HOST_BIND_IP=0.0.0.0
+#   only when you intentionally expose the plain-HTTP container directly (and
+#   firewall it / terminate TLS elsewhere).
+# - Override the published images with HNG_BACKEND_IMAGE / HNG_FRONTEND_IMAGE
+#   (for example pinned ghcr.io/x-rays5/hng-stats-*:vX.Y.Z tags). `build:` stays
+#   in place so `docker compose up -d --build` still works for local builds.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
-    image: postgres:alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: hng_migrate
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: hng_stats
-      HNG_APP_USER: hng_app
-      HNG_APP_PASSWORD: ${HNG_APP_PASSWORD:?set HNG_APP_PASSWORD}
       TZ: UTC
+    # PostgreSQL 18+ official images keep versioned PGDATA below /var/lib/postgresql.
     volumes:
       - postgres_data:/var/lib/postgresql
+    networks:
+      - internal
+    shm_size: 256mb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hng_migrate -d hng_stats"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1g
+    stop_grace_period: 30s
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
   valkey:
-    image: valkey/valkey:latest
+    image: valkey/valkey:9-alpine
     volumes:
       - valkey_data:/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
+
+  # One-shot schema migration + least-privilege app role provisioning.
+  # Keeping the owner credentials here means the long-running backend only ever
+  # holds the `hng_app` role credentials.
+  migrate:
+    image: ${HNG_BACKEND_IMAGE:-ghcr.io/x-rays5/hng-stats-backend:latest}
+    build: ./backend
+    command: ["/usr/local/bin/hng-stats", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://hng_app:${HNG_APP_PASSWORD:?set HNG_APP_PASSWORD}@postgres:5432/hng_stats
+      MIGRATE_DATABASE_URL: postgres://hng_migrate:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/hng_stats
+      RUST_LOG: ${RUST_LOG:-info}
+      TZ: UTC
+    networks:
+      - internal
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    logging: *default-logging
 
   backend:
-    image: ghcr.io/x-rays5/hng-stats-backend:latest
+    image: ${HNG_BACKEND_IMAGE:-ghcr.io/x-rays5/hng-stats-backend:latest}
     build: ./backend
     depends_on:
       postgres:
         condition: service_healthy
       valkey:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgres://hng_app:${HNG_APP_PASSWORD}@postgres:5432/hng_stats
-      MIGRATE_DATABASE_URL: postgres://hng_migrate:${POSTGRES_PASSWORD}@postgres:5432/hng_stats
+      DATABASE_URL: postgres://hng_app:${HNG_APP_PASSWORD:?set HNG_APP_PASSWORD}@postgres:5432/hng_stats
       VALKEY_URL: redis://valkey:6379
       HNG_USER: ${HNG_USER:?set HNG_USER}
       HNG_PASS: ${HNG_PASS:?set HNG_PASS}
       REFRESH_TOKEN: ${REFRESH_TOKEN:?set REFRESH_TOKEN}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      SETTINGS_URL: ${SETTINGS_URL:-http://game.hng-group.com/settings.js}
+      SETTINGS_URL: ${SETTINGS_URL:-https://game.hng-group.com/settings.js}
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
       RUST_LOG: ${RUST_LOG:-info}
-      POLL_CRON: ${POLL_CRON:-0 */5 * * * *}
       FETCH_ON_STARTUP: ${FETCH_ON_STARTUP:-true}
       POLLER_ENABLED: ${POLLER_ENABLED:-true}
       LIVE_FALLBACK_SECONDS: ${LIVE_FALLBACK_SECONDS:-300}
@@ -78,21 +136,36 @@ services:
       TZ: UTC
     volumes:
       - backup_data:/backups
+    networks:
+      - internal
+      - app
     healthcheck:
+      # `hng-stats healthcheck` probes /api/ready (readiness), so a backend that
+      # cannot reach Postgres stops reporting healthy.
       test: ["CMD", "/usr/local/bin/hng-stats", "healthcheck"]
-      interval: 15s
+      interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 6
+      start_period: 30s
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512m
     stop_grace_period: 20s
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
   frontend:
-    image: ghcr.io/x-rays5/hng-stats-frontend:latest
+    image: ${HNG_FRONTEND_IMAGE:-ghcr.io/x-rays5/hng-stats-frontend:latest}
     build: ./frontend
     depends_on:
       backend:
@@ -100,18 +173,39 @@ services:
     environment:
       TZ: UTC
     ports:
-      - "8080:80"
+      - "${HOST_BIND_IP:-127.0.0.1}:${FRONTEND_PORT:-8080}:8080"
+    networks:
+      - app
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
+      start_period: 10s
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/cache/nginx:size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128m
+    stop_grace_period: 10s
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
+
+networks:
+  app:
+    driver: bridge
+  internal:
+    driver: bridge
+    internal: true
 
 volumes:
   postgres_data:

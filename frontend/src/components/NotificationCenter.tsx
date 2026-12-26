@@ -63,7 +63,7 @@ function NotificationCard({
     if (item.variant === "error") return;
     const timer = window.setTimeout(() => onDismiss(item.id), 9000);
     return () => window.clearTimeout(timer);
-  }, [item.id, item.variant, onDismiss]);
+  }, [item.id, item.message, item.title, item.variant, onDismiss]);
 
   return (
     <div

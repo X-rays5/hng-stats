@@ -24,7 +24,16 @@ interface RangeToggleProps {
 
 export function RangeToggle({ range, onChange }: RangeToggleProps) {
   const config = useConfig().data;
-  const maxDays = Math.max(1, Math.min(config?.maxRangeDays ?? MAX_RANGE_DAYS, MAX_RANGE_DAYS));
+  const configuredMaxDays = config?.maxRangeDays;
+  const maxDays = Math.max(
+    1,
+    Math.min(
+      typeof configuredMaxDays === "number" && Number.isFinite(configuredMaxDays)
+        ? configuredMaxDays
+        : MAX_RANGE_DAYS,
+      MAX_RANGE_DAYS,
+    ),
+  );
   const custom = isCustomRange(range);
   const [open, setOpen] = useState(false);
   const [startDate, setStartDate] = useState(() => formatDateInput(range.from ?? Date.now() - DAY_MS));

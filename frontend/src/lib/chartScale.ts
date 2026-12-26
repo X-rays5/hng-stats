@@ -16,27 +16,27 @@ function niceCeil(value: number): number {
   return step * magnitude;
 }
 
-interface SeriesPoint {
-  key: string;
-  value: number;
+interface SeriesClassification {
+  values: number[];
+  normalValues: number[];
+  hasOutliers: boolean;
 }
 
 /**
- * Detects isolated spikes within each series independently. Pooling all series
+ * Classifies values within one series independently. Pooling all series
  * together would misclassify an entire high-value series (e.g. one faction with
  * much higher signups) as outliers and hide it from the chart.
  */
-function findSeriesOutliers(rows: HistoryRow[], key: string): SeriesPoint[] {
-  const points: SeriesPoint[] = [];
+function classifySeries(rows: HistoryRow[], key: string): SeriesClassification {
+  const values: number[] = [];
   for (const row of rows) {
     const value = row[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      points.push({ key, value });
-    }
+    if (typeof value === "number" && Number.isFinite(value)) values.push(value);
   }
-  if (points.length < 8) return [];
+  if (values.length < 8) {
+    return { values, normalValues: values, hasOutliers: false };
+  }
 
-  const values = points.map((point) => point.value);
   const sorted = [...values].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)];
   const deviations = values
@@ -46,8 +46,13 @@ function findSeriesOutliers(rows: HistoryRow[], key: string): SeriesPoint[] {
   const spread = mad > 0 ? mad * 1.4826 : Math.max(Math.abs(median) * 0.02, 1);
   const upperFence = median + 8 * spread;
   const lowerFence = median - 8 * spread;
-
-  return points.filter((point) => point.value > upperFence || point.value < lowerFence);
+  let hasOutliers = false;
+  const normalValues: number[] = [];
+  for (const value of values) {
+    if (value > upperFence || value < lowerFence) hasOutliers = true;
+    else normalValues.push(value);
+  }
+  return { values, normalValues, hasOutliers };
 }
 
 /**
@@ -58,58 +63,36 @@ function findSeriesOutliers(rows: HistoryRow[], key: string): SeriesPoint[] {
  */
 export function computeOutlierCap(rows: HistoryRow[], keys: string[]): OutlierCap | null {
   const allValues: number[] = [];
-  for (const key of keys) {
-    for (const row of rows) {
-      const value = row[key];
-      if (typeof value === "number" && Number.isFinite(value)) {
-        allValues.push(value);
-      }
-    }
-  }
-  if (allValues.length < 8) return null;
-
-  const outlierCountsByKey = new Map<string, number>();
-  for (const key of keys) {
-    const outliers = findSeriesOutliers(rows, key);
-    if (outliers.length > 0) {
-      outlierCountsByKey.set(key, outliers.length);
-    }
-  }
-  if (outlierCountsByKey.size === 0) return null;
-
   const normalValues: number[] = [];
-  for (const key of keys) {
-    const points: number[] = [];
-    for (const row of rows) {
-      const value = row[key];
-      if (typeof value === "number" && Number.isFinite(value)) points.push(value);
-    }
-    const sorted = [...points].sort((a, b) => a - b);
-    if (sorted.length === 0 || !outlierCountsByKey.has(key)) {
-      normalValues.push(...points);
-      continue;
-    }
-    const median = sorted[Math.floor(sorted.length / 2)];
-    const deviations = points
-      .map((value) => Math.abs(value - median))
-      .sort((a, b) => a - b);
-    const mad = deviations[Math.floor(deviations.length / 2)];
-    const spread = mad > 0 ? mad * 1.4826 : Math.max(Math.abs(median) * 0.02, 1);
-    const upperFence = median + 8 * spread;
-    const lowerFence = median - 8 * spread;
-    normalValues.push(...points.filter((value) => value <= upperFence && value >= lowerFence));
-  }
+  let hasAnyOutlier = false;
 
-  const sortedAll = [...allValues].sort((a, b) => a - b);
-  const maxValue = sortedAll[sortedAll.length - 1];
-  const minValue = sortedAll[0];
+  for (const key of keys) {
+    const { values, normalValues: normal, hasOutliers } = classifySeries(rows, key);
+    for (const value of values) allValues.push(value);
+    for (const value of normal) normalValues.push(value);
+    if (hasOutliers) hasAnyOutlier = true;
+  }
+  if (allValues.length < 8 || !hasAnyOutlier) return null;
+
+  let maxValue = -Infinity;
+  let minValue = Infinity;
+  for (const value of allValues) {
+    if (value > maxValue) maxValue = value;
+    if (value < minValue) minValue = value;
+  }
   if (!(maxValue > 0)) return null;
 
-  const normalMax = normalValues.length > 0 ? Math.max(...normalValues) : 0;
+  let normalMax = 0;
+  for (const value of normalValues) {
+    if (value > normalMax) normalMax = value;
+  }
   const upper = niceCeil(normalMax * 1.15);
   if (!(upper < maxValue)) return null;
 
-  const outlierCount = allValues.filter((value) => value > upper).length;
+  let outlierCount = 0;
+  for (const value of allValues) {
+    if (value > upper) outlierCount += 1;
+  }
   if (outlierCount === 0) return null;
 
   const lower = minValue < 0 ? Math.floor(minValue * 1.05) : 0;

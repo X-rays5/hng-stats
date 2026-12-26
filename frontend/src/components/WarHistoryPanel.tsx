@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,15 +9,19 @@ import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/tabl
 import { ChartCard } from "@/components/ChartCard";
 import { ChartGrid } from "@/components/ChartGrid";
 import { MetricExplorer, type ExplorerMetric } from "@/components/MetricExplorer";
-import { TimeSeriesChart, type SeriesDef } from "@/components/TimeSeriesChart";
+import { seriesDef, type SeriesDef } from "@/components/TimeSeriesChart";
 import { WarArmyTotals } from "@/components/WarArmyTotals";
-import { WarMapPlayback } from "@/components/WarMapPlayback";
-import { useWarHistory, useWarMapHistory, useWars } from "@/hooks/useStats";
+import { DEFAULT_REFETCH_MS, useWarHistory, useWarMapHistory, useWars } from "@/hooks/useStats";
 import type { WarHistorySummary } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
+import { errorMessage } from "@/lib/errors";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { deriveHistoryRow, FACTIONS, factionColor, factionField } from "@/lib/stats";
 import { cn } from "@/lib/utils";
+
+const WarMapPlayback = lazy(() =>
+  import("@/components/WarMapPlayback").then((module) => ({ default: module.WarMapPlayback })),
+);
 
 interface WarHistoryPanelProps {
   currentWarId: string | null;
@@ -30,25 +34,25 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
   const warsQuery = useWars();
   const wars = warsQuery.data?.wars ?? [];
 
-  const warHistoryQuery = useWarHistory(activeWarId);
+  // Stop polling (and heavy map-history requests) while collapsed or when a
+  // finished war is selected; SSE snapshot events still refresh open data.
+  const selectedWarId = isOpen ? activeWarId : null;
+  const pollHistory = selectedWarId !== null && selectedWarId === currentWarId;
+  const warHistoryQuery = useWarHistory(
+    selectedWarId,
+    pollHistory ? DEFAULT_REFETCH_MS : false,
+  );
   const warHistory = warHistoryQuery.data;
-  const warMapHistoryQuery = useWarMapHistory(activeWarId);
+  const warMapHistoryQuery = useWarMapHistory(
+    selectedWarId,
+    pollHistory ? DEFAULT_REFETCH_MS : false,
+  );
   const warMapHistory = warMapHistoryQuery.data;
   const { notify, dismiss } = useNotifications();
 
-  const warsError = warsQuery.error instanceof Error ? warsQuery.error.message : warsQuery.error ? String(warsQuery.error) : null;
-  const warHistoryError =
-    warHistoryQuery.error instanceof Error
-      ? warHistoryQuery.error.message
-      : warHistoryQuery.error
-        ? String(warHistoryQuery.error)
-        : null;
-  const warMapHistoryError =
-    warMapHistoryQuery.error instanceof Error
-      ? warMapHistoryQuery.error.message
-      : warMapHistoryQuery.error
-        ? String(warMapHistoryQuery.error)
-        : null;
+  const warsError = errorMessage(warsQuery.error);
+  const warHistoryError = errorMessage(warHistoryQuery.error);
+  const warMapHistoryError = errorMessage(warMapHistoryQuery.error);
 
   useEffect(() => {
     if (warsError) {
@@ -65,27 +69,19 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
       ? Math.max(1, Math.round((warHistory.to - warHistory.from) / 3_600_000))
       : 1;
 
-  const series = (suffix: string, unit?: string): SeriesDef[] =>
-    FACTIONS.map((f) => ({
-      key: factionField(f.key, suffix),
-      label: f.label,
-      color: factionColor(palette, f.key),
-      suffix: unit,
-    }));
-
-  const victorySeries = series("VictoryPoints");
-  const battlefieldsSeries = series("Battlefields");
-  const warPlayersSeries = series("WarPlayers");
-  const casualtySeries = series("Casualties");
-  const commandPointsSeries = series("CpTotal");
-
-  const historyMetrics: ExplorerMetric[] = [
-    { id: "victory", tag: "H01", label: "Victory Points", description: "Victory points by faction across this war.", series: victorySeries, summary: { mode: "sum", label: "Latest total victory points" } },
-    { id: "battlefields", tag: "H02", label: "Battlefields Controlled", description: "Battlefields held by faction across this war.", series: battlefieldsSeries, summary: { mode: "sum", label: "Latest total battlefields" } },
-    { id: "signups", tag: "H03", label: "Faction War Signups", description: "War signups by faction across this war.", series: warPlayersSeries, summary: { mode: "sum", label: "Latest total signups" } },
-    { id: "casualties", tag: "H04", label: "Faction Total Casualties", description: "Total casualties by faction across this war.", series: casualtySeries, summary: { mode: "sum", label: "Latest total casualties" } },
-    { id: "command", tag: "H05", label: "Command Points Deployed", description: "Command points deployed by faction across this war.", series: commandPointsSeries, summary: { mode: "sum", label: "Latest command points" } },
-  ];
+  const historyMetrics = useMemo<ExplorerMetric[]>(() => {
+    const series = (suffix: string, unit?: string): SeriesDef[] =>
+      FACTIONS.map((f) =>
+        seriesDef(factionField(f.key, suffix), f.label, factionColor(palette, f.key), false, unit),
+      );
+    return [
+      { id: "victory", tag: "H01", label: "Victory Points", description: "Victory points by faction across this war.", series: series("VictoryPoints"), summary: { mode: "sum", label: "Latest total victory points" } },
+      { id: "battlefields", tag: "H02", label: "Battlefields Controlled", description: "Battlefields held by faction across this war.", series: series("Battlefields"), summary: { mode: "sum", label: "Latest total battlefields" } },
+      { id: "signups", tag: "H03", label: "Faction War Signups", description: "War signups by faction across this war.", series: series("WarPlayers"), summary: { mode: "sum", label: "Latest total signups" } },
+      { id: "casualties", tag: "H04", label: "Faction Total Casualties", description: "Total casualties by faction across this war.", series: series("Casualties"), summary: { mode: "sum", label: "Latest total casualties" } },
+      { id: "command", tag: "H05", label: "Command Points Deployed", description: "Command points deployed by faction across this war.", series: series("CpTotal"), summary: { mode: "sum", label: "Latest command points" } },
+    ];
+  }, [palette]);
 
   const toggleWar = (warId: string) => {
     if (activeWarId === warId) {
@@ -105,7 +101,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
         </span>
       </CardHeader>
       <CardContent className="p-0">
-        {warsQuery.isLoading && !warsQuery.data ? (
+        {warsQuery.isPending ? (
           <div className="space-y-3 p-4 sm:p-5">
             <div className="flex justify-center py-2">
               <LoadingSpinner label="LOADING WAR HISTORY" />
@@ -146,7 +142,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                       isCurrent={isCurrent}
                       onToggle={() => toggleWar(war.warId)}
                       expandedContent={
-                        warHistoryQuery.isLoading && !warHistory ? (
+                        warHistoryQuery.isPending ? (
                           <div className="space-y-3">
                             <div className="flex justify-center py-2">
                               <LoadingSpinner label="LOADING WAR EVOLUTION" />
@@ -184,16 +180,24 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                               : undefined
                           }
                         >
-                          <WarMapPlayback
-                            warId={war.warId}
-                            frames={warMapHistory?.frames ?? []}
-                            intervalMs={warMapHistory?.intervalMs ?? 60 * 60 * 1000}
-                            firstHourIntervalMs={warMapHistory?.firstHourIntervalMs}
-                            firstHourMs={warMapHistory?.firstHourMs}
-                            isLoading={warMapHistoryQuery.isLoading && !warMapHistory}
-                            error={warMapHistoryError}
-                            palette={palette}
-                          />
+                          <Suspense
+                            fallback={
+                              <div className="flex justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-12">
+                                <LoadingSpinner label="LOADING WAR MAP EVOLUTION" />
+                              </div>
+                            }
+                          >
+                            <WarMapPlayback
+                              warId={war.warId}
+                              frames={warMapHistory?.frames ?? []}
+                              intervalMs={warMapHistory?.intervalMs ?? 60 * 60 * 1000}
+                              firstHourIntervalMs={warMapHistory?.firstHourIntervalMs}
+                              firstHourMs={warMapHistory?.firstHourMs}
+                              isLoading={warMapHistoryQuery.isPending}
+                              error={warMapHistoryError}
+                              palette={palette}
+                            />
+                          </Suspense>
                         </ChartCard>
                       }
                     />
@@ -240,7 +244,7 @@ function WarHistoryRow({
               onToggle();
             }}
             aria-expanded={isExpanded}
-            aria-controls={detailId}
+            aria-controls={isExpanded ? detailId : undefined}
             className="flex cursor-pointer items-center gap-2 text-left text-[12px] font-semibold text-[var(--text)] hover:text-[var(--accent)]"
           >
             {isExpanded ? (

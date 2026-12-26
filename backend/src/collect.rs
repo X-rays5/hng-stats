@@ -394,20 +394,25 @@ pub(crate) fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<Mon
     };
     let waiting_groups = dedupe_waiting_times(&monitor.waiting_times);
     let waiting_count: i64 = waiting_groups.iter().map(|w| w.count.max(0)).sum();
-    let weighted_wait: f64 = waiting_groups
+    let finite_wait_groups: Vec<&MonitorWaitingTime> = waiting_groups
+        .iter()
+        .filter(|w| w.average_waiting_time.is_finite() && w.peak_waiting_time.is_finite())
+        .collect();
+    let weighted_wait: f64 = finite_wait_groups
         .iter()
         .map(|w| w.average_waiting_time as f64 * w.count.max(1) as f64)
         .sum();
-    let weight_total: i64 = waiting_groups.iter().map(|w| w.count.max(1)).sum();
-    let avg_wait = if !waiting_groups.is_empty() && weight_total > 0 {
-        Some(weighted_wait / weight_total as f64)
+    let weight_total: i64 = finite_wait_groups.iter().map(|w| w.count.max(1)).sum();
+    let avg_wait = if !finite_wait_groups.is_empty() && weight_total > 0 {
+        let value = weighted_wait / weight_total as f64;
+        value.is_finite().then_some(value)
     } else {
         None
     };
     let peak_values: Vec<f64> = waiting_groups
         .iter()
         .map(|w| w.peak_waiting_time as f64)
-        .filter(|v| *v > 0.0)
+        .filter(|v| v.is_finite() && *v > 0.0)
         .collect();
     let peak_wait = peak_values
         .into_iter()
@@ -549,25 +554,33 @@ async fn login_on_up_gateways(
     for &idx in up_indices {
         let probe = &game_probes[idx];
         match HngClient::connect(&probe.addr, TCP_CONNECT_TIMEOUT).await {
-            Ok(client) => match login_hng(client, &opts.username, &opts.password).await {
-                Ok(logged_in) => {
-                    info!("Authenticated new game session");
-                    session = Some(logged_in);
-                    primary_info = probe.info.clone();
-                    break;
-                }
-                Err(err) => {
-                    let message = err.to_string();
-                    login_error = Some(message.clone());
-                    if let Some(sample) = servers
-                        .iter_mut()
-                        .find(|s| s.address == probe.sample.address && s.server_type == "game")
-                    {
-                        sample.status = "degraded".to_string();
-                        sample.error = Some(message);
+            Ok(mut client) => {
+                client.add_allowed_redirect_hosts(
+                    opts.discovery
+                        .game_servers
+                        .iter()
+                        .map(|server| server.host.as_str()),
+                );
+                match login_hng(client, &opts.username, &opts.password).await {
+                    Ok(logged_in) => {
+                        info!("Authenticated new game session");
+                        session = Some(logged_in);
+                        primary_info = probe.info.clone();
+                        break;
+                    }
+                    Err(err) => {
+                        let message = err.to_string();
+                        login_error = Some(message.clone());
+                        if let Some(sample) = servers
+                            .iter_mut()
+                            .find(|s| s.address == probe.sample.address && s.server_type == "game")
+                        {
+                            sample.status = "degraded".to_string();
+                            sample.error = Some(message);
+                        }
                     }
                 }
-            },
+            }
             Err(err) => {
                 login_error = Some(err.to_string());
             }
@@ -1395,6 +1408,22 @@ mod tests {
     }
 
     #[test]
+    fn monitor_snapshot_ignores_non_finite_wait_times() {
+        let monitor = MonitorLoad {
+            waiting_times: vec![MonitorWaitingTime {
+                average_waiting_time: f32::NAN,
+                peak_waiting_time: f32::INFINITY,
+                count: 3,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let snapshot = build_monitor_snapshot(Some(monitor)).expect("monitor snapshot");
+        assert!(snapshot.waiting.avg_wait.is_none());
+        assert!(snapshot.waiting.peak_wait.is_none());
+    }
+
+    #[test]
     fn waiting_dedupe_takes_max_count() {
         let base = MonitorWaitingTime {
             character_template_id: "100".to_string(),
@@ -1453,6 +1482,7 @@ mod tests {
             .user_agent("hng-stats/0.1")
             .connect_timeout(Duration::from_secs(6))
             .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::limited(5))
             .build()
             .expect("http client");
         let discovery = crate::settings::discover_settings(&client, &config, None).await;

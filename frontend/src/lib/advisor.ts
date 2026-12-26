@@ -1709,6 +1709,7 @@ export function buildAdvisorCandidates(
   let excludedEnding = 0;
   let excludedUnreachable = 0;
 
+  const currentWarId = snapshot?.wars?.[0]?.id ?? "live";
   const war = snapshot?.wars?.find((candidate) =>
     candidate.factions.some((faction) => faction.factionTemplateId === factionTemplateId),
   ) ?? snapshot?.wars?.[0];
@@ -1773,7 +1774,8 @@ export function buildAdvisorCandidates(
     for (const commitment of commitments) {
       if (
         commitment.factionTemplateId !== factionTemplateId ||
-        commitment.candidateId !== id
+        commitment.candidateId !== id ||
+        (commitment.warId ?? "live") !== currentWarId
       ) {
         continue;
       }
@@ -2561,14 +2563,14 @@ export function createAdvisorCommitment(
   now: number = Date.now(),
 ): AdvisorDeploymentCommitment {
   const count = Math.min(999, Math.max(1, Math.round(Number.isFinite(requested) ? requested : 1)));
-  const warId = snapshot?.wars?.[0]?.id;
+  const warId = snapshot?.wars?.[0]?.id ?? "live";
   return {
-    key: `${factionTemplateId}:${candidateId}`,
+    key: `${factionTemplateId}:${warId}:${candidateId}`,
     factionTemplateId,
     candidateId,
     title,
     ats: [{ unitTypeId, requested: count, atCount: 0 }],
-    ...(warId ? { warId } : {}),
+    warId,
     createdAt: now,
     updatedAt: now,
   };

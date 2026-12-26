@@ -10,21 +10,22 @@ This document covers how HNG // STATS works under the hood: architecture, data c
 
 HNG // STATS runs as a single-host Docker Compose stack:
 
-- **Backend:** Rust + axum + tokio + Diesel async + PostgreSQL 19 + Valkey
-- **Frontend:** React + Vite + Tailwind v4 + shadcn-style Radix components + Recharts
+- **Backend:** Rust 1.91 + axum + tokio + Diesel async + PostgreSQL 19 + Valkey 9
+- **Frontend:** React + Vite + Tailwind v4 + shadcn-style Radix components + Recharts (Node 24 build, nginx 1.29 runtime)
 - **Live updates:** Server-Sent Events (SSE) at `/api/events`
-- **Serving:** one public nginx webserver container serves the SPA and proxies `/api/*` to the internal backend
-- **Deployment:** Docker Compose, one public port (`8080:80`)
-- **CI/CD:** GitHub Actions with multi-arch images, semantic-version releases, and nightly builds
+- **Serving:** one nginx webserver container (unprivileged, listens on 8080) serves the SPA and proxies `/api/*` to the internal backend, with CSP and security headers
+- **Deployment:** Docker Compose; frontend published on `127.0.0.1:8080` by default (`HOST_BIND_IP` / `FRONTEND_PORT` override) behind a TLS reverse proxy
+- **Networks:** Postgres/Valkey on an isolated `internal` Docker network (no egress, no published ports); backend dual-homed on `internal` + `app`; frontend only on `app`
+- **CI/CD:** GitHub Actions with multi-arch images, CI-gated semantic-version releases, and nightly builds
 
 ```text
-frontend  -> nginx :80 (published as 8080:80) -> SPA + /api reverse proxy
-backend   -> axum :3000 (internal only)      -> collector + API + SSE + scheduler + backups
-postgres  -> postgres:alpine (internal only)
-valkey    -> valkey/valkey:latest (internal only)
+frontend  -> nginx :8080 (published as 127.0.0.1:8080 by default) -> SPA + /api reverse proxy
+backend   -> axum :3000 (app/internal only)  -> collector + API + SSE + scheduler + backups
+postgres  -> postgres:19-alpine (internal only)
+valkey    -> valkey/valkey:9-alpine (internal only)
 ```
 
-Users can point their browser at `http://host:8080` directly, or place any TLS reverse proxy/tunnel in front. When using an external proxy, disable response buffering for `/api/events` and allow long-lived connections.
+Locally you can point a browser at `http://localhost:8080`. For public hosts, place a TLS reverse proxy/tunnel in front: the container serves plain HTTP and Web Push requires HTTPS outside localhost. When using an external proxy, disable response buffering for `/api/events` and allow long-lived connections. nginx adds CSP, `X-Content-Type-Options`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`, and `Permissions-Policy` via `frontend/security-headers.conf` (included in every location that sets `add_header`). The backend healthcheck (`hng-stats healthcheck`) probes `/api/ready` so a Postgres outage marks it unhealthy.
 
 ## What it collects
 
@@ -94,29 +95,32 @@ No individual/identifying player data is stored - only aggregate counts and serv
 See `.env.example` for all variables. Important ones:
 
 - `SETTINGS_URL` - configurable `settings.js` URL; custom URLs do not silently fall back to hardcoded hng-group endpoints.
-- `DATABASE_URL` / `MIGRATE_DATABASE_URL` - runtime app role / migration owner role.
+- `DATABASE_URL` / `MIGRATE_DATABASE_URL` - runtime app role / migration owner role (the Compose `migrate` service uses the owner role; the long-running backend only receives `DATABASE_URL`).
 - `VALKEY_URL` - Valkey connection string.
 - `HNG_USER`, `HNG_PASS`, `REFRESH_TOKEN` - burner game account + refresh bearer token.
 - `CLOUDFLARE_API_TOKEN` - optional Cloudflare API token with `Radar Read` permission; preferred geo/ISP lookup source.
 - `LIVE_FALLBACK_SECONDS` - initial/fallback full pull interval for the live collector (default `300`; push updates still apply immediately).
 - `WAR_DETAILS_INTERVAL_SECONDS` - battle/skirmish details refresh interval (default `10`, matching the Flash client).
 - `DB_WRITE_INTERVAL_SECONDS` - minimum interval between live snapshot write-throughs to PostgreSQL (default `300`; startup and manual refresh write immediately).
-- `FETCH_ON_STARTUP`, `POLLER_ENABLED` - live collector startup and enable/disable behavior. `POLL_CRON` is accepted for backward compatibility but no longer schedules collection; the live collector uses the interval settings above.
+- `FETCH_ON_STARTUP`, `POLLER_ENABLED` - live collector startup and enable/disable behavior. The live collector uses the interval settings above; `POLL_CRON` is no longer referenced by Compose, `.env.example`, or docs (the backend config still accepts it but does not schedule collection with it).
 - `SAMPLE_RETENTION_DAYS` - retention for compact 5-minute telemetry tables (`0` = unlimited, default).
 - `RAW_SNAPSHOT_RETENTION_DAYS` - retention for raw full JSON snapshots (`0` = unlimited, default `30`; latest snapshot is always kept).
-- `BACKUP_*` - local disk backup job.
-- `ALERT_WEBHOOK_URL` - optional alert webhook for failed polls/backups.
+- `BACKUP_*` - local disk backup job (atomic dumps in the `backup_data` volume at `/backups`; copy offsite with host tooling as described in [DEPLOYMENT.md](DEPLOYMENT.md)).
+- `ALERT_WEBHOOK_URL` - optional alert webhook for failed polls/backups (strongly recommended in production; Discord webhook URLs receive `{"content": ...}`, other URLs receive `{"message": ...}`).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` - Web Push VAPID keypair + contact subject; when set, the backend worker sends background battle ending/ended pushes to subscribed browsers (including while the site is closed) and stores subscriptions in PostgreSQL.
 - `PROMETHEUS_ENABLED` - expose `/api/metrics` when true.
 - `REFRESH_RATE_LIMIT_PER_MINUTE` - shared Valkey refresh limit (default 10).
 - `ALLOWED_ORIGIN`, `RUST_LOG`, `PORT` (default `3000`), `TZ=UTC`.
+- `HOST_BIND_IP` (default `127.0.0.1`), `FRONTEND_PORT` (default `8080`) - host bind address/port for the frontend; keep loopback behind a reverse proxy, or set `HOST_BIND_IP=0.0.0.0` only with firewall/TLS.
+- `HNG_BACKEND_IMAGE`, `HNG_FRONTEND_IMAGE` - optional published image overrides (default `ghcr.io/x-rays5/hng-stats-backend:latest` / `-frontend:latest`); pin release tags in production. Compose `build:` contexts remain available for local builds.
+- `VITE_API_BASE` - frontend build-time API base override (empty = same-origin nginx `/api` proxy).
 
 ## Database roles
 
-The backend provisions the runtime role automatically on startup, so a Compose + `.env` deployment needs no external init script:
+The one-shot `migrate` service provisions the runtime role and migrations automatically, so a Compose + `.env` deployment needs no external init script:
 
-- `hng_migrate` (schema owner, runs embedded migrations from `MIGRATE_DATABASE_URL`)
-- `hng_app` (runtime DML/read only via `DATABASE_URL`; created/updated by the backend with DML grants; also used by backups)
+- `hng_migrate` (schema owner, runs embedded migrations from `MIGRATE_DATABASE_URL` in the `migrate` service only)
+- `hng_app` (runtime DML/read only via `DATABASE_URL`; created/updated by the `migrate` service with grants on known application tables/sequences; also used by backups)
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for role grants, secret rotation, and restore considerations.
 
@@ -132,10 +136,12 @@ BACKUP_RETENTION_DAYS=7
 
 - Uses `pg_dump --format=custom --no-owner --no-privileges`
 - Atomic temp file + rename, mode `0600`, validated with `pg_restore --list`
+- Refuses to run when the backup volume has less than 10 MB free
 - Advisory lock prevents overlapping/fleet-wide duplicate backups
 - Retention pruning only touches `hng-stats-*.dump` and keeps the newest dump
 - Manual run: `docker compose exec backend hng-stats backup-once`
-- External host-level tooling is responsible for copying/snapshotting the `backup_data` volume offsite; no S3/offsite upload is built into the backend
+- Failed scheduled backups and failed polls are sent to `ALERT_WEBHOOK_URL` when configured
+- External host-level tooling is responsible for copying/snapshotting the `backup_data` volume offsite (for example encrypted `restic` or `rclone`); no S3/offsite upload is built into the backend
 - Valkey is cache only and is not backed up
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for restore drills, offsite backup guidance, and free-space checks.

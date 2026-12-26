@@ -15,12 +15,13 @@ import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
 import { StatGrid } from "@/components/StatGrid";
-import { type SeriesDef } from "@/components/TimeSeriesChart";
-import { useNow } from "@/hooks/useNow";
+import { RelativeTime } from "@/components/RelativeTime";
+import { seriesDef } from "@/components/TimeSeriesChart";
 import { useStatusTrends } from "@/hooks/useStats";
 import type { HistoryRow, ServerSampleRow, StatusCategory, StatusLatest, StatusTrends, TimeRange } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
-import { formatClock, formatDateTime, formatLatency, formatNumber, formatRelative } from "@/lib/format";
+import { errorMessage } from "@/lib/errors";
+import { formatClock, formatDateTime, formatLatency, formatNumber } from "@/lib/format";
 import { rangeLabel as formatRangeLabel } from "@/lib/range";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,8 @@ const CATEGORIES: { value: Category; label: string }[] = [
   { value: "action", label: "Action" },
   { value: "web", label: "Web" },
 ];
+
+const EMPTY_SERVERS: ServerSampleRow[] = [];
 
 const TYPE_LABEL: Record<StatusCategory, string> = {
   game: "game",
@@ -203,14 +206,8 @@ export function StatusView({
   const [filter, setFilter] = useState<Category>("all");
   const trendsQuery = useStatusTrends(range, refetchInterval);
   const trends = trendsQuery.data;
-  const now = useNow(15_000);
-
-  const trendsError =
-    trendsQuery.error instanceof Error
-      ? trendsQuery.error.message
-      : trendsQuery.error
-        ? String(trendsQuery.error)
-        : null;
+  const trendsError = errorMessage(trendsQuery.error);
+  const servers = useMemo(() => status?.servers ?? EMPTY_SERVERS, [status]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<Category, { total: number; up: number }> = {
@@ -221,7 +218,7 @@ export function StatusView({
       action: { total: 0, up: 0 },
       web: { total: 0, up: 0 },
     };
-    for (const s of status?.servers ?? []) {
+    for (const s of servers) {
       const cat = categoryOf(s.serverType);
       counts.all.total += 1;
       counts[cat].total += 1;
@@ -231,7 +228,26 @@ export function StatusView({
       }
     }
     return counts;
-  }, [status]);
+  }, [servers]);
+
+  const visible = useMemo(
+    () => (filter === "all" ? servers : servers.filter((s) => categoryOf(s.serverType) === filter)),
+    [filter, servers],
+  );
+  const countries = useMemo(() => buildCountryRows(servers), [servers]);
+  const gameServers = useMemo(
+    () => servers.filter((s) => s.serverType === "game"),
+    [servers],
+  );
+  const versions = useMemo(
+    () => [
+      ...new Set(
+        gameServers.map((s) => s.version).filter((v): v is string => Boolean(v)),
+      ),
+    ],
+    [gameServers],
+  );
+  const versionDrift = versions.length > 1;
 
   const trendServers = useMemo(() => {
     const map = new Map<string, StatusTrends["servers"][number]>();
@@ -244,64 +260,57 @@ export function StatusView({
   const trendRows = useMemo(() => buildTrendRows(trends), [trends]);
   const pointMeta = trendRows.length > 0 ? `${trendRows.length} PTS` : undefined;
 
-  const series = (key: string, label: string, color: string, dashed = false, suffix?: string): SeriesDef => ({
-    key,
-    label,
-    color,
-    dashed,
-    suffix,
-  });
-
-  const catColor: Record<StatusCategory, string> = {
-    game: palette.accent,
-    chat: palette.success,
-    file: palette.warning,
-    action: palette.neutral,
-    web: palette.neutralSoft,
-  };
-
-  const uptimeSeries = [series("uptimePct", "Fleet uptime", palette.accent, false, "%")];
-  const categoryUptimeSeries = [
-    series("gameUptime", "Game", catColor.game, false, "%"),
-    series("chatUptime", "Chat", catColor.chat, false, "%"),
-    series("fileUptime", "File", catColor.file, false, "%"),
-    series("actionUptime", "Action", catColor.action, false, "%"),
-    series("webUptime", "Web", catColor.web, false, "%"),
-  ];
-  const categoryLatencySeries = [
-    series("gameLatency", "Game", catColor.game, false, "ms"),
-    series("chatLatency", "Chat", catColor.chat, false, "ms"),
-    series("fileLatency", "File", catColor.file, false, "ms"),
-    series("actionLatency", "Action", catColor.action, false, "ms"),
-    series("webLatency", "Web", catColor.web, false, "ms"),
-  ];
-
-  const explorerMetrics: ExplorerMetric[] = [
-    {
-      id: "uptime",
-      tag: "01",
-      label: "Fleet Uptime",
-      description: "Overall monitored fleet uptime percentage across the selected range.",
-      series: uptimeSeries,
-      summary: { key: "uptimePct", label: "Latest fleet uptime" },
-    },
-    {
-      id: "category-uptime",
-      tag: "02",
-      label: "Uptime by Category",
-      description: "Uptime split by game, chat, file, action, and web services.",
-      series: categoryUptimeSeries,
-      summary: { key: "gameUptime", label: "Latest Game uptime" },
-    },
-    {
-      id: "category-latency",
-      tag: "03",
-      label: "Average Latency by Category",
-      description: "Average probing latency in milliseconds for each service category.",
-      series: categoryLatencySeries,
-      summary: { key: "gameLatency", label: "Latest Game latency" },
-    },
-  ];
+  const { catColor, explorerMetrics } = useMemo(() => {
+    const catColor: Record<StatusCategory, string> = {
+      game: palette.accent,
+      chat: palette.success,
+      file: palette.warning,
+      action: palette.neutral,
+      web: palette.neutralSoft,
+    };
+    const uptimeSeries = [seriesDef("uptimePct", "Fleet uptime", palette.accent, false, "%")];
+    const categoryUptimeSeries = [
+      seriesDef("gameUptime", "Game", catColor.game, false, "%"),
+      seriesDef("chatUptime", "Chat", catColor.chat, false, "%"),
+      seriesDef("fileUptime", "File", catColor.file, false, "%"),
+      seriesDef("actionUptime", "Action", catColor.action, false, "%"),
+      seriesDef("webUptime", "Web", catColor.web, false, "%"),
+    ];
+    const categoryLatencySeries = [
+      seriesDef("gameLatency", "Game", catColor.game, false, "ms"),
+      seriesDef("chatLatency", "Chat", catColor.chat, false, "ms"),
+      seriesDef("fileLatency", "File", catColor.file, false, "ms"),
+      seriesDef("actionLatency", "Action", catColor.action, false, "ms"),
+      seriesDef("webLatency", "Web", catColor.web, false, "ms"),
+    ];
+    const explorerMetrics: ExplorerMetric[] = [
+      {
+        id: "uptime",
+        tag: "01",
+        label: "Fleet Uptime",
+        description: "Overall monitored fleet uptime percentage across the selected range.",
+        series: uptimeSeries,
+        summary: { key: "uptimePct", label: "Latest fleet uptime" },
+      },
+      {
+        id: "category-uptime",
+        tag: "02",
+        label: "Uptime by Category",
+        description: "Uptime split by game, chat, file, action, and web services.",
+        series: categoryUptimeSeries,
+        summary: { key: "gameUptime", label: "Latest Game uptime" },
+      },
+      {
+        id: "category-latency",
+        tag: "03",
+        label: "Average Latency by Category",
+        description: "Average probing latency in milliseconds for each service category.",
+        series: categoryLatencySeries,
+        summary: { key: "gameLatency", label: "Latest Game latency" },
+      },
+    ];
+    return { catColor, explorerMetrics };
+  }, [palette]);
 
   const header = (
     <PageHeader
@@ -347,13 +356,8 @@ export function StatusView({
     );
   }
 
-  const { servers, capturedAt } = status;
-  const visible = filter === "all" ? servers : servers.filter((s) => categoryOf(s.serverType) === filter);
+  const { capturedAt } = status;
   const hasVisibleErrors = visible.some((s) => Boolean(s.error));
-  const countries = buildCountryRows(servers);
-  const gameServers = servers.filter((s) => s.serverType === "game");
-  const versions = [...new Set(gameServers.map((s) => s.version).filter((v): v is string => Boolean(v)))];
-  const versionDrift = versions.length > 1;
 
   return (
     <div className="hng-page space-y-4 sm:space-y-5">
@@ -362,7 +366,7 @@ export function StatusView({
       <div className="flex flex-wrap items-center gap-3">
         <OverallBanner status={status.overallStatus} />
         <span className="font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
-          Last check {formatRelative(capturedAt, now)} // {formatClock(capturedAt)}
+          Last check <RelativeTime ts={capturedAt} /> // {formatClock(capturedAt)}
         </span>
       </div>
 
@@ -399,7 +403,7 @@ export function StatusView({
         />
         <StatCard
           label="Last check"
-          value={formatRelative(capturedAt, now)}
+          value={<RelativeTime ts={capturedAt} />}
           sublabel={formatClock(capturedAt)}
           markColor={palette.neutralSoft}
         />
@@ -419,7 +423,7 @@ export function StatusView({
           rangeLabel={chartRangeLabel}
           meta={pointMeta}
           height={320}
-          loading={trendsQuery.isLoading && !trends}
+          loading={trendsQuery.isPending}
         />
       )}
 

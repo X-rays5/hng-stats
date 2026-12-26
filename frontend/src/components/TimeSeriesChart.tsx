@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -21,6 +21,17 @@ export interface SeriesDef {
   dashed?: boolean;
   suffix?: string;
   shareKey?: string;
+}
+
+/** Shared chart series factory used by every trend explorer in the app. */
+export function seriesDef(
+  key: string,
+  label: string,
+  color: string,
+  dashed = false,
+  suffix?: string,
+): SeriesDef {
+  return { key, label, color, dashed, suffix };
 }
 
 interface TimeSeriesChartProps {
@@ -111,9 +122,39 @@ function ChartTooltip(props: {
   );
 }
 
-export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 260 }: TimeSeriesChartProps) {
+export const TimeSeriesChart = memo(function TimeSeriesChart({
+  rows,
+  series,
+  palette,
+  rangeLabel,
+  height = 260,
+}: TimeSeriesChartProps) {
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [showFullScale, setShowFullScale] = useState(true);
+  const hidden = (key: string) => hiddenKeys.has(key);
+  const visibleKeySignature = useMemo(
+    () =>
+      series
+        .filter((s) => !hiddenKeys.has(s.key))
+        .map((s) => s.key)
+        .join("|"),
+    [hiddenKeys, series],
+  );
+  const outlierCap = useMemo(() => {
+    if (rows.length === 0) return null;
+    return computeOutlierCap(
+      rows,
+      visibleKeySignature ? visibleKeySignature.split("|") : [],
+    );
+  }, [rows, visibleKeySignature]);
+  const tickStyle = useMemo(
+    () => ({
+      fill: palette.textMuted,
+      fontSize: 11,
+      fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+    }),
+    [palette.textMuted],
+  );
 
   if (rows.length === 0) {
     return (
@@ -126,12 +167,6 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
   const first = rows[0].ts;
   const last = rows[rows.length - 1].ts;
   const spanMs = Math.max(1, last - first);
-  const tickStyle = {
-    fill: palette.textMuted,
-    fontSize: 11,
-    fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
-  };
-  const hidden = (key: string) => hiddenKeys.has(key);
   const toggleSeries = (key: string) => {
     setHiddenKeys((current) => {
       const next = new Set(current);
@@ -142,14 +177,10 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
   };
   const visibleSeries = series.filter((s) => !hidden(s.key));
   const latestRow = rows[rows.length - 1];
-  const outlierCap = computeOutlierCap(
-    rows,
-    visibleSeries.map((s) => s.key),
-  );
   const axisCapped = Boolean(outlierCap && !showFullScale);
 
   return (
-    <div role="img" aria-label={`${series.map((s) => s.label).join(", ")} over ${rangeLabel}`}>
+    <div>
       <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         {series.map((s) => {
           const isHidden = hidden(s.key);
@@ -195,7 +226,11 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
           );
         })}
       </div>
-      <div style={{ width: "100%", height }}>
+      <div
+        role="img"
+        aria-label={`${series.map((s) => s.label).join(", ")} over ${rangeLabel}`}
+        style={{ width: "100%", height }}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke={palette.grid} vertical={false} strokeDasharray="0" />
@@ -296,4 +331,4 @@ export function TimeSeriesChart({ rows, series, palette, rangeLabel, height = 26
       </div>
     </div>
   );
-}
+});

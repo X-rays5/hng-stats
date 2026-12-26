@@ -4,7 +4,7 @@ This document covers local development, checks, tests, war-map data updates, CI/
 
 ## Local development
 
-Prerequisites: Rust toolchain (edition 2024), Node LTS + npm, Docker Compose (recommended for Postgres/Valkey).
+Prerequisites: Rust toolchain (edition 2024, CI uses 1.91), Node 24 LTS + npm, Docker Compose (recommended for Postgres/Valkey).
 
 ```powershell
 # frontend
@@ -17,6 +17,30 @@ cd backend
 cp ../.env.example ../.env   # fill in values
 cargo run
 ```
+
+For a full local stack instead of running the backend directly:
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+# frontend: http://127.0.0.1:8080 (bound to localhost by default; see HOST_BIND_IP)
+```
+
+Compose keeps Postgres and Valkey on an internal network without published ports;
+if you run `cargo run` outside Compose you need local Postgres/Valkey instances (or
+a local override publishing them on localhost only) and matching `DATABASE_URL`,
+`VALKEY_URL`, and (for migrations) `MIGRATE_DATABASE_URL` or `cargo run -- migrate`.
+Compose runs migrations in a one-shot `migrate` service before starting `backend`.
+The backend image runs unprivileged with a
+read-only root filesystem and `/tmp` tmpfs; backups write to the `backup_data`
+volume at `/backups`. `POLL_CRON` is no longer read by Compose or `.env.example`;
+live collection is interval-based (`LIVE_FALLBACK_SECONDS`,
+`WAR_DETAILS_INTERVAL_SECONDS`, `DB_WRITE_INTERVAL_SECONDS`).
+
+Use `.env.prod` with `--env-file .env.prod` for production Compose commands; the
+default `.env` is ignored by `docker compose` only when you pass another env file.
+`.env`, `.env.prod`, and `.dev.vars` are gitignored and must never be committed; see
+[DEPLOYMENT.md](DEPLOYMENT.md) for secret rotation.
 
 ## Backend tests
 
@@ -33,8 +57,7 @@ cargo test live_collect_smoke -- --ignored --nocapture
 
 ```powershell
 cd frontend
-npm run typecheck
-npm run build
+npm run build       # runs tsc --noEmit typecheck and vite build
 ```
 
 ## Updating the static war map layout
@@ -53,9 +76,12 @@ The map background images (`frontend/public/warmap-background.webp` and `warmap-
 
 ## End-to-end and soak tests
 
-`bash scripts/e2e-compose.sh` builds and starts the compose stack with a deliberately unreachable `SETTINGS_URL` (so no live game credentials are required) and verifies:
+`bash scripts/e2e-compose.sh` builds and starts an isolated Compose stack with a deliberately unreachable `SETTINGS_URL` (so no live game credentials are required) and verifies:
 
-- frontend SPA routes and `/api` proxy through nginx
+- the script runs under a unique `COMPOSE_PROJECT_NAME` with a dedicated empty env file and throwaway credentials, so its `down -v` can never delete a real stack's volumes
+- it aborts if the target localhost port is occupied (default `8080`; override with `E2E_PORT`)
+- scratch files/logs use `mktemp -d` and are cleaned up by an `EXIT` trap
+- frontend SPA routes, security headers, and `/api` proxy through nginx
 - migrations + startup error-snapshot collection
 - refresh auth (`403` without bearer)
 - SSE event through nginx on manual refresh
@@ -67,23 +93,22 @@ The map background images (`frontend/public/warmap-background.webp` and `warmap-
 
 ## CI/CD
 
-- `.github/workflows/ci.yml` - Rust fmt/clippy/tests, frontend typecheck/build, Docker build validation, compose config validation, and compose e2e/failure-injection tests.
-- `.github/workflows/diesel-test.yml` - Postgres service migration run -> revert -> re-run.
-- `.github/workflows/build-and-release.yml` - on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with the pushed semver tag plus derived `vMAJOR.MINOR`, `vMAJOR`, and `latest` tags, and creates a GitHub Release. Each component is built sequentially for `linux/amd64` then `linux/arm64` (and components are built one at a time, not in parallel) and pushed by digest first; semver/`latest` tags and the GitHub Release are applied only after all builds succeed. Prerelease tags do not move `latest`. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD` when commits exist since the last nightly. Third-party Actions are pinned to commit SHAs and jobs use least-privilege permissions.
-- GHCR packages are intended to be public. Container images are built on Alpine bases.
-- CI caches Rust build artifacts (`Swatinem/rust-cache`), npm downloads, Diesel CLI, and BuildKit/GHA Docker layers across CI and release builds; Dockerfiles keep cargo-chef/npm dependency layers cacheable.
+- `.github/workflows/ci.yml` - reusable `workflow_call` CI plus PR/push checks on `main`: Rust fmt/clippy/tests along with Diesel migration run -> revert -> re-run in the same backend job (sharing one Postgres/Valkey service pair), frontend build (typecheck is part of `npm run build`), Docker image builds, Compose config validation, and compose e2e/failure-injection tests. `POLL_CRON` and the old `feat/rust-backend` branch trigger were removed.
+- `.github/workflows/build-and-release.yml` - gates release/nightly publishing on the reusable CI workflow, then on `v*` tags builds/pushes multi-arch (`linux/amd64`, `linux/arm64`) images for `ghcr.io/x-rays5/hng-stats-backend` and `ghcr.io/x-rays5/hng-stats-frontend` with the pushed semver tag plus derived `vMAJOR.MINOR`, `vMAJOR`, and `latest` tags, and creates a GitHub Release. Components and architectures build in parallel via a matrix and push by digest first; semver/`latest` tags and the GitHub Release are applied only after all builds succeed. Prerelease tags do not move `latest`. Nightly schedule builds `nightly` + `{version}-nightly-YYYYMMDD.{run_number}.{short_sha}` when commits exist since the last nightly; the nightly git tag is created before image tags are moved so tag and image digest stay consistent. Third-party Actions are pinned to commit SHAs, jobs use least-privilege permissions, and shell steps receive event data via `env:` instead of direct `${{ }}` interpolation.
+- GHCR packages are intended to be public. Container images use pinned bases: `postgres:19-alpine`, `valkey/valkey:9-alpine`, `rust:1.91-alpine`, `node:24-alpine`, `nginx:1.29-alpine`, and `alpine:3.25`.
+- CI caches Rust build artifacts (`Swatinem/rust-cache`), npm downloads, Diesel CLI, and BuildKit/GHA Docker layers across CI and release builds. Dockerfiles use manual dependency-layer caching (backend builds a dummy entrypoint to cache Rust dependencies; frontend caches the npm cache via BuildKit), not cargo-chef.
+- Frontend security headers live in `frontend/security-headers.conf` and are included from `frontend/nginx.conf` at server level and in every location that defines `add_header`. If the inline theme bootstrap script in `frontend/index.html` changes, update both line-ending hashes in the CSP.
 
 ## Project layout
 
 ```text
 backend/                  Rust axum backend + Diesel migrations + proto + fixtures
-frontend/                 React/Vite SPA + nginx config
-postgres/                 Reserved for database-related files
+frontend/                 React/Vite SPA + nginx config + shared security headers snippet
 docs/SHOWCASE.md          Product tour with dark-mode screenshots
 docs/REFERENCE.md         Architecture, data collection, API, configuration, backups
 docs/DEVELOPMENT.md       Local development, tests, CI/CD, project layout
-docs/DEPLOYMENT.md        Deploy, soak, backup/restore, cutover/rollback runbook
-scripts/e2e-compose.sh    Compose e2e + failure-injection test
+docs/DEPLOYMENT.md        Deploy, soak, backup/restore/offsite, cutover/rollback runbook
+scripts/e2e-compose.sh    Isolated compose e2e + failure-injection test
 scripts/soak-compose.sh   Read-only soak checker
 docker-compose.yml
 .github/workflows/

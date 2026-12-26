@@ -1,9 +1,178 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
 use anyhow::{Context, Result, anyhow, bail};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{Duration, Instant, timeout, timeout_at};
 
 use crate::hng::chunk::{Chunk, MAX_CHUNK_SIZE, finish_chunk, parse_single_chunk};
+
+pub fn normalize_host(host: &str) -> String {
+    let trimmed = host.trim();
+    let stripped = trimmed
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    stripped.trim_end_matches('.').to_ascii_lowercase()
+}
+
+pub fn parse_host_ip(host: &str) -> Option<IpAddr> {
+    normalize_host(host).parse::<IpAddr>().ok()
+}
+
+pub fn validate_host_syntax(host: &str) -> std::result::Result<String, String> {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return Err("host is empty".to_string());
+    }
+    if trimmed.len() > 255 {
+        return Err("host is too long".to_string());
+    }
+    if trimmed.contains("://") {
+        return Err("host must not contain a URL scheme".to_string());
+    }
+    if trimmed.contains('@') {
+        return Err("host must not contain userinfo".to_string());
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '/' | '\\' | '?' | '#'))
+    {
+        return Err("host contains invalid characters".to_string());
+    }
+    if trimmed.starts_with('[') != trimmed.ends_with(']') {
+        return Err("host has unbalanced IPv6 brackets".to_string());
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '[' | ']'))
+    {
+        return Err("host contains invalid characters".to_string());
+    }
+    let normalized = normalize_host(trimmed);
+    if normalized.is_empty()
+        || normalized == "."
+        || normalized.starts_with('.')
+        || normalized.contains("..")
+        || normalized.starts_with('-')
+        || normalized.ends_with('-')
+    {
+        return Err("host is malformed".to_string());
+    }
+    if normalized.contains(':') && normalized.parse::<Ipv6Addr>().is_err() {
+        return Err("host has an invalid IPv6 address".to_string());
+    }
+    Ok(normalized)
+}
+
+pub fn is_public_ipv4(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let a = octets[0];
+    let b = octets[1];
+    let c = octets[2];
+    !(a == 0
+        || a == 10
+        || a == 127
+        || a >= 224
+        || a == 255
+        || (a == 100 && (b & 0xc0) == 64)
+        || (a == 169 && b == 254)
+        || (a == 172 && (16..=31).contains(&b))
+        || (a == 192 && b == 168)
+        || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 198 && (b == 18 || b == 19))
+        || (a == 198 && b == 51 && c == 100)
+        || (a == 203 && b == 0 && c == 113)
+        || (a == 192 && b == 88 && c == 99))
+}
+
+pub fn is_public_ipv6(ip: Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return false;
+    }
+    if let Some(mapped) = ip.to_ipv4_mapped() {
+        return is_public_ipv4(mapped);
+    }
+    let segments = ip.segments();
+    if segments[..6] == [0, 0, 0, 0, 0, 0] {
+        let v4 = Ipv4Addr::from(((segments[6] as u32) << 16) | segments[7] as u32);
+        return is_public_ipv4(v4);
+    }
+    if (segments[0] & 0xfe00) == 0xfc00
+        || (segments[0] & 0xffc0) == 0xfe80
+        || (segments[0] & 0xffc0) == 0xfec0
+    {
+        return false;
+    }
+    if segments[0] == 0x2001 && segments[1] == 0x0db8 {
+        return false;
+    }
+    true
+}
+
+pub fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_public_ipv4(v4),
+        IpAddr::V6(v6) => is_public_ipv6(v6),
+    }
+}
+
+pub fn is_loopback_host(host: &str) -> bool {
+    let normalized = normalize_host(host);
+    if normalized == "localhost" || normalized.ends_with(".localhost") {
+        return true;
+    }
+    match normalized.parse::<IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => false,
+    }
+}
+
+pub fn is_local_name_or_non_public_ip(host: &str) -> bool {
+    let normalized = normalize_host(host);
+    if normalized.is_empty()
+        || normalized == "localhost"
+        || normalized.ends_with(".localhost")
+        || matches!(
+            normalized.as_str(),
+            "localhost.localdomain" | "ip6-localhost" | "ip6-loopback"
+        )
+    {
+        return true;
+    }
+    match normalized.parse::<IpAddr>() {
+        Ok(ip) => !is_public_ip(ip),
+        Err(_) => false,
+    }
+}
+
+pub async fn lookup_host_ips(
+    host: &str,
+    port: u16,
+    timeout_duration: Duration,
+) -> std::result::Result<Vec<IpAddr>, String> {
+    if let Some(ip) = parse_host_ip(host) {
+        return Ok(vec![ip]);
+    }
+    let normalized = normalize_host(host);
+    match timeout(
+        timeout_duration,
+        tokio::net::lookup_host((normalized.as_str(), port)),
+    )
+    .await
+    {
+        Err(_) => Err("DNS lookup timed out".to_string()),
+        Ok(Err(err)) => Err(format!("DNS lookup failed: {err}")),
+        Ok(Ok(addrs)) => {
+            let ips: Vec<IpAddr> = addrs.map(|addr| addr.ip()).collect();
+            if ips.is_empty() {
+                Err("DNS lookup returned no addresses".to_string())
+            } else {
+                Ok(ips)
+            }
+        }
+    }
+}
 
 pub struct BufferedTcp {
     stream: TcpStream,

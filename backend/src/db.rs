@@ -3,12 +3,13 @@ use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Double, Integer, Jsonb, Nullable, SmallInt, Text};
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
 use diesel_async::pooled_connection::deadpool::Pool;
-use diesel_async::{AsyncPgConnection, RunQueryDsl};
+use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
-use tracing::info;
+use std::ops::{Deref, DerefMut};
+use tracing::{info, warn};
 
 use crate::cache::Cache;
 use crate::hng::client::MonitorHostingCenter;
@@ -307,6 +308,62 @@ pub const HISTORY_KEYS: &[&str] = &[
 
 pub const MIN_BUCKET_MS: i64 = 300_000;
 pub const DOWNSAMPLE_MAX_POINTS: usize = 1500;
+const WAR_MAP_HISTORY_MAX_FRAMES: i64 = 10_000;
+const PRUNE_BATCH_SIZE: i64 = 5_000;
+const PRUNE_MAX_BATCHES_PER_TABLE: usize = 10;
+
+const APP_TABLES: &[&str] = &[
+    "samples",
+    "sample_raw_snapshots",
+    "monitor_samples",
+    "server_samples",
+    "war_map_frames",
+    "war_map_latest",
+    "push_subscriptions",
+];
+const APP_SEQUENCES: &[&str] = &[
+    "samples_id_seq",
+    "server_samples_id_seq",
+    "push_subscriptions_id_seq",
+];
+// Read-only tables the runtime role needs to see so `pg_dump` backups can
+// include Diesel's migration bookkeeping table without granting DML on it.
+const APP_READ_ONLY_TABLES: &[&str] = &["__diesel_schema_migrations"];
+
+fn compute_bucket_ms(from: i64, to: i64, max_points: usize) -> i64 {
+    let max_points = max_points.max(1) as i128;
+    let range = (to as i128).saturating_sub(from as i128).max(1);
+    let min_bucket = MIN_BUCKET_MS as i128;
+    let denominator = (max_points * min_bucket).max(1);
+    let buckets = ((range + denominator - 1) / denominator).max(1);
+    buckets
+        .saturating_mul(min_bucket)
+        .clamp(min_bucket, i64::MAX as i128) as i64
+}
+
+fn retention_cutoff_ms(retention_days: u64) -> i64 {
+    let now = chrono::Utc::now().timestamp_millis();
+    let retention_ms = i64::try_from(retention_days)
+        .ok()
+        .and_then(|days| days.checked_mul(86_400_000))
+        .unwrap_or(i64::MAX);
+    now.saturating_sub(retention_ms)
+}
+
+fn validate_pg_identifier(kind: &str, value: &str) -> Result<()> {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() > 63 {
+        bail!("{kind} must be 1-63 characters");
+    }
+    if !(bytes[0].is_ascii_alphabetic() || bytes[0] == b'_')
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$')
+    {
+        bail!("{kind} contains unsupported characters");
+    }
+    Ok(())
+}
 
 pub fn create_pool(database_url: &str) -> Result<DbPool> {
     let manager = AsyncDieselConnectionManager::<AsyncPgConnection>::new(database_url);
@@ -380,6 +437,14 @@ async fn record_war_map_frame(
 ) -> Result<()> {
     let war_id = war.id.as_str();
     let war_map_json = serde_json::to_string(war_map)?;
+    // Serialize frame-bucket decisions per war for the current transaction.
+    // The unique (war_id, bucket_start) index is the final safety net.
+    diesel::sql_query("SELECT pg_advisory_xact_lock(7219003, hashtext($1))")
+        .bind::<Text, _>(war_id)
+        .execute(conn)
+        .await
+        .map_err(|e| anyhow!("war map lock query failed: {e}"))?;
+
     let first_seen = diesel::sql_query(
         "SELECT MIN(captured_at) AS first_seen FROM (
              SELECT captured_at FROM war_map_frames WHERE war_id = $1
@@ -410,12 +475,13 @@ async fn record_war_map_frame(
 
     if !exists {
         diesel::sql_query(
-            "INSERT INTO war_map_frames (war_id, captured_at, war_map)
-             VALUES ($1, $2, $3::jsonb)
-             ON CONFLICT (war_id, captured_at) DO NOTHING",
+            "INSERT INTO war_map_frames (war_id, captured_at, bucket_start, war_map)
+             VALUES ($1, $2, $3, $4::jsonb)
+             ON CONFLICT DO NOTHING",
         )
         .bind::<Text, _>(war_id)
         .bind::<BigInt, _>(captured_at)
+        .bind::<BigInt, _>(bucket_start)
         .bind::<Text, _>(&war_map_json)
         .execute(conn)
         .await
@@ -465,52 +531,73 @@ pub async fn ensure_app_role(migrate_database_url: &str, app_database_url: &str)
         if migrate_user.is_empty() {
             bail!("MIGRATE_DATABASE_URL must include a user");
         }
+        validate_pg_identifier("DATABASE_URL user", &app_user)?;
+        validate_pg_identifier("DATABASE_URL database", &app_db)?;
 
         let mut conn = PgConnection::establish(&migrate_url)
             .map_err(|e| anyhow!("failed to connect for app role provisioning: {e}"))?;
-        let exists = diesel::RunQueryDsl::get_result::<ExistsRow>(
-            diesel::sql_query("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1) AS exists")
-                .bind::<Text, _>(&app_user),
-            &mut conn,
-        )
-        .map_err(|e| anyhow!("app role lookup failed: {e}"))?;
-
         let app_ident = quote_ident(&app_user);
         let app_literal = quote_literal(&app_password);
         let db_ident = quote_ident(&app_db);
-        let migrate_ident = quote_ident(&migrate_user);
 
-        let mut statements = Vec::new();
-        if exists.exists {
-            statements.push(format!(
-                "ALTER ROLE {app_ident} WITH LOGIN PASSWORD {app_literal}"
-            ));
-        } else {
-            statements.push(format!(
-                "CREATE ROLE {app_ident} LOGIN PASSWORD {app_literal}"
-            ));
-        }
-        statements.extend([
-            format!("GRANT CONNECT ON DATABASE {db_ident} TO {app_ident}"),
-            format!("GRANT USAGE ON SCHEMA public TO {app_ident}"),
-            format!(
-                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {app_ident}"
-            ),
-            format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {app_ident}"),
-            format!(
-                "ALTER DEFAULT PRIVILEGES FOR ROLE {migrate_ident} IN SCHEMA public \
-                 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {app_ident}"
-            ),
-            format!(
-                "ALTER DEFAULT PRIVILEGES FOR ROLE {migrate_ident} IN SCHEMA public \
-                 GRANT USAGE, SELECT ON SEQUENCES TO {app_ident}"
-            ),
-        ]);
+        conn.transaction::<(), anyhow::Error, _>(|conn| {
+            diesel::RunQueryDsl::execute(
+                diesel::sql_query("SELECT pg_advisory_xact_lock(7219002)"),
+                conn,
+            )
+            .map_err(|e| anyhow!("app role lock failed: {e}"))?;
 
-        for statement in statements {
-            diesel::RunQueryDsl::execute(diesel::sql_query(statement), &mut conn)
-                .map_err(|e| anyhow!("app role provisioning failed: {e}"))?;
-        }
+            let exists = diesel::RunQueryDsl::get_result::<ExistsRow>(
+                diesel::sql_query(
+                    "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1) AS exists",
+                )
+                .bind::<Text, _>(&app_user),
+                conn,
+            )
+            .map_err(|e| anyhow!("app role lookup failed: {e}"))?;
+
+            let mut statements = Vec::new();
+            if exists.exists {
+                statements.push(format!(
+                    "ALTER ROLE {app_ident} WITH LOGIN PASSWORD {app_literal}"
+                ));
+            } else {
+                statements.push(format!(
+                    "CREATE ROLE {app_ident} LOGIN PASSWORD {app_literal}"
+                ));
+            }
+            statements.push(format!(
+                "GRANT CONNECT ON DATABASE {db_ident} TO {app_ident}"
+            ));
+            statements.push(format!("GRANT USAGE ON SCHEMA public TO {app_ident}"));
+            for table in APP_TABLES {
+                let table_ident = quote_ident(table);
+                statements.push(format!(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.{table_ident} TO {app_ident}"
+                ));
+            }
+            for table in APP_READ_ONLY_TABLES {
+                let table_ident = quote_ident(table);
+                statements.push(format!(
+                    "REVOKE ALL ON TABLE public.{table_ident} FROM {app_ident}"
+                ));
+                statements.push(format!(
+                    "GRANT SELECT ON TABLE public.{table_ident} TO {app_ident}"
+                ));
+            }
+            for sequence in APP_SEQUENCES {
+                let sequence_ident = quote_ident(sequence);
+                statements.push(format!(
+                    "GRANT USAGE, SELECT ON SEQUENCE public.{sequence_ident} TO {app_ident}"
+                ));
+            }
+
+            for statement in statements {
+                diesel::RunQueryDsl::execute(diesel::sql_query(statement), conn)
+                    .map_err(|e| anyhow!("app role provisioning failed: {e}"))?;
+            }
+            Ok(())
+        })?;
         info!("Application database role ensured");
         Ok(())
     })
@@ -519,7 +606,40 @@ pub async fn ensure_app_role(migrate_database_url: &str, app_database_url: &str)
     Ok(())
 }
 
-pub async fn acquire_advisory_lock(pool: &DbPool, key: i64) -> Result<DbConnection> {
+/// RAII wrapper around a pooled connection holding a session advisory lock.
+/// If the holder is dropped without a confirmed unlock, the connection is
+/// detached from the pool and closed so PostgreSQL releases the session lock.
+pub struct AdvisoryLockGuard {
+    conn: Option<DbConnection>,
+    released: bool,
+}
+
+impl Deref for AdvisoryLockGuard {
+    type Target = DbConnection;
+
+    fn deref(&self) -> &Self::Target {
+        self.conn.as_ref().expect("advisory lock guard connection")
+    }
+}
+
+impl DerefMut for AdvisoryLockGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.conn.as_mut().expect("advisory lock guard connection")
+    }
+}
+
+impl Drop for AdvisoryLockGuard {
+    fn drop(&mut self) {
+        if !self.released {
+            if let Some(conn) = self.conn.take() {
+                let raw = diesel_async::pooled_connection::deadpool::Object::take(conn);
+                drop(raw);
+            }
+        }
+    }
+}
+
+pub async fn acquire_advisory_lock(pool: &DbPool, key: i64) -> Result<AdvisoryLockGuard> {
     let mut conn = pool
         .get()
         .await
@@ -532,14 +652,38 @@ pub async fn acquire_advisory_lock(pool: &DbPool, key: i64) -> Result<DbConnecti
     if !locked.locked {
         return Err(anyhow!("lock busy"));
     }
-    Ok(conn)
+    Ok(AdvisoryLockGuard {
+        conn: Some(conn),
+        released: false,
+    })
 }
 
-pub async fn release_advisory_lock(conn: &mut DbConnection, key: i64) {
-    let _ = diesel::sql_query("SELECT pg_advisory_unlock($1)")
+pub async fn release_advisory_lock(guard: &mut AdvisoryLockGuard, key: i64) {
+    if guard.released {
+        return;
+    }
+    let Some(conn) = guard.conn.as_mut() else {
+        return;
+    };
+    match diesel::sql_query("SELECT pg_advisory_unlock($1) AS locked")
         .bind::<BigInt, _>(key)
-        .execute(conn)
-        .await;
+        .get_result::<BoolRow>(conn)
+        .await
+    {
+        Ok(_) => guard.released = true,
+        Err(err) => {
+            warn!(error = %err, "Advisory unlock failed; releasing all session locks");
+            match diesel::sql_query("SELECT pg_advisory_unlock_all()")
+                .execute(conn)
+                .await
+            {
+                Ok(_) => guard.released = true,
+                Err(err) => {
+                    warn!(error = %err, "Failed to release advisory locks; closing connection");
+                }
+            }
+        }
+    }
 }
 
 #[derive(QueryableByName)]
@@ -1133,14 +1277,13 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    diesel::sql_query("BEGIN").execute(&mut conn).await?;
-    let result: Result<()> = async {
+    conn.transaction(async |conn| -> Result<()> {
         let captured_at = snapshot.captured_at;
         for table in ["samples", "monitor_samples", "sample_raw_snapshots", "server_samples"] {
             let sql = format!("DELETE FROM {table} WHERE captured_at = $1");
             diesel::sql_query(sql)
                 .bind::<BigInt, _>(captured_at)
-                .execute(&mut conn)
+                .execute(conn)
                 .await
                 .map_err(|e| anyhow!("delete existing {table} failed: {e}"))?;
         }
@@ -1152,7 +1295,7 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
         );
         diesel::sql_query(sample_sql)
             .bind::<Text, _>(sample_json)
-            .execute(&mut conn)
+            .execute(conn)
             .await
             .map_err(|e| anyhow!("insert sample failed: {e}"))?;
 
@@ -1161,7 +1304,7 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
             .bind::<BigInt, _>(captured_at)
             .bind::<SmallInt, _>(if snapshot.ok { 1i16 } else { 0i16 })
             .bind::<Text, _>(raw_json)
-            .execute(&mut conn)
+            .execute(conn)
             .await
             .map_err(|e| anyhow!("insert raw snapshot failed: {e}"))?;
 
@@ -1173,7 +1316,7 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
             );
             diesel::sql_query(sql)
                 .bind::<Text, _>(monitor_json)
-                .execute(&mut conn)
+                .execute(conn)
                 .await
                 .map_err(|e| anyhow!("insert monitor sample failed: {e}"))?;
         }
@@ -1196,26 +1339,16 @@ pub async fn insert_snapshot(pool: &DbPool, snapshot: &Snapshot) -> Result<()> {
                        FROM jsonb_populate_recordset(NULL::server_samples, $1::jsonb)";
             diesel::sql_query(sql)
                 .bind::<Text, _>(servers_json)
-                .execute(&mut conn)
+                .execute(conn)
                 .await
                 .map_err(|e| anyhow!("insert server samples failed: {e}"))?;
         }
         if let (Some(war), Some(war_map)) = (snapshot.wars.first(), snapshot.war_map.as_ref()) {
-            record_war_map_frame(&mut conn, war, captured_at, war_map).await?;
+            record_war_map_frame(conn, war, captured_at, war_map).await?;
         }
         Ok(())
-    }
-    .await;
-    match result {
-        Ok(()) => {
-            diesel::sql_query("COMMIT").execute(&mut conn).await?;
-            Ok(())
-        }
-        Err(err) => {
-            let _ = diesel::sql_query("ROLLBACK").execute(&mut conn).await;
-            Err(err)
-        }
-    }
+    })
+    .await
 }
 
 pub async fn get_latest_snapshot(pool: &DbPool) -> Result<Option<Snapshot>> {
@@ -1349,16 +1482,28 @@ struct HistoryBoundsRow {
     latest: Option<i64>,
 }
 
+#[derive(QueryableByName)]
+struct RawBoundsRow {
+    #[diesel(sql_type = Nullable<BigInt>)]
+    latest: Option<i64>,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    latest_ok: Option<i64>,
+}
+
+async fn begin_read_only_snapshot(conn: &mut AsyncPgConnection) -> Result<()> {
+    diesel::sql_query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(conn)
+        .await
+        .map_err(|e| anyhow!("set read-only transaction failed: {e}"))?;
+    Ok(())
+}
+
 async fn query_history_count(
-    pool: &DbPool,
+    conn: &mut AsyncPgConnection,
     from: i64,
     to: i64,
     war_id: Option<&str>,
 ) -> Result<i64> {
-    let mut conn = pool
-        .get()
-        .await
-        .map_err(|e| anyhow!("db pool error: {e}"))?;
     let row: CountRow = if let Some(war_id) = war_id {
         diesel::sql_query(
             "SELECT COUNT(*)::bigint AS count FROM samples
@@ -1367,7 +1512,7 @@ async fn query_history_count(
         .bind::<BigInt, _>(from)
         .bind::<BigInt, _>(to)
         .bind::<Text, _>(war_id)
-        .get_result(&mut conn)
+        .get_result(conn)
         .await
         .map_err(|e| anyhow!("history count query failed: {e}"))?
     } else {
@@ -1377,7 +1522,7 @@ async fn query_history_count(
         )
         .bind::<BigInt, _>(from)
         .bind::<BigInt, _>(to)
-        .get_result(&mut conn)
+        .get_result(conn)
         .await
         .map_err(|e| anyhow!("history count query failed: {e}"))?
     };
@@ -1385,15 +1530,11 @@ async fn query_history_count(
 }
 
 async fn load_raw_history_rows(
-    pool: &DbPool,
+    conn: &mut AsyncPgConnection,
     from: i64,
     to: i64,
     war_id: Option<&str>,
 ) -> Result<Vec<Value>> {
-    let mut conn = pool
-        .get()
-        .await
-        .map_err(|e| anyhow!("db pool error: {e}"))?;
     let rows: Vec<HistoryJoinRow> = if let Some(war_id) = war_id {
         diesel::sql_query(
             "SELECT to_jsonb(s) AS base, to_jsonb(m) AS extra
@@ -1404,7 +1545,7 @@ async fn load_raw_history_rows(
         .bind::<BigInt, _>(from)
         .bind::<BigInt, _>(to)
         .bind::<Text, _>(war_id)
-        .load(&mut conn)
+        .load(conn)
         .await
         .map_err(|e| anyhow!("history query failed: {e}"))?
     } else {
@@ -1416,7 +1557,7 @@ async fn load_raw_history_rows(
         )
         .bind::<BigInt, _>(from)
         .bind::<BigInt, _>(to)
-        .load(&mut conn)
+        .load(conn)
         .await
         .map_err(|e| anyhow!("history query failed: {e}"))?
     };
@@ -1424,16 +1565,13 @@ async fn load_raw_history_rows(
 }
 
 async fn load_bucketed_history_rows(
-    pool: &DbPool,
+    conn: &mut AsyncPgConnection,
     from: i64,
     to: i64,
     war_id: Option<&str>,
     bucket_ms: i64,
 ) -> Result<Vec<Value>> {
-    let mut conn = pool
-        .get()
-        .await
-        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    let bucket_ms = bucket_ms.max(MIN_BUCKET_MS);
     let mut columns = Vec::with_capacity(HISTORY_KEYS.len());
     for key in HISTORY_KEYS {
         let snake = to_snake(key);
@@ -1470,7 +1608,7 @@ async fn load_bucketed_history_rows(
             .bind::<BigInt, _>(from)
             .bind::<BigInt, _>(to)
             .bind::<Text, _>(war_id)
-            .load(&mut conn)
+            .load(conn)
             .await
             .map_err(|e| anyhow!("bucketed history query failed: {e}"))?
     } else {
@@ -1478,7 +1616,7 @@ async fn load_bucketed_history_rows(
             .bind::<BigInt, _>(bucket_ms)
             .bind::<BigInt, _>(from)
             .bind::<BigInt, _>(to)
-            .load(&mut conn)
+            .load(conn)
             .await
             .map_err(|e| anyhow!("bucketed history query failed: {e}"))?
     };
@@ -1492,24 +1630,22 @@ async fn load_bucketed_history_rows(
     Ok(history_rows_from_join(joined))
 }
 
-pub async fn get_history_response(
-    pool: &DbPool,
+async fn get_history_response_on_conn(
+    conn: &mut AsyncPgConnection,
     from: i64,
     to: i64,
     war_id: Option<&str>,
     max_points: usize,
 ) -> Result<HistoryResponse> {
     let max_points = max_points.max(1);
-    let count = query_history_count(pool, from, to, war_id).await?;
-    if count <= max_points as i64 {
-        let rows = load_raw_history_rows(pool, from, to, war_id).await?;
+    let count = query_history_count(conn, from, to, war_id).await?;
+    let max_points_i64 = i64::try_from(max_points).unwrap_or(i64::MAX);
+    if count <= max_points_i64 {
+        let rows = load_raw_history_rows(conn, from, to, war_id).await?;
         return Ok(downsample_history(rows, max_points));
     }
-    let range = (to - from).max(1);
-    let bucket_ms = MIN_BUCKET_MS.max(
-        ((range as f64 / max_points as f64 / MIN_BUCKET_MS as f64).ceil() as i64) * MIN_BUCKET_MS,
-    );
-    let rows = load_bucketed_history_rows(pool, from, to, war_id, bucket_ms).await?;
+    let bucket_ms = compute_bucket_ms(from, to, max_points);
+    let rows = load_bucketed_history_rows(conn, from, to, war_id, bucket_ms).await?;
     let actual_from = rows
         .first()
         .and_then(|row| row.get("ts"))
@@ -1526,6 +1662,24 @@ pub async fn get_history_response(
         bucket_ms,
         rows,
     })
+}
+
+pub async fn get_history_response(
+    pool: &DbPool,
+    from: i64,
+    to: i64,
+    war_id: Option<&str>,
+    max_points: usize,
+) -> Result<HistoryResponse> {
+    let mut conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow!("db pool error: {e}"))?;
+    conn.transaction(async |conn| -> Result<HistoryResponse> {
+        begin_read_only_snapshot(conn).await?;
+        get_history_response_on_conn(conn, from, to, war_id, max_points).await
+    })
+    .await
 }
 
 pub async fn get_history_bounds(pool: &DbPool) -> Result<(Option<i64>, Option<i64>)> {
@@ -1548,14 +1702,30 @@ pub async fn get_war_map_history(pool: &DbPool, war_id: &str) -> Result<WarMapHi
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
     let rows: Vec<WarMapFrameRow> = diesel::sql_query(
-        "SELECT captured_at, war_map FROM (
-             SELECT captured_at, war_map FROM war_map_frames WHERE war_id = $1
-             UNION ALL
-             SELECT captured_at, war_map FROM war_map_latest WHERE war_id = $1
-         ) frames
+        "WITH merged AS (
+             SELECT DISTINCT ON (captured_at) captured_at, war_map, priority
+             FROM (
+                 SELECT captured_at, war_map, 0 AS priority
+                 FROM war_map_frames WHERE war_id = $1
+                 UNION ALL
+                 SELECT captured_at, war_map, 1 AS priority
+                 FROM war_map_latest WHERE war_id = $1
+             ) combined
+             ORDER BY captured_at ASC, priority DESC
+         ),
+         bounded AS (
+             SELECT captured_at, war_map,
+                    ROW_NUMBER() OVER (ORDER BY captured_at ASC) AS rn,
+                    COUNT(*) OVER () AS total
+             FROM merged
+         )
+         SELECT captured_at, war_map
+         FROM bounded
+         WHERE total <= $2 OR rn = 1 OR rn > total - ($2 - 1)
          ORDER BY captured_at ASC",
     )
     .bind::<Text, _>(war_id)
+    .bind::<BigInt, _>(WAR_MAP_HISTORY_MAX_FRAMES)
     .load(&mut conn)
     .await
     .map_err(|e| anyhow!("war map history query failed: {e}"))?;
@@ -1593,26 +1763,30 @@ pub async fn get_war_history_response(
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let bounds = diesel::sql_query(
-        "SELECT MIN(captured_at) AS earliest, MAX(captured_at) AS latest
-         FROM samples WHERE war_id = $1 AND ok = 1",
-    )
-    .bind::<Text, _>(war_id)
-    .get_result::<HistoryBoundsRow>(&mut conn)
-    .await
-    .map_err(|e| anyhow!("war history bounds query failed: {e}"))?;
-    drop(conn);
-    match (bounds.earliest, bounds.latest) {
-        (Some(earliest), Some(latest)) => {
-            get_history_response(pool, earliest, latest, Some(war_id), max_points).await
+    let max_points = max_points.max(1);
+    conn.transaction(async |conn| -> Result<HistoryResponse> {
+        begin_read_only_snapshot(conn).await?;
+        let bounds = diesel::sql_query(
+            "SELECT MIN(captured_at) AS earliest, MAX(captured_at) AS latest
+             FROM samples WHERE war_id = $1 AND ok = 1",
+        )
+        .bind::<Text, _>(war_id)
+        .get_result::<HistoryBoundsRow>(conn)
+        .await
+        .map_err(|e| anyhow!("war history bounds query failed: {e}"))?;
+        match (bounds.earliest, bounds.latest) {
+            (Some(earliest), Some(latest)) => {
+                get_history_response_on_conn(conn, earliest, latest, Some(war_id), max_points).await
+            }
+            _ => Ok(HistoryResponse {
+                from: 0,
+                to: 0,
+                bucket_ms: MIN_BUCKET_MS,
+                rows: Vec::new(),
+            }),
         }
-        _ => Ok(HistoryResponse {
-            from: 0,
-            to: 0,
-            bucket_ms: MIN_BUCKET_MS,
-            rows: Vec::new(),
-        }),
-    }
+    })
+    .await
 }
 
 pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
@@ -1621,28 +1795,26 @@ pub async fn get_wars(pool: &DbPool) -> Result<Vec<WarHistorySummary>> {
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
     let rows: Vec<WarSummaryRow> = diesel::sql_query(
-        "SELECT w.war_id, latest.war_name, latest.war_wartime,
-                w.first_seen, w.last_seen, w.sample_count,
-                latest.war_points_needed, latest.war_winning_faction_id,
-                latest.war_player_count, latest.war_infantry_count,
-                latest.war_vehicle_count, latest.war_tank_count, latest.war_plane_count
+        "SELECT war_id, war_name, war_wartime, first_seen, last_seen, sample_count,
+                war_points_needed, war_winning_faction_id, war_player_count,
+                war_infantry_count, war_vehicle_count, war_tank_count, war_plane_count
          FROM (
-             SELECT war_id, MIN(captured_at) AS first_seen, MAX(captured_at) AS last_seen,
-                    COUNT(*)::BIGINT AS sample_count
-             FROM samples
-             WHERE ok = 1 AND war_id IS NOT NULL AND war_id <> ''
-             GROUP BY war_id
-         ) w
-         JOIN LATERAL (
-             SELECT s.war_name, s.war_wartime, s.war_points_needed, s.war_winning_faction_id,
-                    s.war_player_count, s.war_infantry_count, s.war_vehicle_count,
-                    s.war_tank_count, s.war_plane_count
+             SELECT s.war_id, s.war_name, s.war_wartime, s.war_points_needed,
+                    s.war_winning_faction_id, s.war_player_count, s.war_infantry_count,
+                    s.war_vehicle_count, s.war_tank_count, s.war_plane_count,
+                    COUNT(*) OVER w AS sample_count,
+                    MIN(s.captured_at) OVER w AS first_seen,
+                    MAX(s.captured_at) OVER w AS last_seen,
+                    ROW_NUMBER() OVER w AS rn
              FROM samples s
-             WHERE s.war_id = w.war_id AND s.ok = 1
-             ORDER BY s.captured_at DESC
-             LIMIT 1
-         ) latest ON TRUE
-         ORDER BY w.last_seen DESC
+             WHERE s.ok = 1 AND s.war_id IS NOT NULL AND s.war_id <> ''
+             WINDOW w AS (
+                 PARTITION BY s.war_id ORDER BY s.captured_at ASC
+                 ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+             )
+         ) ranked
+         WHERE rn = sample_count
+         ORDER BY last_seen DESC
          LIMIT 200",
     )
     .load(&mut conn)
@@ -1674,6 +1846,7 @@ fn round_to(value: f64, decimals: i32) -> f64 {
 }
 
 pub fn downsample_history(rows: Vec<Value>, max_points: usize) -> HistoryResponse {
+    let max_points = max_points.max(1);
     let from = rows
         .first()
         .and_then(|r| r.get("ts"))
@@ -1709,15 +1882,12 @@ pub fn downsample_history(rows: Vec<Value>, max_points: usize) -> HistoryRespons
     }
     let first = from;
     let last = to;
-    let range = (last - first).max(1);
-    let bucket_ms = MIN_BUCKET_MS.max(
-        ((range as f64 / max_points as f64 / MIN_BUCKET_MS as f64).ceil() as i64) * MIN_BUCKET_MS,
-    );
+    let bucket_ms = compute_bucket_ms(first, last, max_points);
     let mut buckets: BTreeMap<i64, (i64, HashMap<&'static str, f64>, HashMap<&'static str, i64>)> =
         BTreeMap::new();
     for row in &rows {
         let ts = row.get("ts").and_then(Value::as_i64).unwrap_or(0);
-        let bucket = (ts / bucket_ms) * bucket_ms;
+        let bucket = ts.saturating_sub(ts.rem_euclid(bucket_ms));
         let entry = buckets
             .entry(bucket)
             .or_insert_with(|| (0, HashMap::new(), HashMap::new()));
@@ -1767,38 +1937,20 @@ pub async fn get_status_latest(pool: &DbPool) -> Result<StatusLatest> {
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let latest: Option<CapturedAtRow> = diesel::sql_query(
-        "SELECT COALESCE(MAX(captured_at), 0) AS captured_at FROM server_samples",
-    )
-    .get_result(&mut conn)
-    .await
-    .map_err(|e| anyhow!("status max captured_at failed: {e}"))?;
-    let Some(captured_at) = latest.and_then(|r| {
-        if r.captured_at == 0 {
-            None
-        } else {
-            Some(r.captured_at)
-        }
-    }) else {
-        return Ok(StatusLatest {
-            captured_at: None,
-            overall_status: "unknown".to_string(),
-            summary: StatusSummary::default(),
-            servers: Vec::new(),
-        });
-    };
     let rows: Vec<StatusServerJsonRow> = diesel::sql_query(
-        "SELECT to_jsonb(x) AS row_json FROM (
+        "WITH latest AS (
+             SELECT captured_at FROM server_samples ORDER BY captured_at DESC LIMIT 1
+         )
+         SELECT to_jsonb(x) AS row_json FROM (
            SELECT id, captured_at AS \"capturedAt\", server_type AS \"serverType\", host, port, address, label, status,
                   latency_ms AS \"latencyMs\", ip, country, country_code AS \"countryCode\", isp, version,
                   server_time AS \"serverTime\", online_players AS \"onlinePlayers\", players_in_war AS \"playersInWar\",
                   irc_users AS \"ircUsers\", irc_channels AS \"ircChannels\", http_status AS \"httpStatus\",
                   details_json AS details, error
-           FROM server_samples WHERE captured_at = $1
+           FROM server_samples WHERE captured_at = (SELECT captured_at FROM latest)
            ORDER BY CASE server_type WHEN 'game' THEN 0 WHEN 'chat' THEN 1 WHEN 'irc' THEN 1 WHEN 'file' THEN 2 WHEN 'action' THEN 3 ELSE 4 END, label, address
          ) x",
     )
-    .bind::<BigInt, _>(captured_at)
     .load(&mut conn)
     .await
     .map_err(|e| anyhow!("status latest query failed: {e}"))?;
@@ -1982,31 +2134,70 @@ pub async fn get_status_trends(pool: &DbPool, from: i64, to: i64) -> Result<Stat
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let max_points = 720i64;
-    let range = (to - from).max(1);
-    let bucket_ms = MIN_BUCKET_MS.max(
-        ((range as f64 / max_points as f64 / MIN_BUCKET_MS as f64).ceil() as i64) * MIN_BUCKET_MS,
-    );
+    let bucket_ms = compute_bucket_ms(from, to, 720);
+    let (bucket_rows, server_rows, http_rows) =
+        conn.transaction(async |conn| -> Result<(
+            Vec<BucketRow>,
+            Vec<TrendServerRow>,
+            Vec<HttpStatusRow>,
+        )> {
+            begin_read_only_snapshot(conn).await?;
+            let bucket_rows: Vec<BucketRow> = diesel::sql_query(
+                "SELECT (captured_at / $1) * $1 AS bucket,
+                        CASE server_type WHEN 'game' THEN 'game' WHEN 'chat' THEN 'chat' WHEN 'irc' THEN 'chat'
+                          WHEN 'file' THEN 'file' WHEN 'action' THEN 'action' ELSE 'web' END AS cat,
+                        COUNT(*)::bigint AS samples,
+                        SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END)::bigint AS up,
+                        SUM(latency_ms)::double precision AS latency_sum,
+                        COUNT(latency_ms)::bigint AS latency_count
+                 FROM server_samples
+                 WHERE captured_at >= $2 AND captured_at <= $3
+                 GROUP BY bucket, cat ORDER BY bucket ASC",
+            )
+            .bind::<BigInt, _>(bucket_ms)
+            .bind::<BigInt, _>(from)
+            .bind::<BigInt, _>(to)
+            .load(conn)
+            .await
+            .map_err(|e| anyhow!("trend bucket query failed: {e}"))?;
 
-    let bucket_rows: Vec<BucketRow> = diesel::sql_query(
-        "SELECT (captured_at / $1) * $2 AS bucket,
-                CASE server_type WHEN 'game' THEN 'game' WHEN 'chat' THEN 'chat' WHEN 'irc' THEN 'chat'
-                  WHEN 'file' THEN 'file' WHEN 'action' THEN 'action' ELSE 'web' END AS cat,
-                COUNT(*)::bigint AS samples,
-                SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END)::bigint AS up,
-                SUM(latency_ms)::double precision AS latency_sum,
-                COUNT(latency_ms)::bigint AS latency_count
-         FROM server_samples
-         WHERE captured_at >= $3 AND captured_at <= $4
-         GROUP BY bucket, cat ORDER BY bucket ASC",
-    )
-    .bind::<BigInt, _>(bucket_ms)
-    .bind::<BigInt, _>(bucket_ms)
-    .bind::<BigInt, _>(from)
-    .bind::<BigInt, _>(to)
-    .load(&mut conn)
-    .await
-    .map_err(|e| anyhow!("trend bucket query failed: {e}"))?;
+            let server_rows: Vec<TrendServerRow> = diesel::sql_query(
+                "SELECT to_jsonb(x) AS row_json FROM (
+                    SELECT server_type AS \"serverType\", CASE server_type WHEN 'game' THEN 'game' WHEN 'chat' THEN 'chat'
+                             WHEN 'irc' THEN 'chat' WHEN 'file' THEN 'file' WHEN 'action' THEN 'action' ELSE 'web' END AS category,
+                           host, port, address, label, MAX(country) AS country, MAX(country_code) AS \"countryCode\",
+                           MAX(ip) AS ip, COUNT(*)::bigint AS samples,
+                           SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END)::bigint AS \"upSamples\",
+                           SUM(CASE WHEN status = 'degraded' THEN 1 ELSE 0 END)::bigint AS \"degradedSamples\",
+                           SUM(CASE WHEN status = 'down' THEN 1 ELSE 0 END)::bigint AS \"downSamples\",
+                           ROUND((SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0) * 100), 1)::double precision AS \"uptimePct\",
+                           ROUND(AVG(latency_ms)::numeric, 1)::double precision AS \"avgLatencyMs\",
+                           MIN(latency_ms)::double precision AS \"minLatencyMs\",
+                           MAX(latency_ms)::double precision AS \"maxLatencyMs\"
+                    FROM server_samples WHERE captured_at >= $1 AND captured_at <= $2
+                    GROUP BY server_type, host, port, address, label ORDER BY server_type, address
+                ) x",
+            )
+            .bind::<BigInt, _>(from)
+            .bind::<BigInt, _>(to)
+            .load(conn)
+            .await
+            .map_err(|e| anyhow!("trend server query failed: {e}"))?;
+
+            let http_rows: Vec<HttpStatusRow> = diesel::sql_query(
+                "SELECT server_type, address, label, http_status, COUNT(*)::bigint AS count
+                 FROM server_samples WHERE captured_at >= $1 AND captured_at <= $2 AND http_status IS NOT NULL
+                 GROUP BY server_type, address, label, http_status ORDER BY http_status ASC",
+            )
+            .bind::<BigInt, _>(from)
+            .bind::<BigInt, _>(to)
+            .load(conn)
+            .await
+            .map_err(|e| anyhow!("trend http status query failed: {e}"))?;
+
+            Ok((bucket_rows, server_rows, http_rows))
+        })
+        .await?;
 
     let mut points: BTreeMap<i64, (StatusTrendPoint, f64, i64)> = BTreeMap::new();
     for row in bucket_rows {
@@ -2064,43 +2255,10 @@ pub async fn get_status_trends(pool: &DbPool, from: i64, to: i64) -> Result<Stat
         point_list.push(point);
     }
 
-    let server_rows: Vec<TrendServerRow> = diesel::sql_query(
-        "SELECT to_jsonb(x) AS row_json FROM (
-            SELECT server_type AS \"serverType\", CASE server_type WHEN 'game' THEN 'game' WHEN 'chat' THEN 'chat'
-                     WHEN 'irc' THEN 'chat' WHEN 'file' THEN 'file' WHEN 'action' THEN 'action' ELSE 'web' END AS category,
-                   host, port, address, label, MAX(country) AS country, MAX(country_code) AS \"countryCode\",
-                   MAX(ip) AS ip, COUNT(*)::bigint AS samples,
-                   SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END)::bigint AS \"upSamples\",
-                   SUM(CASE WHEN status = 'degraded' THEN 1 ELSE 0 END)::bigint AS \"degradedSamples\",
-                   SUM(CASE WHEN status = 'down' THEN 1 ELSE 0 END)::bigint AS \"downSamples\",
-                   ROUND((SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0) * 100), 1)::double precision AS \"uptimePct\",
-                   ROUND(AVG(latency_ms)::numeric, 1)::double precision AS \"avgLatencyMs\",
-                   MIN(latency_ms)::double precision AS \"minLatencyMs\",
-                   MAX(latency_ms)::double precision AS \"maxLatencyMs\"
-            FROM server_samples WHERE captured_at >= $1 AND captured_at <= $2
-            GROUP BY server_type, host, port, address, label ORDER BY server_type, address
-        ) x",
-    )
-    .bind::<BigInt, _>(from)
-    .bind::<BigInt, _>(to)
-    .load(&mut conn)
-    .await
-    .map_err(|e| anyhow!("trend server query failed: {e}"))?;
-
     let mut server_bases: Vec<TrendServerBase> = server_rows
         .into_iter()
         .filter_map(|r| serde_json::from_value(r.row_json).ok())
         .collect();
-    let http_rows: Vec<HttpStatusRow> = diesel::sql_query(
-        "SELECT server_type, address, label, http_status, COUNT(*)::bigint AS count
-         FROM server_samples WHERE captured_at >= $1 AND captured_at <= $2 AND http_status IS NOT NULL
-         GROUP BY server_type, address, label, http_status ORDER BY http_status ASC",
-    )
-    .bind::<BigInt, _>(from)
-    .bind::<BigInt, _>(to)
-    .load(&mut conn)
-    .await
-    .map_err(|e| anyhow!("trend http status query failed: {e}"))?;
     let mut http_map: HashMap<String, Vec<StatusTrendHttpStatus>> = HashMap::new();
     for row in http_rows {
         let key = tx_key(&row.server_type, &row.address, row.label.as_deref());
@@ -2153,49 +2311,129 @@ pub async fn prune_samples(pool: &DbPool, retention_days: u64) -> Result<u64> {
     if retention_days == 0 {
         return Ok(0);
     }
-    let cutoff = chrono::Utc::now().timestamp_millis() - (retention_days as i64) * 86_400_000;
+    let cutoff = retention_cutoff_ms(retention_days);
     let mut conn = pool
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    let mut deleted = 0u64;
-    for table in ["server_samples", "monitor_samples", "samples"] {
-        let sql = format!(
-            "WITH latest AS (SELECT COALESCE(MAX(captured_at), 0) AS ts FROM samples)
-             DELETE FROM {table}
-             WHERE captured_at < $1 AND captured_at < (SELECT ts FROM latest)"
-        );
-        let count = diesel::sql_query(sql)
-            .bind::<BigInt, _>(cutoff)
-            .execute(&mut conn)
-            .await
-            .map_err(|e| anyhow!("prune {table} failed: {e}"))?;
-        deleted += count as u64;
-    }
-    Ok(deleted)
+    conn.transaction(async |conn| -> Result<u64> {
+        let latest: CapturedAtRow =
+            diesel::sql_query("SELECT COALESCE(MAX(captured_at), 0) AS captured_at FROM samples")
+                .get_result(conn)
+                .await
+                .map_err(|e| anyhow!("prune latest sample query failed: {e}"))?;
+        let keep_latest = latest.captured_at;
+        let mut deleted = 0u64;
+        for table in ["server_samples", "monitor_samples", "samples"] {
+            let sql = format!(
+                "WITH doomed AS (
+                     SELECT ctid FROM {table}
+                     WHERE captured_at < $1 AND captured_at < $2
+                     LIMIT $3
+                 )
+                 DELETE FROM {table} t USING doomed WHERE t.ctid = doomed.ctid"
+            );
+            for _ in 0..PRUNE_MAX_BATCHES_PER_TABLE {
+                let count = diesel::sql_query(&sql)
+                    .bind::<BigInt, _>(cutoff)
+                    .bind::<BigInt, _>(keep_latest)
+                    .bind::<BigInt, _>(PRUNE_BATCH_SIZE)
+                    .execute(conn)
+                    .await
+                    .map_err(|e| anyhow!("prune {table} failed: {e}"))?;
+                deleted += count as u64;
+                if (count as i64) < PRUNE_BATCH_SIZE {
+                    break;
+                }
+            }
+        }
+        Ok(deleted)
+    })
+    .await
 }
 
 pub async fn prune_raw_snapshots(pool: &DbPool, retention_days: u64) -> Result<u64> {
     if retention_days == 0 {
         return Ok(0);
     }
-    let cutoff = chrono::Utc::now().timestamp_millis() - (retention_days as i64) * 86_400_000;
+    let cutoff = retention_cutoff_ms(retention_days);
     let mut conn = pool
         .get()
         .await
         .map_err(|e| anyhow!("db pool error: {e}"))?;
-    // Keep latest and latest-ok snapshots regardless of age.
-    let deleted = diesel::sql_query(
-        "DELETE FROM sample_raw_snapshots
-         WHERE captured_at < $1
-           AND captured_at < (SELECT MAX(captured_at) FROM sample_raw_snapshots)
-           AND (ok = 0 OR captured_at < (SELECT MAX(captured_at) FROM sample_raw_snapshots WHERE ok = 1))",
-    )
-    .bind::<BigInt, _>(cutoff)
-    .execute(&mut conn)
+    conn.transaction(async |conn| -> Result<u64> {
+        let mut deleted = 0u64;
+        let bounds = diesel::sql_query(
+            "SELECT MAX(captured_at) AS latest,
+                    MAX(captured_at) FILTER (WHERE ok = 1) AS latest_ok
+             FROM sample_raw_snapshots",
+        )
+        .get_result::<RawBoundsRow>(conn)
+        .await
+        .map_err(|e| anyhow!("prune raw snapshot bounds query failed: {e}"))?;
+        let latest = bounds.latest.unwrap_or(0);
+        let latest_ok = bounds.latest_ok.unwrap_or(0);
+        let raw_sql = "WITH doomed AS (
+                SELECT ctid FROM sample_raw_snapshots
+                WHERE captured_at < $1
+                  AND captured_at < $2
+                  AND (ok = 0 OR captured_at < $3)
+                LIMIT $4
+            )
+            DELETE FROM sample_raw_snapshots t USING doomed WHERE t.ctid = doomed.ctid";
+        for _ in 0..PRUNE_MAX_BATCHES_PER_TABLE {
+            let count = diesel::sql_query(raw_sql)
+                .bind::<BigInt, _>(cutoff)
+                .bind::<BigInt, _>(latest)
+                .bind::<BigInt, _>(latest_ok)
+                .bind::<BigInt, _>(PRUNE_BATCH_SIZE)
+                .execute(conn)
+                .await
+                .map_err(|e| anyhow!("prune raw snapshots failed: {e}"))?;
+            deleted += count as u64;
+            if (count as i64) < PRUNE_BATCH_SIZE {
+                break;
+            }
+        }
+
+        // Prune old middle frames for ended/recently inactive wars while
+        // preserving each war's first and last stored frame and leaving active
+        // (recently updated) wars untouched. war_map_latest stays as the tiny
+        // final-state pointer for each war.
+        let frames_sql = "WITH doomed AS (
+                SELECT f.ctid
+                FROM war_map_frames f
+                WHERE f.captured_at < $1
+                  AND f.captured_at > (
+                      SELECT MIN(f2.captured_at) FROM war_map_frames f2
+                      WHERE f2.war_id = f.war_id
+                  )
+                  AND f.captured_at < (
+                      SELECT MAX(f2.captured_at) FROM war_map_frames f2
+                      WHERE f2.war_id = f.war_id
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM war_map_latest l
+                      WHERE l.war_id = f.war_id AND l.captured_at >= $1
+                  )
+                LIMIT $2
+            )
+            DELETE FROM war_map_frames f USING doomed WHERE f.ctid = doomed.ctid";
+        for _ in 0..PRUNE_MAX_BATCHES_PER_TABLE {
+            let count = diesel::sql_query(frames_sql)
+                .bind::<BigInt, _>(cutoff)
+                .bind::<BigInt, _>(PRUNE_BATCH_SIZE)
+                .execute(conn)
+                .await
+                .map_err(|e| anyhow!("prune war map frames failed: {e}"))?;
+            deleted += count as u64;
+            if (count as i64) < PRUNE_BATCH_SIZE {
+                break;
+            }
+        }
+        Ok(deleted)
+    })
     .await
-    .map_err(|e| anyhow!("prune raw snapshots failed: {e}"))?;
-    Ok(deleted as u64)
 }
 
 #[cfg(test)]
@@ -2345,6 +2583,60 @@ mod tests {
                 "history key {key} mapped to unknown column {snake}"
             );
         }
+    }
+
+    #[test]
+    fn bucket_ms_is_clamped_and_never_overflows() {
+        assert_eq!(compute_bucket_ms(0, 1, 1500), MIN_BUCKET_MS);
+        assert_eq!(compute_bucket_ms(0, MIN_BUCKET_MS, 1), MIN_BUCKET_MS);
+        assert_eq!(compute_bucket_ms(MIN_BUCKET_MS, 0, 1500), MIN_BUCKET_MS);
+        assert_eq!(compute_bucket_ms(0, 1000, 0), MIN_BUCKET_MS);
+        let extreme = compute_bucket_ms(i64::MIN, i64::MAX, 1);
+        assert!(extreme > 0);
+        assert!(extreme >= MIN_BUCKET_MS);
+        let normal = compute_bucket_ms(0, 10 * 86_400_000, 1500);
+        assert!(normal >= MIN_BUCKET_MS);
+        assert!(normal % MIN_BUCKET_MS == 0);
+    }
+
+    #[test]
+    fn downsample_handles_zero_max_points() {
+        let rows = vec![
+            serde_json::json!({"ts": 0, "totalOnline": 10.0}),
+            serde_json::json!({"ts": 600000, "totalOnline": 20.0}),
+        ];
+        let response = downsample_history(rows, 0);
+        assert!(response.bucket_ms >= MIN_BUCKET_MS);
+        assert!(!response.rows.is_empty());
+        assert!(response.rows.len() <= 2);
+    }
+
+    #[test]
+    fn identifier_validation_rejects_unsafe_names() {
+        assert!(validate_pg_identifier("role", "hng_app").is_ok());
+        assert!(validate_pg_identifier("db", "hng_stats_2").is_ok());
+        assert!(validate_pg_identifier("role", "").is_err());
+        assert!(validate_pg_identifier("role", "1abc").is_err());
+        assert!(validate_pg_identifier("role", "bad\"name").is_err());
+        assert!(validate_pg_identifier("role", "a'b").is_err());
+        assert!(validate_pg_identifier("role", &"a".repeat(64)).is_err());
+        for table in APP_TABLES {
+            assert!(validate_pg_identifier("table", table).is_ok());
+        }
+        for table in APP_READ_ONLY_TABLES {
+            assert!(validate_pg_identifier("table", table).is_ok());
+        }
+        for sequence in APP_SEQUENCES {
+            assert!(validate_pg_identifier("sequence", sequence).is_ok());
+        }
+    }
+
+    #[test]
+    fn retention_cutoff_saturates_for_huge_retention() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let cutoff = retention_cutoff_ms(u64::MAX);
+        assert!(cutoff <= now);
+        assert!(retention_cutoff_ms(0) > 0);
     }
 }
 
