@@ -194,9 +194,14 @@ Steps:
         custom plaintext URLs are rejected. Loopback `http://` remains allowed
         for local mocks.
       - `POLL_CRON` is no longer used and can be removed from `.env.prod`.
-      - The frontend container now listens on unprivileged port 8080 internally
-        and requires no host-side changes when using the provided Compose port
-        mapping.
+      - The frontend nginx container now listens on unprivileged port 8080
+        internally instead of port 80. If a reverse proxy points directly at
+        the frontend container/service on the shared proxy network (the
+        provided Compose file publishes no host port), update its upstream from
+        `:80` to `:8080` (for example `hng-stats-frontend:8080` or
+        `<container-ipv6>:8080`). Host port mappings such as
+        `127.0.0.1:8080:8080` and reverse proxies pointed at those published
+        ports are unchanged.
 
 4. Verify through the single public nginx entrypoint
    (`127.0.0.1:${FRONTEND_PORT:-8080}`, mapped to unprivileged nginx port 8080 in

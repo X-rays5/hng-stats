@@ -1007,13 +1007,20 @@ impl LiveCollector {
             .map_err(|e| anyhow!("decode MonitorLoadResponse failed: {e}"))?;
         let monitor = convert_monitor_load(response);
         let built = build_monitor_snapshot(Some(monitor));
-        let monitor_changed = self
+        let monitor_json_changed = self
             .snapshot
             .as_ref()
             .and_then(|snapshot| snapshot.monitor.as_ref())
             .and_then(|existing| serde_json::to_value(existing).ok())
             != serde_json::to_value(&built).ok();
-        if monitor_changed {
+        let faction_online_changed = match (&built, self.snapshot.as_mut()) {
+            (Some(monitor), Some(snapshot)) => {
+                crate::collect::apply_monitor_faction_online(snapshot, monitor)
+            }
+            _ => false,
+        };
+        let monitor_changed = monitor_json_changed || faction_online_changed;
+        if monitor_json_changed {
             if let Some(snapshot) = self.snapshot.as_mut() {
                 snapshot.monitor = built;
             }

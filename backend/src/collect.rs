@@ -378,6 +378,69 @@ pub fn dedupe_waiting_times(waiting_times: &[MonitorWaitingTime]) -> Vec<Monitor
     groups.into_values().collect()
 }
 
+/// Faction online counts reported by the game monitor for the active war.
+/// Template id 0 (players without a war faction) is intentionally excluded;
+/// callers derive that bucket from total online minus the three factions.
+pub(crate) fn monitor_faction_online(
+    monitor: Option<&MonitorSnapshot>,
+    active_war_name: Option<&str>,
+) -> HashMap<i64, i64> {
+    let Some(monitor) = monitor else {
+        return HashMap::new();
+    };
+    let war = active_war_name
+        .and_then(|name| monitor.wars.iter().find(|war| war.name == name))
+        .or_else(|| (monitor.wars.len() == 1).then(|| &monitor.wars[0]));
+    let Some(war) = war else {
+        return HashMap::new();
+    };
+    let mut counts: HashMap<i64, i64> = HashMap::new();
+    for faction in &war.factions {
+        if faction.faction_template_id > 0 {
+            let entry = counts.entry(faction.faction_template_id).or_insert(0);
+            *entry += faction.players_online.max(0);
+        }
+    }
+    counts
+}
+
+/// Apply the game monitor's authoritative per-faction online counts to the
+/// snapshot's active war factions and recompute `players_in_war`.
+pub(crate) fn apply_monitor_faction_online(
+    snapshot: &mut Snapshot,
+    monitor: &MonitorSnapshot,
+) -> bool {
+    let war_name = snapshot.wars.first().map(|war| war.name.clone());
+    let counts = monitor_faction_online(Some(monitor), war_name.as_deref());
+    if counts.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    for war in &mut snapshot.wars {
+        for faction in &mut war.factions {
+            if let Some(count) = counts.get(&faction.faction_template_id) {
+                if faction.irc_online != Some(*count) {
+                    faction.irc_online = Some(*count);
+                    changed = true;
+                }
+            }
+        }
+    }
+    let faction_counts: Vec<i64> = snapshot
+        .wars
+        .iter()
+        .flat_map(|war| war.factions.iter().filter_map(|faction| faction.irc_online))
+        .collect();
+    if !faction_counts.is_empty() {
+        let total: i64 = faction_counts.into_iter().sum();
+        if snapshot.players_in_war != Some(total) {
+            snapshot.players_in_war = Some(total);
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub(crate) fn build_monitor_snapshot(monitor: Option<MonitorLoad>) -> Option<MonitorSnapshot> {
     let monitor = monitor?;
     let hosting = MonitorHostingSummary {
@@ -908,6 +971,10 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
 
     let monitor = collect_action_servers(&mut session, &mut servers).await;
     snapshot.monitor = build_monitor_snapshot(monitor);
+    let monitor_faction_counts = monitor_faction_online(
+        snapshot.monitor.as_ref(),
+        snapshot.wars.first().map(|war| war.name.as_str()),
+    );
 
     let mut war_channel_pairs: Vec<(String, i64, String)> = Vec::new();
     let mut channels: Vec<String> = Vec::new();
@@ -982,6 +1049,19 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
     }
     for result in irc_results {
         servers.push(result.sample);
+    }
+
+    // The game monitor is the authoritative source for per-faction online
+    // counts; IRC channel membership is only a fallback when monitor data is
+    // unavailable (channels can under-report, e.g. when players leave chat).
+    if !monitor_faction_counts.is_empty() {
+        for war in &mut snapshot.wars {
+            for faction in &mut war.factions {
+                if let Some(count) = monitor_faction_counts.get(&faction.faction_template_id) {
+                    faction.irc_online = Some(*count);
+                }
+            }
+        }
     }
 
     let faction_war_counts: Vec<i64> = snapshot
@@ -1405,6 +1485,62 @@ mod tests {
                 ending: true,
             })
         );
+    }
+
+    #[test]
+    fn monitor_faction_online_overrides_irc_fallback() {
+        use crate::models::{MonitorWarFaction, MonitorWarSummary};
+
+        let monitor = MonitorSnapshot {
+            wars: vec![MonitorWarSummary {
+                name: "active war".to_string(),
+                factions: vec![
+                    MonitorWarFaction {
+                        faction_template_id: 0,
+                        players_online: 90,
+                    },
+                    MonitorWarFaction {
+                        faction_template_id: 1,
+                        players_online: 100,
+                    },
+                    MonitorWarFaction {
+                        faction_template_id: 2,
+                        players_online: 180,
+                    },
+                    MonitorWarFaction {
+                        faction_template_id: 3,
+                        players_online: 120,
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let counts = monitor_faction_online(Some(&monitor), Some("active war"));
+        assert_eq!(counts.get(&1), Some(&100));
+        assert_eq!(counts.get(&2), Some(&180));
+        assert_eq!(counts.get(&3), Some(&120));
+        assert!(!counts.contains_key(&0));
+
+        let mut snapshot = Snapshot {
+            wars: vec![WarStats {
+                name: "active war".to_string(),
+                factions: (1..=3)
+                    .map(|template| crate::models::FactionStats {
+                        faction_template_id: template,
+                        irc_online: Some(10),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            players_in_war: Some(30),
+            ..Default::default()
+        };
+        assert!(apply_monitor_faction_online(&mut snapshot, &monitor));
+        assert_eq!(snapshot.players_in_war, Some(400));
+        assert_eq!(snapshot.wars[0].factions[1].irc_online, Some(180));
+        assert!(!apply_monitor_faction_online(&mut snapshot, &monitor));
     }
 
     #[test]

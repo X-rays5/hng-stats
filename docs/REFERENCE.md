@@ -39,7 +39,7 @@ Collection follows the Flash client's push subscriptions. A single live collecto
 - **Battle and skirmish details:** `GetMissionDetailsResponse` (`assaultteams` / `armyresources`, players, and action-game status) is pulled for every active battle and skirmish every `WAR_DETAILS_INTERVAL_SECONDS` (default 10 seconds, matching the Flash client's selected-battle details timer, which runs every 10 one-second ticks). Map changes that add or remove engagements trigger an immediate details refresh.
 - **Settings discovery:** `SETTINGS_URL` (default `http://game.hng-group.com/settings.js`; change it for other deployments) discovers game gateways, chat server, file mirrors (`fs1`-`fs6`), tileserver, account service, and extra service hostnames. `GAME_SERVERS` and `IRC_SERVER` env vars override discovery.
 - **Game gateways:** `QueryServerInfo` (online players, version, server time) and war catalogue (factions, victory points, battlefields, signups/roster, losses, command points, owned capitals).
-- **Chat service:** total chat connections, channel count, and per-faction online counts from the active war's faction channels. `playersInWar` is derived from those faction war-channel counts because `QueryServerInfo.playersInWar` is no longer populated.
+- **Chat service:** total chat connections and channel count. Authoritative per-faction online counts come from the game monitor's active-war factions (template `0` = no war faction is excluded); IRC war-channel counts are used only as a fallback if monitor data is unavailable. `playersInWar` is derived from those faction online counts because `QueryServerInfo.playersInWar` is no longer populated.
 - **Action servers:** hosting centers via the pushed `HostingCenterInfo` table plus `MonitorLoadRequest` (free/busy/reserved slots, missions, players, queue/waiting aggregates deduplicated across hosting centers, sessions, auto-generated missions, currency averages/medians, army resources).
 - **File mirrors and web services:** HTTP status, latency, and history.
 - **Geo/ISP enrichment:** DNS-over-HTTPS + Cloudflare Radar API when `CLOUDFLARE_API_TOKEN` is set (primary), then `ipwho.is` over HTTPS, with `ip-api.com/batch` over HTTP as a last-resort fallback; results cached in Valkey.
@@ -51,7 +51,7 @@ Collection follows the Flash client's push subscriptions. A single live collecto
 ### Contract notes
 
 - **Total online** = `QueryServerInfo.onlineplayers` (logged-in game clients).
-- **Players in war** = total faction online across active war factions (derived from chat channel counts).
+- **Players in war** = total faction online across active war factions (from the game monitor, with IRC war-channel counts as fallback).
 - **War signups** = war catalogue `playerCount` (signed-up/roster participants, not necessarily online).
 - **Chat connections** = total chat service connections; stored in the API but no longer shown as a dashboard stat.
 
