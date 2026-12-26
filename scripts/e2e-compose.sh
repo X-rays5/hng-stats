@@ -145,8 +145,9 @@ curl -fsS "${BASE_URL}/api/status/latest" | grep -q '"overallStatus"'
 curl -fsS "${BASE_URL}/api/history?hours=24" | grep -q '"bucketMs"'
 curl -fsS "${BASE_URL}/api/status/trends?hours=24" | grep -q '"points"'
 curl -fsS "${BASE_URL}/api/config" | grep -q '"maxRangeDays"'
-curl -fsS "${BASE_URL}/api/wardata" | grep -q '"warMap"'
-curl -fsS "${BASE_URL}/api/wardata" | grep -q '"armyComposition"'
+WARDATA_STATUS=$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/api/wardata")
+echo "wardata status with unreachable settings: $WARDATA_STATUS"
+[ "$WARDATA_STATUS" = "503" ]
 curl -fsS "${BASE_URL}/api/wars" | grep -q '"wars"'
 curl -fsS "${BASE_URL}/api/wars/history?warId=none" | grep -q '"rows"'
 WAR_HISTORY_MISSING=$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/api/wars/history")

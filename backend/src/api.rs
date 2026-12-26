@@ -155,7 +155,13 @@ async fn health() -> Json<Value> {
 }
 
 async fn wardata_asset(headers: HeaderMap) -> Response {
-    let etag = wardata::etag();
+    let Some(asset) = wardata::current() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "War data not yet available",
+        );
+    };
+    let etag = asset.etag.as_str();
     let cache_control = "public, max-age=300";
     if headers
         .get(header::IF_NONE_MATCH)
@@ -163,9 +169,9 @@ async fn wardata_asset(headers: HeaderMap) -> Response {
         == Some(etag)
     {
         let mut response = StatusCode::NOT_MODIFIED.into_response();
-        response
-            .headers_mut()
-            .insert(header::ETAG, HeaderValue::from_static(etag));
+        if let Ok(value) = HeaderValue::from_str(etag) {
+            response.headers_mut().insert(header::ETAG, value);
+        }
         response.headers_mut().insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static(cache_control),
@@ -178,12 +184,12 @@ async fn wardata_asset(headers: HeaderMap) -> Response {
             (header::CONTENT_TYPE, "application/json"),
             (header::CACHE_CONTROL, cache_control),
         ],
-        wardata::body(),
+        asset.body.clone(),
     )
         .into_response();
-    response
-        .headers_mut()
-        .insert(header::ETAG, HeaderValue::from_static(etag));
+    if let Ok(value) = HeaderValue::from_str(etag) {
+        response.headers_mut().insert(header::ETAG, value);
+    }
     response
 }
 

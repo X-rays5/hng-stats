@@ -28,6 +28,7 @@ pub struct FileServerInfo {
     pub port: u16,
     pub label: String,
     pub url: String,
+    pub base_url: String,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +46,7 @@ pub struct SettingsDiscovery {
     pub latency_ms: Option<i64>,
     pub error: Option<String>,
     pub version: Option<String>,
+    pub unique_version_filename: Option<String>,
     pub game_servers: Vec<ServerAddress>,
     pub irc_servers: Vec<ServerAddress>,
     pub file_servers: Vec<FileServerInfo>,
@@ -164,7 +166,7 @@ fn url_port(url: &reqwest::Url) -> u16 {
         .unwrap_or(if url.scheme() == "https" { 443 } else { 80 })
 }
 
-fn is_safe_relative_filename(value: &str) -> bool {
+pub fn is_safe_remote_filename(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && !value.contains("..")
@@ -176,7 +178,7 @@ fn is_safe_relative_filename(value: &str) -> bool {
 fn parse_file_servers(text: &str) -> Vec<FileServerInfo> {
     let raw = parse_assignment(text, "unique_file_servers").unwrap_or_default();
     let locale_file = parse_assignment(text, "locale_en")
-        .filter(|value| is_safe_relative_filename(value))
+        .filter(|value| is_safe_remote_filename(value))
         .unwrap_or_else(|| "HnG_Strategy_en.xml".to_string());
     let mut servers = Vec::new();
     for part in raw.split([';', ',']) {
@@ -208,6 +210,7 @@ fn parse_file_servers(text: &str) -> Vec<FileServerInfo> {
             port: url_port(&base),
             label: host,
             url: url.to_string(),
+            base_url: base.as_str().trim_end_matches('/').to_string(),
         });
     }
     servers
@@ -549,6 +552,7 @@ fn default_file_servers() -> Vec<FileServerInfo> {
         port: 80,
         label: host.to_string(),
         url: format!("http://{host}/HnG_Strategy_en.xml"),
+        base_url: format!("http://{host}"),
     })
     .collect()
 }
@@ -649,6 +653,7 @@ fn failed_discovery(
         latency_ms: Some(latency_ms),
         error: Some(message.clone()),
         version: None,
+        unique_version_filename: None,
         game_servers,
         irc_servers,
         file_servers,
@@ -757,6 +762,8 @@ pub async fn discover_settings(
                 .unwrap_or_default();
             let irc_raw = parse_assignment(&text, "ircserver").unwrap_or_default();
             let version = parse_assignment(&text, "version");
+            let unique_version_filename = parse_assignment(&text, "uniqueversionfilename")
+                .filter(|value| is_safe_remote_filename(value));
             let discovered_game = filter_discovered_addresses(parse_server_list(&game_raw)).await;
             let discovered_irc = filter_discovered_addresses(parse_server_list(&irc_raw)).await;
             let discovered_files = parse_file_servers(&text);
@@ -797,6 +804,7 @@ pub async fn discover_settings(
                 latency_ms: Some(latency_ms),
                 error: None,
                 version: version.clone(),
+                unique_version_filename,
                 game_servers,
                 irc_servers,
                 file_servers,
@@ -1067,6 +1075,7 @@ mod tests {
     fn filters_file_and_web_servers_from_settings() {
         let settings = r#"
             locale_en="../../evil";
+            uniqueversionfilename="61912d0c0c0d95b12699e7957f97b2f9a17cb496e38292fb4ce28cbcf8693d3c-1537_0";
             unique_file_servers="fs1.hng-group.com;user@files.example;127.0.0.1;10.0.0.1";
             tileserver="http://l3.live.hng-group.com/map/004";
             account_url="account.hng-group.com";
@@ -1076,7 +1085,16 @@ mod tests {
         let files = parse_file_servers(settings);
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].host, "fs1.hng-group.com");
+        assert_eq!(files[0].base_url, "http://fs1.hng-group.com");
         assert!(files[0].url.ends_with("/HnG_Strategy_en.xml"));
+        assert_eq!(
+            parse_assignment(settings, "uniqueversionfilename").as_deref(),
+            Some("61912d0c0c0d95b12699e7957f97b2f9a17cb496e38292fb4ce28cbcf8693d3c-1537_0")
+        );
+        assert!(is_safe_remote_filename(
+            "61912d0c0c0d95b12699e7957f97b2f9a17cb496e38292fb4ce28cbcf8693d3c-1537_0"
+        ));
+        assert!(!is_safe_remote_filename("../../evil"));
 
         let web = parse_web_servers(settings, "https://game.hng-group.com/settings.js");
         let labels: Vec<&str> = web.iter().map(|server| server.label.as_str()).collect();

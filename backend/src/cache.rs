@@ -131,20 +131,24 @@ impl Cache {
         }
     }
 
+    pub async fn put_string(&self, key: &str, value: &str, ttl_seconds: u64) {
+        let Some(mut manager) = self.connection().await else {
+            return;
+        };
+        let ttl = ttl_seconds.max(60);
+        match timeout(self.timeout(), manager.set_ex::<_, _, ()>(key, value, ttl)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => warn!(key, error = %err, "Valkey put failed"),
+            Err(_) => warn!(key, "Valkey put timed out"),
+        }
+    }
+
     pub async fn put_json<T: Serialize>(&self, key: &str, value: &T, ttl_seconds: u64) {
         let Ok(raw) = serde_json::to_string(value) else {
             warn!(key, "Failed to serialize value for Valkey");
             return;
         };
-        let Some(mut manager) = self.connection().await else {
-            return;
-        };
-        let ttl = ttl_seconds.max(60) as u64;
-        match timeout(self.timeout(), manager.set_ex::<_, _, ()>(key, raw, ttl)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => warn!(key, error = %err, "Valkey put failed"),
-            Err(_) => warn!(key, "Valkey put timed out"),
-        }
+        self.put_string(key, &raw, ttl_seconds).await;
     }
 
     pub async fn publish(&self, channel: &str, payload: &str) {
