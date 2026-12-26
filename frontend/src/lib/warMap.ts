@@ -187,10 +187,13 @@ export interface ConnectionPathGroup {
 
 export interface SkirmishRow {
   id: string;
+  battleId?: string;
   supplyLineId: string;
   position: number;
   excludedFactionTemplateId: number;
   resources: WarMapFactionResources[];
+  players: number;
+  ending: boolean;
   from: StaticBattlefield;
   to: StaticBattlefield;
   x: number;
@@ -270,12 +273,20 @@ export function buildSkirmishRows(
     if (!from || !to) continue;
     const rawPosition = Number.isFinite(skirmish.position) ? skirmish.position : 0.5;
     const position = clamp(rawPosition, 0, 1);
+    const rawPlayers = skirmish.players;
+    const players =
+      typeof rawPlayers === "number" && Number.isFinite(rawPlayers)
+        ? Math.max(0, Math.floor(rawPlayers))
+        : 0;
     rows.push({
       id: `${skirmish.supplyLineId}:${skirmish.battleId ?? position}`,
+      battleId: skirmish.battleId,
       supplyLineId: skirmish.supplyLineId,
       position,
       excludedFactionTemplateId: skirmish.excludedFactionTemplateId ?? 0,
       resources: skirmish.resources ?? [],
+      players,
+      ending: players > 0 && skirmish.ending === true,
       from,
       to,
       x: from.x + (to.x - from.x) * position,

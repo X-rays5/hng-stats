@@ -341,6 +341,7 @@ export function WarMapPlayback({
             rows={skirmishRows}
             markerScale={markerScale}
             battleGlowFilterId={battleGlowFilterId}
+            liveGlowFilterId={liveGlowFilterId}
           />
           <WarMapCapitalsLayer
             ownerByBattlefield={ownerByBattlefield}

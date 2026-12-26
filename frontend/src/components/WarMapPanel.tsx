@@ -205,7 +205,13 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const skirmishByBattlefieldId = useMemo(() => {
     const map = new Map<
       string,
-      { otherName: string; resources: WarMapFactionResources[]; fun?: BattleFunStatus }
+      {
+        otherName: string;
+        resources: WarMapFactionResources[];
+        fun?: BattleFunStatus;
+        players: number;
+        ending: boolean;
+      }
     >();
     for (const skirmish of skirmishRows) {
       const fun = funBattleBySkirmishId.get(skirmish.id);
@@ -213,11 +219,15 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
         otherName: skirmish.to.name,
         resources: skirmish.resources,
         fun,
+        players: skirmish.players,
+        ending: skirmish.ending,
       });
       map.set(skirmish.to.id, {
         otherName: skirmish.from.name,
         resources: skirmish.resources,
         fun,
+        players: skirmish.players,
+        ending: skirmish.ending,
       });
     }
     return map;
@@ -358,13 +368,28 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [actionGames, battlefieldsById],
   );
 
+  const runningSkirmishRows = useMemo(
+    () =>
+      skirmishRows
+        .filter((skirmish) => skirmish.players > 0)
+        .sort(
+          (a, b) =>
+            Number(a.ending) - Number(b.ending) ||
+            a.from.name.localeCompare(b.from.name) ||
+            a.to.name.localeCompare(b.to.name),
+        ),
+    [skirmishRows],
+  );
+
   const unfunStartingCount = startingBattleRows.filter(
     (battlefield) => funBattleByBattlefieldId.get(battlefield.id)?.anyUnfun,
   ).length;
 
   const railMin = (rows: number, rowHeight: number, emptyHeight = 110, cap = 300) =>
     rows === 0 ? emptyHeight : Math.min(cap, 44 + rows * rowHeight);
-  const liveRailStyle = { "--rail-min": `${railMin(liveActionRows.length, 68)}px` } as CSSProperties;
+  const liveRailStyle = {
+    "--rail-min": `${railMin(liveActionRows.length + runningSkirmishRows.length, 68)}px`,
+  } as CSSProperties;
   const startingRailStyle = { "--rail-min": `${railMin(startingBattleRows.length, 112)}px` } as CSSProperties;
   const skirmishRailStyle = { "--rail-min": `${railMin(skirmishRows.length, 62)}px` } as CSSProperties;
 
@@ -894,6 +919,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     rows={skirmishRows}
                     markerScale={markerScale}
                     battleGlowFilterId={battleGlowFilterId}
+                    liveGlowFilterId={liveGlowFilterId}
                     unfunIds={unfunSkirmishIds}
                     onSelect={(skirmish: SkirmishRow) => {
                       setSelectedBattleId(null);
@@ -1049,6 +1075,15 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         <div className="font-mono text-[10px] font-black tracking-[0.05em] text-[var(--skirmish)] uppercase">
                           Skirmish // {hoveredSkirmish.otherName}
                         </div>
+                        {hoveredSkirmish.players > 0 ? (
+                          <div
+                            className="mt-1.5 font-mono text-[10px] font-black tracking-[0.05em] uppercase"
+                            style={{ color: "var(--live)" }}
+                          >
+                            {hoveredSkirmish.ending ? "Skirmish ending" : "Skirmish running"} //{" "}
+                            {formatNumber(hoveredSkirmish.players)} players
+                          </div>
+                        ) : null}
                         {hoveredSkirmish.resources.length > 0 ? (
                           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-secondary)] uppercase">
                             <span className="text-[var(--text-muted)]">Skirmish ATs:</span>
@@ -1124,10 +1159,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                       <span className="inline-block h-2 w-2 rounded-full bg-[var(--live)]" aria-hidden="true" />
                       Battles running
                     </span>
-                    <span className="brut-tag-live">{formatNumber(liveActionRows.length)} total</span>
+                    <span className="brut-tag-live">
+                      {formatNumber(liveActionRows.length + runningSkirmishRows.length)} total
+                    </span>
                   </div>
                   <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
-                    {liveActionRows.length === 0 ? (
+                    {liveActionRows.length + runningSkirmishRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
                         No battles running
                       </div>
@@ -1180,6 +1217,57 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                               <span className="shrink-0 font-mono text-[10px] font-black tracking-[0.04em] text-[var(--live)] uppercase">
                                 {game.ending ? "Ending // " : ""}
                                 {formatNumber(game.players)} players
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {runningSkirmishRows.map((skirmish) => {
+                          const resources = skirmish.resources;
+                          return (
+                            <button
+                              key={`live-skirmish-row-${skirmish.id}`}
+                              type="button"
+                              aria-current={selectedSkirmishId === skirmish.id ? "true" : undefined}
+                              onMouseEnter={() => setHoveredId(skirmish.from.id)}
+                              onMouseLeave={() =>
+                                setHoveredId((current) =>
+                                  current === skirmish.from.id ? null : current,
+                                )
+                              }
+                              onClick={() => {
+                                focusOn(skirmish.x, skirmish.y, 620);
+                                setSelectedBattleId(null);
+                                setSelectedSkirmishId(skirmish.id);
+                              }}
+                              className={cn(
+                                "flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--live-tint)]",
+                                selectedSkirmishId === skirmish.id && "bg-[var(--live-tint)]",
+                              )}
+                              title={`Running skirmish: ${skirmish.from.name} - ${skirmish.to.name}`}
+                            >
+                              <span className="flex min-w-0 flex-col gap-1">
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span className="relative inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                                    <span className="absolute inset-0 rounded-full border-2 border-[var(--live)]" />
+                                    <span className="absolute inset-[3px] rounded-full bg-[var(--live)]" />
+                                  </span>
+                                  <span className="truncate text-[12px] font-semibold text-[var(--text)]">
+                                    {skirmish.from.name} - {skirmish.to.name}
+                                  </span>
+                                  <span className="brut-tag-skirmish shrink-0" title="Supply line skirmish">
+                                    Skirmish
+                                  </span>
+                                </span>
+                                {resources.length > 0 ? (
+                                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 font-mono text-[10px] font-bold tracking-[0.03em] text-[var(--text-muted)] uppercase">
+                                    <span className="text-[var(--text-secondary)]">Skirmish ATs:</span>
+                                    {renderResources(resources)}
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="shrink-0 font-mono text-[10px] font-black tracking-[0.04em] text-[var(--live)] uppercase">
+                                {skirmish.ending ? "Ending // " : ""}
+                                {formatNumber(skirmish.players)} players
                               </span>
                             </button>
                           );
@@ -1287,9 +1375,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                       <div className="divide-y divide-[var(--border)]">
                         {[...skirmishRows]
                           .sort((a, b) => {
+                            const aLive = a.players > 0 ? 0 : 1;
+                            const bLive = b.players > 0 ? 0 : 1;
                             const aUnfun = funBattleBySkirmishId.get(a.id)?.anyUnfun ? 0 : 1;
                             const bUnfun = funBattleBySkirmishId.get(b.id)?.anyUnfun ? 0 : 1;
                             return (
+                              aLive - bLive ||
                               aUnfun - bUnfun ||
                               a.from.name.localeCompare(b.from.name) ||
                               a.to.name.localeCompare(b.to.name)
@@ -1317,7 +1408,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                   "flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--skirmish-tint)]",
                                   selectedSkirmishId === skirmish.id && "bg-[var(--skirmish-tint)]",
                                 )}
-                                title={`Skirmish: ${skirmish.from.name} - ${skirmish.to.name}`}
+                                title={`Skirmish: ${skirmish.from.name} - ${skirmish.to.name}${skirmish.players > 0 ? ` // ${skirmish.ending ? "ENDING" : "LIVE"} ${skirmish.players}` : ""}`}
                               >
                                 <span className="flex min-w-0 flex-col gap-1">
                                   <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1329,8 +1420,13 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                       ✕
                                     </span>
                                     <span className="truncate text-[12px] font-semibold text-[var(--text)]">
-                                      {skirmish.from.name} – {skirmish.to.name}
+                                      {skirmish.from.name} - {skirmish.to.name}
                                     </span>
+                                    {skirmish.players > 0 ? (
+                                      <Tag className="shrink-0" tone="live">
+                                        {skirmish.ending ? "Ending" : "Live"}
+                                      </Tag>
+                                    ) : null}
                                     {fun ? (
                                       <Tag className="shrink-0" tone={fun.anyUnfun ? "unfun" : "fun"}>
                                         {fun.anyUnfun ? "Unfun" : "Fun"}
@@ -1339,6 +1435,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                   </span>
                                   {fun ? <span className="pl-5">{renderFunStatus(fun, true)}</span> : null}
                                 </span>
+                                {skirmish.players > 0 ? (
+                                  <span className="shrink-0 font-mono text-[10px] font-black tracking-[0.04em] text-[var(--live)] uppercase">
+                                    {formatNumber(skirmish.players)} players
+                                  </span>
+                                ) : null}
                               </button>
                             );
                           })}
@@ -1371,6 +1472,15 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             toName: selectedSkirmish.to.name,
             excludedFactionTemplateId: selectedSkirmish.excludedFactionTemplateId,
           }}
+          actionGame={
+            selectedSkirmish.players > 0
+              ? {
+                  battlefieldId: selectedSkirmish.id,
+                  players: selectedSkirmish.players,
+                  ending: selectedSkirmish.ending,
+                }
+              : undefined
+          }
           resources={selectedSkirmish.resources}
           funStatus={selectedSkirmishFun}
           palette={palette}

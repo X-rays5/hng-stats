@@ -307,6 +307,12 @@ pub struct WarMapSkirmish {
     pub excluded_faction_template_id: i64,
     #[serde(default)]
     pub resources: Vec<WarMapFactionResources>,
+    /// Players currently on an action server for this skirmish (0 when none).
+    #[serde(default)]
+    pub players: i64,
+    /// True when the skirmish action game has entered its ending phase.
+    #[serde(default)]
+    pub ending: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

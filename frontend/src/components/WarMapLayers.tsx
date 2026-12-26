@@ -130,69 +130,115 @@ export function WarMapSkirmishLayer({
   onSelect,
   unfunIds,
   battleGlowFilterId,
+  liveGlowFilterId,
 }: {
   rows: SkirmishRow[];
   markerScale: number;
   onSelect?: (skirmish: SkirmishRow) => void;
   unfunIds?: Set<string>;
   battleGlowFilterId: string;
+  liveGlowFilterId?: string;
 }) {
   const interactive = Boolean(onSelect);
   return (
     <g>
-      {rows.map((skirmish) => (
-        <g
-          key={`skirmish-${skirmish.id}`}
-          transform={`translate(${skirmish.x} ${skirmish.y})`}
-          className={interactive ? "cursor-pointer" : undefined}
-          onClick={
-            interactive
-              ? (event) => {
-                  event.stopPropagation();
-                  onSelect?.(skirmish);
-                }
-              : undefined
-          }
-          onPointerDown={interactive ? (event) => event.stopPropagation() : undefined}
-        >
-          {interactive ? (
-            <>
-              <title>{`Skirmish: ${skirmish.from.name} - ${skirmish.to.name}${unfunIds?.has(skirmish.id) ? " // UNFUN" : ""}`}</title>
-              <circle r={14 * markerScale} fill="transparent" pointerEvents="all" />
-            </>
-          ) : null}
-          {unfunIds?.has(skirmish.id) ? (
+      {rows.map((skirmish) => {
+        const running = skirmish.players > 0;
+        const actionColor = skirmish.ending ? BATTLE_MARKER_COLOR : LIVE_ACTION_COLOR;
+        const title = `Skirmish: ${skirmish.from.name} - ${skirmish.to.name}${
+          running ? ` // ${skirmish.ending ? "ENDING" : "LIVE"} ${skirmish.players}` : ""
+        }${unfunIds?.has(skirmish.id) ? " // UNFUN" : ""}`;
+        return (
+          <g
+            key={`skirmish-${skirmish.id}`}
+            transform={`translate(${skirmish.x} ${skirmish.y})`}
+            className={interactive ? "cursor-pointer" : undefined}
+            onClick={
+              interactive
+                ? (event) => {
+                    event.stopPropagation();
+                    onSelect?.(skirmish);
+                  }
+                : undefined
+            }
+            onPointerDown={interactive ? (event) => event.stopPropagation() : undefined}
+          >
+            {interactive ? (
+              <>
+                <title>{title}</title>
+                <circle r={14 * markerScale} fill="transparent" pointerEvents="all" />
+              </>
+            ) : null}
+            {running ? (
+              <circle
+                r={17 * markerScale}
+                fill={actionColor}
+                filter={liveGlowFilterId ? `url(#${liveGlowFilterId})` : undefined}
+                className="warmap-live-glow pointer-events-none"
+              />
+            ) : null}
+            {unfunIds?.has(skirmish.id) ? (
+              <circle
+                r={9.2 * markerScale}
+                fill="none"
+                stroke={UNFUN_COLOR}
+                strokeWidth={2 * markerScale}
+                strokeDasharray={`${2.2 * markerScale} ${1.4 * markerScale}`}
+                className="pointer-events-none"
+              />
+            ) : null}
+            {running ? (
+              <circle
+                r={11.5 * markerScale}
+                fill="none"
+                stroke={actionColor}
+                strokeWidth={2.4 * markerScale}
+                className="warmap-live-ring pointer-events-none"
+              />
+            ) : null}
             <circle
-              r={9.2 * markerScale}
-              fill="none"
-              stroke={UNFUN_COLOR}
-              strokeWidth={2 * markerScale}
-              strokeDasharray={`${2.2 * markerScale} ${1.4 * markerScale}`}
+              r={6.25 * markerScale}
+              fill={SKIRMISH_COLOR}
+              filter={`url(#${battleGlowFilterId})`}
+              className="warmap-battle-glow pointer-events-none"
+            />
+            <path
+              d={`M ${-2.9 * markerScale} ${-2.9 * markerScale} L ${2.9 * markerScale} ${2.9 * markerScale} M ${2.9 * markerScale} ${-2.9 * markerScale} L ${-2.9 * markerScale} ${2.9 * markerScale}`}
+              stroke="#0b0b0b"
+              strokeWidth={2.4 * markerScale}
+              strokeLinecap="round"
               className="pointer-events-none"
             />
-          ) : null}
-          <circle
-            r={6.25 * markerScale}
-            fill={SKIRMISH_COLOR}
-            filter={`url(#${battleGlowFilterId})`}
-            className="warmap-battle-glow pointer-events-none"
-          />
-          <path
-            d={`M ${-2.9 * markerScale} ${-2.9 * markerScale} L ${2.9 * markerScale} ${2.9 * markerScale} M ${2.9 * markerScale} ${-2.9 * markerScale} L ${-2.9 * markerScale} ${2.9 * markerScale}`}
-            stroke="#0b0b0b"
-            strokeWidth={2.4 * markerScale}
-            strokeLinecap="round"
-            className="pointer-events-none"
-          />
-          <path
-            d={`M ${-2.9 * markerScale} ${-2.9 * markerScale} L ${2.9 * markerScale} ${2.9 * markerScale} M ${2.9 * markerScale} ${-2.9 * markerScale} L ${-2.9 * markerScale} ${2.9 * markerScale}`}
-            stroke={SKIRMISH_COLOR}
-            strokeWidth={1.25 * markerScale}
-            strokeLinecap="round"
-            className="pointer-events-none"
-          />
-        </g>
-      ))}
+            <path
+              d={`M ${-2.9 * markerScale} ${-2.9 * markerScale} L ${2.9 * markerScale} ${2.9 * markerScale} M ${2.9 * markerScale} ${-2.9 * markerScale} L ${-2.9 * markerScale} ${2.9 * markerScale}`}
+              stroke={SKIRMISH_COLOR}
+              strokeWidth={1.25 * markerScale}
+              strokeLinecap="round"
+              className="pointer-events-none"
+            />
+            {running ? (
+              <text
+                x={0}
+                y={-18 * markerScale}
+                textAnchor="middle"
+                className="pointer-events-none select-none"
+                fill={actionColor}
+                stroke="#000000"
+                strokeWidth={3.5 * markerScale}
+                paintOrder="stroke"
+                style={{
+                  fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+                  fontSize: 13 * markerScale,
+                  fontWeight: 900,
+                  letterSpacing: "0.04em",
+                }}
+              >
+                {`${skirmish.ending ? "ENDING" : "LIVE"} ${skirmish.players}`}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
     </g>
   );
 }

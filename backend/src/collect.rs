@@ -895,6 +895,7 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                 let mut battle_lines: HashMap<String, Vec<WarMapBattleLine>> = HashMap::new();
                 let mut skirmish_resources: HashMap<String, Vec<WarMapFactionResources>> =
                     HashMap::new();
+                let mut skirmish_action_games: BTreeMap<String, WarMapActionGame> = BTreeMap::new();
                 for battle in &map.active_battles {
                     let Ok(battle_id) = battle.battle_id.parse::<i64>() else {
                         warn!(battle_id = %battle.battle_id, "Invalid battle id");
@@ -947,6 +948,11 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                             if !resources.is_empty() {
                                 skirmish_resources.insert(skirmish.battle_id.clone(), resources);
                             }
+                            if let Some(game) =
+                                qualify_action_game(&skirmish.supply_line_id, &details)
+                            {
+                                skirmish_action_games.insert(skirmish.battle_id.clone(), game);
+                            }
                         }
                         Err(err) => warn!(
                             battle_id = %skirmish.battle_id,
@@ -963,6 +969,7 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
                     &battle_resources,
                     &battle_lines,
                     &skirmish_resources,
+                    &skirmish_action_games,
                 ));
             }
             Err(err) => warn!(error = %err, "War map query failed"),
@@ -1281,6 +1288,7 @@ fn convert_war_map(
     battle_resources_by_battlefield: &HashMap<String, Vec<WarMapFactionResources>>,
     battle_lines_by_battlefield: &HashMap<String, Vec<WarMapBattleLine>>,
     skirmish_resources_by_battle: &HashMap<String, Vec<WarMapFactionResources>>,
+    skirmish_action_games_by_battle: &BTreeMap<String, WarMapActionGame>,
 ) -> WarMapSnapshot {
     let faction_templates: HashMap<&str, i64> = war
         .factions
@@ -1365,12 +1373,15 @@ fn convert_war_map(
                 .get(&skirmish.battle_id)
                 .cloned()
                 .unwrap_or_default();
+            let action_game = skirmish_action_games_by_battle.get(&skirmish.battle_id);
             WarMapSkirmish {
                 battle_id: skirmish.battle_id,
                 supply_line_id: skirmish.supply_line_id,
                 position: skirmish.position as f64,
                 excluded_faction_template_id,
                 resources,
+                players: action_game.map(|game| game.players).unwrap_or(0),
+                ending: action_game.map(|game| game.ending).unwrap_or(false),
             }
         })
         .collect();

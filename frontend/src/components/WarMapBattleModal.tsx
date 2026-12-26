@@ -128,8 +128,16 @@ export function WarMapBattleModal({
               ) : isCapital ? (
                 <Tag tone="skirmish">Capital battle</Tag>
               ) : null}
-              {!isSkirmish && actionGame ? (
-                <Tag tone="live">{actionGame.ending ? "Battle ending" : "Battle running"}</Tag>
+              {actionGame ? (
+                <Tag tone="live">
+                  {isSkirmish
+                    ? actionGame.ending
+                      ? "Skirmish ending"
+                      : "Skirmish running"
+                    : actionGame.ending
+                      ? "Battle ending"
+                      : "Battle running"}
+                </Tag>
               ) : !isSkirmish ? (
                 <Tag tone="muted">Battle starting</Tag>
               ) : null}
@@ -150,6 +158,11 @@ export function WarMapBattleModal({
                   {skirmish && skirmish.excludedFactionTemplateId > 0 ? (
                     <span>Excludes: {factionLabel(skirmish.excludedFactionTemplateId)}</span>
                   ) : null}
+                  <span>
+                    {actionGame
+                      ? `${formatNumber(actionGame.players)} players on action server`
+                      : "No players on action server"}
+                  </span>
                 </>
               ) : (
                 <>

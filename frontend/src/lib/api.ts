@@ -244,6 +244,10 @@ export interface WarMapSkirmish {
   position: number;
   excludedFactionTemplateId?: number;
   resources?: WarMapFactionResources[];
+  /** Players currently on an action server for this skirmish (0 when none). */
+  players?: number;
+  /** True when the skirmish action game has entered its ending phase. */
+  ending?: boolean;
 }
 
 export interface WarMapSnapshot {

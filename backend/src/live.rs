@@ -466,6 +466,7 @@ struct LiveCollector {
     battle_resources: HashMap<String, Vec<WarMapFactionResources>>,
     battle_lines: HashMap<String, Vec<WarMapBattleLine>>,
     skirmish_resources: HashMap<String, Vec<WarMapFactionResources>>,
+    skirmish_action_games: BTreeMap<String, WarMapActionGame>,
     action_games: BTreeMap<String, WarMapActionGame>,
     subscriptions: Vec<&'static str>,
     next_full_refresh_at: Instant,
@@ -499,6 +500,7 @@ impl LiveCollector {
             battle_resources: HashMap::new(),
             battle_lines: HashMap::new(),
             skirmish_resources: HashMap::new(),
+            skirmish_action_games: BTreeMap::new(),
             action_games: BTreeMap::new(),
             subscriptions: Vec::new(),
             next_full_refresh_at: now + initial_delay,
@@ -783,6 +785,7 @@ impl LiveCollector {
         self.battle_resources.clear();
         self.battle_lines.clear();
         self.skirmish_resources.clear();
+        self.skirmish_action_games.clear();
         self.action_games.clear();
         let Some(war_map) = snapshot.war_map.as_ref() else {
             return;
@@ -801,6 +804,16 @@ impl LiveCollector {
             if !skirmish.battle_id.is_empty() && !skirmish.resources.is_empty() {
                 self.skirmish_resources
                     .insert(skirmish.battle_id.clone(), skirmish.resources.clone());
+            }
+            if !skirmish.battle_id.is_empty() && skirmish.players > 0 {
+                self.skirmish_action_games.insert(
+                    skirmish.battle_id.clone(),
+                    WarMapActionGame {
+                        battlefield_id: skirmish.supply_line_id.clone(),
+                        players: skirmish.players,
+                        ending: skirmish.ending,
+                    },
+                );
             }
         }
         for game in &war_map.action_games {
@@ -1073,7 +1086,11 @@ impl LiveCollector {
             Vec<WarMapBattleLine>,
             Option<WarMapActionGame>,
         )> = Vec::new();
-        let mut successful_skirmishes: Vec<(String, Vec<WarMapFactionResources>)> = Vec::new();
+        let mut successful_skirmishes: Vec<(
+            String,
+            Vec<WarMapFactionResources>,
+            Option<WarMapActionGame>,
+        )> = Vec::new();
         let mut pending_pushes: Vec<Chunk> = Vec::new();
 
         for (battle_id, battlefield_id) in &active_battles {
@@ -1127,7 +1144,7 @@ impl LiveCollector {
             }
         }
 
-        for (battle_id, _supply_line_id) in &active_skirmishes {
+        for (battle_id, supply_line_id) in &active_skirmishes {
             let Ok(parsed_battle_id) = battle_id.parse::<i64>() else {
                 continue;
             };
@@ -1158,7 +1175,8 @@ impl LiveCollector {
                     ) {
                         Ok(details) => {
                             let resources = convert_mission_resources(&details, &war);
-                            successful_skirmishes.push((battle_id.clone(), resources));
+                            let game = qualify_action_game(supply_line_id, &details);
+                            successful_skirmishes.push((battle_id.clone(), resources, game));
                         }
                         Err(err) => {
                             warn!(error = %err, battle_id = %battle_id, "Decode skirmish details failed");
@@ -1223,11 +1241,15 @@ impl LiveCollector {
                 self.action_games.insert(battlefield_id, game);
             }
         }
-        for (battle_id, resources) in successful_skirmishes {
+        for (battle_id, resources, game) in successful_skirmishes {
             if resources.is_empty() {
                 self.skirmish_resources.remove(&battle_id);
             } else {
-                self.skirmish_resources.insert(battle_id, resources);
+                self.skirmish_resources.insert(battle_id.clone(), resources);
+            }
+            self.skirmish_action_games.remove(&battle_id);
+            if let Some(game) = game {
+                self.skirmish_action_games.insert(battle_id, game);
             }
         }
 
@@ -1272,6 +1294,8 @@ impl LiveCollector {
         self.action_games
             .retain(|key, _| active_battlefields.contains(key));
         self.skirmish_resources
+            .retain(|key, _| active_skirmishes.contains(key));
+        self.skirmish_action_games
             .retain(|key, _| active_skirmishes.contains(key));
     }
 
@@ -1399,6 +1423,7 @@ impl LiveCollector {
                 } else {
                     0.5
                 };
+                let action_game = self.skirmish_action_games.get(&battle_id);
                 WarMapSkirmish {
                     resources: self
                         .skirmish_resources
@@ -1409,6 +1434,8 @@ impl LiveCollector {
                     supply_line_id: battle.map_entity_id.to_string(),
                     position,
                     excluded_faction_template_id: map_faction(battle.excluded_faction_id),
+                    players: action_game.map(|game| game.players).unwrap_or(0),
+                    ending: action_game.map(|game| game.ending).unwrap_or(false),
                 }
             })
             .collect();
