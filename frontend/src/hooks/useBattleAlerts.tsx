@@ -36,7 +36,8 @@ export interface AlertAudioSettings {
   voiceName: string;
   kokoroVoice: string;
   speechRate: number;
-  volume: number;
+  beepVolume: number;
+  speechVolume: number;
   notifyRunning: boolean;
   notifyEnding: boolean;
   notifyEnded: boolean;
@@ -62,7 +63,8 @@ function readAlertSettings(): AlertAudioSettings {
     voiceName: "",
     kokoroVoice: "af_heart",
     speechRate: 1,
-    volume: 0.8,
+    beepVolume: 0.8,
+    speechVolume: 0.8,
     notifyRunning: true,
     notifyEnding: true,
     notifyEnded: true,
@@ -85,7 +87,8 @@ function readAlertSettings(): AlertAudioSettings {
           ? value.kokoroVoice.slice(0, 64)
           : defaults.kokoroVoice,
       speechRate: clampSpeechRate(value.speechRate),
-      volume: clampVolume(value.volume),
+      beepVolume: clampVolume(value.beepVolume ?? value.volume),
+      speechVolume: clampVolume(value.speechVolume ?? value.volume),
       notifyRunning: value.notifyRunning !== false,
       notifyEnding: value.notifyEnding !== false,
       notifyEnded: value.notifyEnded !== false,
@@ -285,18 +288,21 @@ function playAlertPing(
     voiceName: "",
     kokoroVoice: "af_heart",
     speechRate: 1,
-    volume: 0.8,
+    beepVolume: 0.8,
+    speechVolume: 0.8,
     notifyRunning: true,
     notifyEnding: true,
     notifyEnded: true,
   },
 ) {
   if (!settings.soundEnabled) return;
-  const volume = clampVolume(settings.volume);
+  const volume = clampVolume(settings.beepVolume);
   if (volume <= 0) return;
   const context = getAlertAudioContext();
   if (!context) return;
-  const peakGain = 0.22 * volume;
+  // Square tones have a higher RMS for the same peak than a sine, so they
+  // sound noticeably louder while staying below full-scale clipping.
+  const peakGain = 0.8 * volume;
   const schedule = () => {
     const now = context.currentTime;
     const tones =
@@ -317,7 +323,7 @@ function playAlertPing(
     for (const tone of tones) {
       const oscillator = context.createOscillator();
       const gain = context.createGain();
-      oscillator.type = "sine";
+      oscillator.type = "square";
       oscillator.frequency.setValueAtTime(tone.frequency, now + tone.at);
       gain.gain.setValueAtTime(0.0001, now + tone.at);
       gain.gain.exponentialRampToValueAtTime(peakGain, now + tone.at + 0.015);
@@ -346,7 +352,7 @@ function speakBrowserText(text: string, settings: AlertAudioSettings) {
     synth.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = clampSpeechRate(settings.speechRate);
-    utterance.volume = clampVolume(settings.volume);
+    utterance.volume = clampVolume(settings.speechVolume);
     const voices = synth.getVoices();
     const selected = settings.voiceName
       ? voices.find((voice) => voice.name === settings.voiceName)
@@ -371,7 +377,7 @@ function speakAlertText(text: string, settings: AlertAudioSettings) {
       speechText,
       settings.kokoroVoice,
       settings.speechRate,
-      clampVolume(settings.volume),
+      clampVolume(settings.speechVolume),
     ).catch((error) => {
       console.warn("Kokoro TTS failed; falling back to browser speech", error);
       speakBrowserText(speechText, settings);
@@ -550,8 +556,14 @@ export function BattleAlertsProvider({
           patch.speechRate !== undefined
             ? clampSpeechRate(patch.speechRate)
             : previous.speechRate,
-        volume:
-          patch.volume !== undefined ? clampVolume(patch.volume) : previous.volume,
+        beepVolume:
+          patch.beepVolume !== undefined
+            ? clampVolume(patch.beepVolume)
+            : previous.beepVolume,
+        speechVolume:
+          patch.speechVolume !== undefined
+            ? clampVolume(patch.speechVolume)
+            : previous.speechVolume,
         notifyRunning:
           patch.notifyRunning !== undefined ? patch.notifyRunning : previous.notifyRunning,
         notifyEnding:

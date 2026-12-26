@@ -175,8 +175,31 @@ export function preloadKokoro(): Promise<void> {
 
 let currentAudio: HTMLAudioElement | null = null;
 let currentAudioUrl: string | null = null;
+let currentSource: AudioBufferSourceNode | null = null;
+let kokoroAudioContext: AudioContext | null = null;
+
+function getKokoroAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtor = window.AudioContext;
+  if (!AudioCtor) return null;
+  try {
+    if (!kokoroAudioContext) kokoroAudioContext = new AudioCtor();
+    return kokoroAudioContext;
+  } catch {
+    return null;
+  }
+}
 
 function stopCurrentAudio() {
+  if (currentSource) {
+    try {
+      currentSource.onended = null;
+      currentSource.stop();
+    } catch {
+      // already stopped
+    }
+    currentSource = null;
+  }
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -217,15 +240,62 @@ export async function playKokoroSpeech(
   rate: number,
   volume = 1,
 ): Promise<void> {
-  if (typeof window === "undefined" || typeof Audio === "undefined") {
+  if (typeof window === "undefined") {
     throw new Error("Audio playback is unavailable");
   }
+  const safeVolume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
   const blob = await synthesizeKokoro(text, voice, rate);
   stopCurrentAudio();
+
+  // Web Audio playback lets us boost loudness beyond HTMLAudioElement's
+  // max volume of 1.0, using a compressor to avoid hard clipping.
+  const ctx = getKokoroAudioContext();
+  if (ctx) {
+    try {
+      if (ctx.state === "suspended") {
+        await ctx.resume().catch(() => {});
+      }
+      const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+      stopCurrentAudio();
+      // Apply a soft-saturating loudness boost to the decoded PCM instead of
+      // relying on HTMLAudioElement's 1.0 volume ceiling or a compressor
+      // without makeup gain. tanh keeps peaks below full scale while raising
+      // perceived loudness substantially at higher volume settings.
+      const drive = safeVolume * 3.2;
+      const processed = ctx.createBuffer(
+        buffer.numberOfChannels,
+        buffer.length,
+        buffer.sampleRate,
+      );
+      for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+        const input = buffer.getChannelData(channel);
+        const output = processed.getChannelData(channel);
+        for (let i = 0; i < input.length; i += 1) {
+          output[i] = Math.tanh(input[i] * drive) * 0.98;
+        }
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = processed;
+      source.connect(ctx.destination);
+      source.onended = () => {
+        if (currentSource === source) currentSource = null;
+      };
+      currentSource = source;
+      source.start();
+      return;
+    } catch (error) {
+      console.warn("Web Audio playback failed; falling back to HTMLAudioElement", error);
+      stopCurrentAudio();
+    }
+  }
+
+  if (typeof Audio === "undefined") {
+    throw new Error("Audio playback is unavailable");
+  }
   const url = URL.createObjectURL(blob);
   currentAudioUrl = url;
   const audio = new Audio(url);
-  audio.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+  audio.volume = safeVolume;
   currentAudio = audio;
   const cleanup = () => {
     if (currentAudio === audio) currentAudio = null;

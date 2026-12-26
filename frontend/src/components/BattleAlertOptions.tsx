@@ -113,17 +113,38 @@ export function BattleAlertOptions() {
 
           <label className="mt-3 flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
             <span className="flex items-center justify-between gap-3">
-              <span>Alert volume</span>
-              <span className="tabular-nums">{Math.round(alertSettings.volume * 100)}%</span>
+              <span>Beep volume</span>
+              <span className="tabular-nums">{Math.round(alertSettings.beepVolume * 100)}%</span>
             </span>
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={alertSettings.volume}
-              onChange={(event) => updateAlertSettings({ volume: Number(event.target.value) })}
-              aria-label="Alert volume"
+              value={alertSettings.beepVolume}
+              onChange={(event) =>
+                updateAlertSettings({ beepVolume: Number(event.target.value) })
+              }
+              aria-label="Beep volume"
+              className="h-2 w-full cursor-pointer accent-[var(--accent)]"
+            />
+          </label>
+
+          <label className="mt-3 flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
+            <span className="flex items-center justify-between gap-3">
+              <span>Speech volume</span>
+              <span className="tabular-nums">{Math.round(alertSettings.speechVolume * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={alertSettings.speechVolume}
+              onChange={(event) =>
+                updateAlertSettings({ speechVolume: Number(event.target.value) })
+              }
+              aria-label="Speech volume"
               className="h-2 w-full cursor-pointer accent-[var(--accent)]"
             />
           </label>
