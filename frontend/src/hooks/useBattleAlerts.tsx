@@ -1,0 +1,695 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useNotifications } from "@/components/NotificationCenter";
+import {
+  fetchPushConfig,
+  subscribePush,
+  unsubscribePush,
+  type Snapshot,
+  type WarMapSnapshot,
+} from "@/lib/api";
+
+const STORAGE_KEY = "hng-stats-battle-alerts";
+const AUTO_STORAGE_KEY = "hng-stats-battle-auto-alerts";
+const MAX_WATCHES = 500;
+
+export type BattleWatchState = "starting" | "running" | "ending" | "ended";
+export type BrowserNotificationPermission = NotificationPermission | "unsupported";
+
+export interface WatchedBattle {
+  battlefieldId: string;
+  name: string;
+  warId: string | null;
+  state: BattleWatchState;
+  /** True when the backend Web Push subscription is active for this battle. */
+  push: boolean;
+  enabledAt: number;
+}
+
+interface BattleAlertsContextValue {
+  permission: BrowserNotificationPermission;
+  watches: WatchedBattle[];
+  autoWatchAll: boolean;
+  isWatching: (battlefieldId: string) => boolean;
+  stateFor: (battlefieldId: string) => BattleWatchState | null;
+  toggleWatch: (battlefieldId: string, name: string) => Promise<void>;
+  toggleAutoWatchAll: () => Promise<void>;
+}
+
+const BattleAlertsContext = createContext<BattleAlertsContextValue | null>(null);
+
+function resolveBattleWatchState(
+  warMap: WarMapSnapshot | null | undefined,
+  battlefieldId: string,
+): BattleWatchState | null {
+  if (!warMap) return null;
+  const actionGame = (warMap.actionGames ?? []).find(
+    (game) => game.battlefieldId === battlefieldId,
+  );
+  if (actionGame) return actionGame.ending ? "ending" : "running";
+  if ((warMap.activeBattles ?? []).includes(battlefieldId)) return "starting";
+  return "ended";
+}
+
+function readStoredWatches(): WatchedBattle[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const states: BattleWatchState[] = ["starting", "running", "ending"];
+    const out: WatchedBattle[] = [];
+    for (const entry of parsed.slice(0, MAX_WATCHES)) {
+      if (!entry || typeof entry !== "object") continue;
+      const value = entry as Record<string, unknown>;
+      if (typeof value.battlefieldId !== "string" || !value.battlefieldId) continue;
+      if (typeof value.name !== "string" || !value.name) continue;
+      if (typeof value.state !== "string" || !states.includes(value.state as BattleWatchState)) {
+        continue;
+      }
+      if (seen.has(value.battlefieldId)) continue;
+      seen.add(value.battlefieldId);
+      out.push({
+        battlefieldId: value.battlefieldId,
+        name: value.name,
+        warId: typeof value.warId === "string" && value.warId ? value.warId : null,
+        state: value.state as BattleWatchState,
+        push: value.push === true,
+        enabledAt:
+          typeof value.enabledAt === "number" && Number.isFinite(value.enabledAt)
+            ? value.enabledAt
+            : Date.now(),
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredWatches(watches: WatchedBattle[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(watches));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function readStoredAutoWatchAll(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(AUTO_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredAutoWatchAll(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUTO_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function readPermission(): BrowserNotificationPermission {
+  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  return Notification.permission;
+}
+
+let alertAudioContext: AudioContext | null = null;
+
+function getAlertAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtor = window.AudioContext;
+  if (!AudioCtor) return null;
+  try {
+    if (!alertAudioContext) alertAudioContext = new AudioCtor();
+    return alertAudioContext;
+  } catch {
+    return null;
+  }
+}
+
+function primeAlertAudio() {
+  const context = getAlertAudioContext();
+  if (!context) return;
+  if (context.state === "suspended") {
+    void context.resume().catch(() => {});
+  }
+}
+
+function playAlertPing(state: "ending" | "ended") {
+  const context = getAlertAudioContext();
+  if (!context) return;
+  const schedule = () => {
+    const now = context.currentTime;
+    const tones =
+      state === "ending"
+        ? [
+            { frequency: 880, at: 0, duration: 0.18 },
+            { frequency: 1174.66, at: 0.22, duration: 0.3 },
+          ]
+        : [
+            { frequency: 783.99, at: 0, duration: 0.18 },
+            { frequency: 587.33, at: 0.22, duration: 0.4 },
+          ];
+    for (const tone of tones) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(tone.frequency, now + tone.at);
+      gain.gain.setValueAtTime(0.0001, now + tone.at);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + tone.at + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.at + tone.duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(now + tone.at);
+      oscillator.stop(now + tone.at + tone.duration + 0.02);
+    }
+  };
+  if (context.state === "suspended") {
+    void context
+      .resume()
+      .then(schedule)
+      .catch(() => {});
+  } else {
+    schedule();
+  }
+}
+
+function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  const output = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i += 1) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+function pushSupported(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window
+  );
+}
+
+async function ensurePushSubscription(publicKey: string): Promise<PushSubscription> {
+  await navigator.serviceWorker.register("/sw.js");
+  const registration = await navigator.serviceWorker.ready;
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) return existing;
+  return registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey),
+  });
+}
+
+async function getExistingPushSubscription(): Promise<PushSubscription | null> {
+  if (!pushSupported()) return null;
+  try {
+    await navigator.serviceWorker.register("/sw.js");
+    const registration = await navigator.serviceWorker.ready;
+    return await registration.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+}
+
+function sendBrowserNotification(watched: WatchedBattle, state: "ending" | "ended") {
+  if (
+    typeof window === "undefined" ||
+    !("Notification" in window) ||
+    Notification.permission !== "granted"
+  ) {
+    return;
+  }
+  const title =
+    state === "ending"
+      ? `Battle ending: ${watched.name}`
+      : `Battle ended: ${watched.name}`;
+  const body =
+    state === "ending"
+      ? `${watched.name} has entered the ending phase.`
+      : `${watched.name} is no longer active.`;
+  try {
+    const notification = new Notification(title, {
+      body,
+      tag: `hng-battle-${watched.battlefieldId}-${state}`,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+    });
+    notification.onclick = () => {
+      window.focus();
+      notification.close();
+    };
+  } catch {
+    // Browser may reject notifications outside a secure context or when blocked.
+  }
+}
+
+export function BattleAlertsProvider({
+  latest,
+  children,
+}: {
+  latest: Snapshot | null | undefined;
+  children: ReactNode;
+}) {
+  const { notify } = useNotifications();
+  const [permission, setPermission] = useState<BrowserNotificationPermission>(readPermission);
+  const [watches, setWatches] = useState<WatchedBattle[]>(readStoredWatches);
+  const [autoWatchAll, setAutoWatchAll] = useState(readStoredAutoWatchAll);
+  const watchesRef = useRef(watches);
+  const autoWatchAllRef = useRef(autoWatchAll);
+  const latestRef = useRef(latest);
+  const autoSyncingRef = useRef(false);
+  const pushRetryAfterRef = useRef(0);
+  autoWatchAllRef.current = autoWatchAll;
+  latestRef.current = latest;
+
+  useEffect(() => {
+    const refreshPermission = () => setPermission(readPermission());
+    window.addEventListener("focus", refreshPermission);
+    return () => window.removeEventListener("focus", refreshPermission);
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    void navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
+
+  const commitWatches = useCallback((next: WatchedBattle[]) => {
+    watchesRef.current = next;
+    setWatches(next);
+    writeStoredWatches(next);
+  }, []);
+
+  useEffect(() => {
+    const warMap = latest?.warMap;
+    if (!warMap) return;
+    const activeWarId = latest?.wars?.[0]?.id ?? null;
+    const current = watchesRef.current;
+    if (current.length === 0) return;
+
+    let changed = false;
+    const next: WatchedBattle[] = [];
+    const alerts: Array<{ watch: WatchedBattle; state: "ending" | "ended" }> = [];
+
+    for (const watch of current) {
+      if (watch.warId && activeWarId && watch.warId !== activeWarId) {
+        changed = true;
+        alerts.push({ watch, state: "ended" });
+        continue;
+      }
+      const resolved = resolveBattleWatchState(warMap, watch.battlefieldId);
+      if (!resolved || resolved === watch.state) {
+        next.push(watch);
+        continue;
+      }
+      changed = true;
+      if (resolved === "ending" && watch.state !== "ending" && watch.state !== "ended") {
+        alerts.push({ watch, state: "ending" });
+      } else if (resolved === "ended") {
+        alerts.push({ watch, state: "ended" });
+        continue;
+      }
+      next.push({ ...watch, state: resolved });
+    }
+
+    if (!changed) return;
+    commitWatches(next);
+    for (const alert of alerts) {
+      if (!alert.watch.push) {
+        sendBrowserNotification(alert.watch, alert.state);
+      }
+      playAlertPing(alert.state);
+    }
+  }, [commitWatches, latest]);
+
+  useEffect(() => {
+    if (autoSyncingRef.current) return;
+    const warMap = latest?.warMap;
+    if (!autoWatchAll || !warMap || readPermission() !== "granted") return;
+    const activeIds = (warMap.activeBattles ?? []).filter((id) => {
+      const state = resolveBattleWatchState(warMap, id);
+      return state !== null && state !== "ended";
+    });
+    const missing = activeIds.filter(
+      (id) => !watchesRef.current.some((watch) => watch.battlefieldId === id),
+    );
+    const tabOnly = activeIds.filter((id) =>
+      watchesRef.current.some((watch) => watch.battlefieldId === id && !watch.push),
+    );
+    if (missing.length === 0 && tabOnly.length === 0) return;
+    const toSync = [...new Set([...missing, ...tabOnly])];
+
+    autoSyncingRef.current = true;
+    void (async () => {
+      try {
+        let pushConfig: { enabled: boolean; publicKey: string | null } | null = null;
+        let subscription: PushSubscription | null = null;
+        if (pushSupported() && Date.now() >= pushRetryAfterRef.current) {
+          try {
+            pushConfig = await fetchPushConfig();
+            if (pushConfig.enabled && pushConfig.publicKey) {
+              subscription = await ensurePushSubscription(pushConfig.publicKey);
+            }
+          } catch {
+            subscription = null;
+            pushRetryAfterRef.current = Date.now() + 60_000;
+          }
+        }
+        const { BATTLEFIELDS_BY_ID } = await import("@/lib/warMap");
+        const warId = latestRef.current?.wars?.[0]?.id ?? null;
+        for (const battlefieldId of toSync) {
+          if (!autoWatchAllRef.current) break;
+          const currentWarMap = latestRef.current?.warMap;
+          const currentState = resolveBattleWatchState(currentWarMap, battlefieldId);
+          if (!currentState || currentState === "ended") continue;
+          const existing = watchesRef.current.find(
+            (watch) => watch.battlefieldId === battlefieldId,
+          );
+          if (existing?.push) continue;
+          const name =
+            existing?.name ??
+            BATTLEFIELDS_BY_ID.get(battlefieldId)?.name ??
+            `Battlefield ${battlefieldId}`;
+          let pushWatch = existing?.push ?? false;
+          let watchState = currentState;
+          if (subscription && pushConfig?.enabled) {
+            try {
+              const json = subscription.toJSON();
+              const p256dh = json.keys?.p256dh;
+              const auth = json.keys?.auth;
+              if (p256dh && auth) {
+                const subscribed = await subscribePush({
+                  endpoint: subscription.endpoint,
+                  keys: { p256dh, auth },
+                  battlefieldId,
+                  battlefieldName: name,
+                  warId,
+                });
+                pushWatch = true;
+                if (
+                  subscribed.state === "starting" ||
+                  subscribed.state === "running" ||
+                  subscribed.state === "ending"
+                ) {
+                  watchState = subscribed.state;
+                }
+              }
+            } catch {
+              pushWatch = false;
+              pushRetryAfterRef.current = Date.now() + 60_000;
+            }
+          }
+          if (existing) {
+            commitWatches(
+              watchesRef.current.map((watch) =>
+                watch.battlefieldId === battlefieldId
+                  ? {
+                      ...watch,
+                      name,
+                      warId: watch.warId ?? warId,
+                      state: watchState,
+                      push: pushWatch,
+                    }
+                  : watch,
+              ),
+            );
+          } else {
+            const watch: WatchedBattle = {
+              battlefieldId,
+              name,
+              warId,
+              state: watchState,
+              push: pushWatch,
+              enabledAt: Date.now(),
+            };
+            commitWatches([...watchesRef.current, watch].slice(-MAX_WATCHES));
+          }
+        }
+      } finally {
+        autoSyncingRef.current = false;
+      }
+    })();
+  }, [autoWatchAll, commitWatches, latest]);
+
+  const isWatching = useCallback(
+    (battlefieldId: string) =>
+      watches.some((watch) => watch.battlefieldId === battlefieldId),
+    [watches],
+  );
+
+  const stateFor = useCallback(
+    (battlefieldId: string) => resolveBattleWatchState(latest?.warMap, battlefieldId),
+    [latest],
+  );
+
+  const toggleWatch = useCallback(
+    async (battlefieldId: string, name: string) => {
+      const existing = watchesRef.current.find(
+        (watch) => watch.battlefieldId === battlefieldId,
+      );
+      if (existing) {
+        if (existing.push) {
+          try {
+            const subscription = await getExistingPushSubscription();
+            if (subscription) {
+              await unsubscribePush({
+                endpoint: subscription.endpoint,
+                battlefieldId,
+              });
+            }
+          } catch (error) {
+            notify({
+              key: "battle-alert-unsubscribe",
+              title: "COULD NOT DISABLE BATTLE ALERT",
+              message:
+                error instanceof Error
+                  ? error.message
+                  : "Failed to remove the background push subscription.",
+              variant: "error",
+            });
+            return;
+          }
+        }
+        commitWatches(
+          watchesRef.current.filter((watch) => watch.battlefieldId !== battlefieldId),
+        );
+        return;
+      }
+
+      if (typeof window === "undefined" || !("Notification" in window)) {
+        setPermission("unsupported");
+        notify({
+          key: "battle-alert-permission",
+          title: "BATTLE ALERTS UNAVAILABLE",
+          message: "This browser does not support desktop notifications.",
+          variant: "error",
+        });
+        return;
+      }
+
+      primeAlertAudio();
+      let currentPermission = Notification.permission;
+      if (currentPermission === "default") {
+        try {
+          currentPermission = await Notification.requestPermission();
+        } catch {
+          currentPermission = Notification.permission;
+        }
+      }
+      setPermission(currentPermission);
+      if (currentPermission !== "granted") {
+        notify({
+          key: "battle-alert-permission",
+          title: "BATTLE ALERTS BLOCKED",
+          message:
+            "Allow browser notifications for this site to enable battle ending alerts.",
+          variant: "error",
+        });
+        return;
+      }
+
+      const state = resolveBattleWatchState(latest?.warMap, battlefieldId);
+      if (!state || state === "ended") return;
+      if (watchesRef.current.some((watch) => watch.battlefieldId === battlefieldId)) {
+        return;
+      }
+
+      let pushWatch = false;
+      let watchState: BattleWatchState = state;
+      if (pushSupported()) {
+        try {
+          const config = await fetchPushConfig();
+          if (config.enabled && config.publicKey) {
+            const subscription = await ensurePushSubscription(config.publicKey);
+            const json = subscription.toJSON();
+            const p256dh = json.keys?.p256dh;
+            const auth = json.keys?.auth;
+            if (!p256dh || !auth) {
+              throw new Error("Push subscription is missing encryption keys.");
+            }
+            const subscribed = await subscribePush({
+              endpoint: subscription.endpoint,
+              keys: { p256dh, auth },
+              battlefieldId,
+              battlefieldName: name,
+              warId: latest?.wars?.[0]?.id ?? null,
+            });
+            pushWatch = true;
+            if (
+              subscribed.state === "starting" ||
+              subscribed.state === "running" ||
+              subscribed.state === "ending"
+            ) {
+              watchState = subscribed.state;
+            }
+          } else {
+            notify({
+              key: "battle-alert-push-disabled",
+              title: "TAB-ONLY BATTLE ALERTS",
+              message:
+                "Background push is not configured on the server; alerts will only fire while this tab is open.",
+              variant: "warning",
+            });
+          }
+        } catch (error) {
+          console.warn("Background push unavailable; using tab-only battle alerts", error);
+          notify({
+            key: "battle-alert-push-failed",
+            title: "TAB-ONLY BATTLE ALERTS ENABLED",
+            message: `Background push could not start (${error instanceof Error ? error.message : "push service error"}). Notifications and the ping still work while this tab stays open.`,
+            variant: "warning",
+          });
+        }
+      } else {
+        notify({
+          key: "battle-alert-push-unsupported",
+          title: "TAB-ONLY BATTLE ALERTS",
+          message:
+            "Background push is not supported in this browser; alerts will only fire while this tab is open.",
+          variant: "warning",
+        });
+      }
+
+      const watch: WatchedBattle = {
+        battlefieldId,
+        name,
+        warId: latest?.wars?.[0]?.id ?? null,
+        state: watchState,
+        push: pushWatch,
+        enabledAt: Date.now(),
+      };
+      commitWatches([...watchesRef.current, watch].slice(-MAX_WATCHES));
+    },
+    [commitWatches, latest, notify],
+  );
+
+  const toggleAutoWatchAll = useCallback(async () => {
+    if (autoWatchAllRef.current) {
+      autoWatchAllRef.current = false;
+      setAutoWatchAll(false);
+      writeStoredAutoWatchAll(false);
+      return;
+    }
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setPermission("unsupported");
+      notify({
+        key: "battle-auto-alerts-unavailable",
+        title: "AUTO BATTLE ALERTS UNAVAILABLE",
+        message: "This browser does not support desktop notifications.",
+        variant: "error",
+      });
+      return;
+    }
+    primeAlertAudio();
+    let currentPermission = Notification.permission;
+    if (currentPermission === "default") {
+      try {
+        currentPermission = await Notification.requestPermission();
+      } catch {
+        currentPermission = Notification.permission;
+      }
+    }
+    setPermission(currentPermission);
+    if (currentPermission !== "granted") {
+      notify({
+        key: "battle-alert-permission",
+        title: "BATTLE ALERTS BLOCKED",
+        message:
+          "Allow browser notifications for this site to enable automatic battle alerts.",
+        variant: "error",
+      });
+      return;
+    }
+    pushRetryAfterRef.current = 0;
+    if (pushSupported()) {
+      try {
+        const config = await fetchPushConfig();
+        if (config.enabled && config.publicKey) {
+          await ensurePushSubscription(config.publicKey);
+        } else {
+          notify({
+            key: "battle-alert-push-disabled",
+            title: "TAB-ONLY AUTO ALERTS",
+            message:
+              "Background push is not configured on the server; alerts will only fire while this tab is open.",
+            variant: "warning",
+          });
+        }
+      } catch (error) {
+        console.warn("Background push unavailable; using tab-only auto alerts", error);
+        notify({
+          key: "battle-alert-push-failed",
+          title: "TAB-ONLY AUTO ALERTS ENABLED",
+          message: `Background push could not start (${error instanceof Error ? error.message : "push service error"}). Automatic notifications and the ping still work while this tab stays open.`,
+          variant: "warning",
+        });
+      }
+    } else {
+      notify({
+        key: "battle-alert-push-unsupported",
+        title: "TAB-ONLY AUTO ALERTS",
+        message:
+          "Background push is not supported in this browser; alerts will only fire while this tab is open.",
+        variant: "warning",
+      });
+    }
+    autoWatchAllRef.current = true;
+    setAutoWatchAll(true);
+    writeStoredAutoWatchAll(true);
+  }, [notify]);
+
+  const value = useMemo<BattleAlertsContextValue>(
+    () => ({ permission, watches, autoWatchAll, isWatching, stateFor, toggleWatch, toggleAutoWatchAll }),
+    [autoWatchAll, isWatching, permission, stateFor, toggleAutoWatchAll, toggleWatch, watches],
+  );
+
+  return (
+    <BattleAlertsContext.Provider value={value}>{children}</BattleAlertsContext.Provider>
+  );
+}
+
+export function useBattleAlerts(): BattleAlertsContextValue {
+  const context = useContext(BattleAlertsContext);
+  if (!context) {
+    throw new Error("useBattleAlerts must be used inside BattleAlertsProvider");
+  }
+  return context;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { X } from "lucide-react";
+import { BattleAlertButton } from "@/components/BattleAlertButton";
 import type { Palette } from "@/lib/colors";
 import type { WarMapActionGame, WarMapFactionResources } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
@@ -20,6 +21,7 @@ export interface SkirmishModalInfo {
 
 interface WarMapBattleModalProps {
   mode?: "battle" | "skirmish";
+  battlefieldId?: string;
   battlefieldName?: string;
   owner?: number;
   actionGame?: WarMapActionGame;
@@ -56,6 +58,7 @@ function factionColor(palette: Palette, templateId: number): string {
 
 export function WarMapBattleModal({
   mode = "battle",
+  battlefieldId,
   battlefieldName,
   owner = 0,
   actionGame,
@@ -175,15 +178,20 @@ export function WarMapBattleModal({
               </div>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isSkirmish ? "Close skirmish resources" : "Close battle resources"}
-            title="Close"
-            className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {!isSkirmish && battlefieldId && battlefieldName ? (
+              <BattleAlertButton battlefieldId={battlefieldId} battleName={battlefieldName} />
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isSkirmish ? "Close skirmish resources" : "Close battle resources"}
+              title="Close"
+              className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-[var(--border-hard)] bg-[var(--surface)] text-[var(--text)] shadow-[2px_2px_0_var(--shadow-hard)] hover:bg-[var(--surface-muted)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">

@@ -4,6 +4,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Header, type View } from "@/components/Header";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useNotifications } from "@/components/NotificationCenter";
+import { BattleAlertsProvider } from "@/hooks/useBattleAlerts";
 import { useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
 import type { TimeRange } from "@/lib/api";
 import { PALETTES, type Theme } from "@/lib/colors";
@@ -158,6 +159,7 @@ export default function App() {
   }, [dismiss, historyError, notify]);
 
   return (
+    <BattleAlertsProvider latest={latestQuery.data}>
     <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
       <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden" aria-hidden="true">
         <div
@@ -272,6 +274,7 @@ export default function App() {
         </div>
       </footer>
     </div>
+    </BattleAlertsProvider>
   );
 }
 

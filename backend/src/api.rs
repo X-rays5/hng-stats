@@ -29,6 +29,11 @@ use crate::models::{
     WarHistoryResponse, WarMapHistoryResponse,
 };
 use crate::poll::{PollError, run_poll};
+use crate::push::{
+    PushSubscribeRequest, PushUnsubscribeRequest, delete_subscription, latest_snapshot_for_push,
+    resolve_battle_state, upsert_subscription, validate_subscribe_request,
+    validate_unsubscribe_request,
+};
 use crate::state::AppState;
 
 const MAX_RANGE_DAYS: i64 = 365;
@@ -105,6 +110,8 @@ async fn health() -> Json<Value> {
             "/api/wars",
             "/api/wars/history",
             "/api/wars/map-history",
+            "/api/push/config",
+            "/api/push/subscribe",
             "/api/events",
             "/api/refresh",
             "/api/metrics",
@@ -239,6 +246,97 @@ async fn history(
         Err(err) => {
             warn!(error = %err, "history query failed");
             json_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        }
+    }
+}
+
+async fn push_config(State(state): State<AppState>) -> Json<Value> {
+    match state.push.as_ref() {
+        Some(push) => Json(json!({
+            "enabled": true,
+            "publicKey": push.public_key(),
+        })),
+        None => Json(json!({
+            "enabled": false,
+            "publicKey": null,
+        })),
+    }
+}
+
+async fn push_subscribe(
+    State(state): State<AppState>,
+    Json(req): Json<PushSubscribeRequest>,
+) -> Response {
+    if state.push.is_none() {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Background push notifications are not configured",
+        );
+    }
+    if let Err(err) = validate_subscribe_request(&req) {
+        return json_error(StatusCode::BAD_REQUEST, &err.to_string());
+    }
+    let Some(snapshot) = latest_snapshot_for_push(&state).await else {
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "No live snapshot available");
+    };
+    let Some(war_map) = snapshot.war_map.as_ref() else {
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "No live war map available");
+    };
+    let state_name = match resolve_battle_state(war_map, req.battlefield_id.trim()) {
+        Some("ended") => {
+            return json_error(StatusCode::CONFLICT, "Battle has already ended");
+        }
+        Some(value) => value,
+        None => return json_error(StatusCode::BAD_REQUEST, "Invalid battlefieldId"),
+    };
+    let active_war_id = snapshot.wars.first().map(|war| war.id.as_str());
+    let war_id = active_war_id.or(req.war_id.as_deref());
+    match upsert_subscription(
+        &state.pool,
+        req.endpoint.trim(),
+        req.keys.p256dh.trim(),
+        req.keys.auth.trim(),
+        req.battlefield_id.trim(),
+        req.battlefield_name.trim(),
+        war_id,
+        state_name,
+    )
+    .await
+    {
+        Ok(row) => json_response(
+            json!({ "ok": true, "state": row.state, "battlefieldId": row.battlefield_id }),
+            StatusCode::OK,
+            None,
+        ),
+        Err(err) => {
+            warn!(error = %err, "Push subscribe failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to store push subscription")
+        }
+    }
+}
+
+async fn push_unsubscribe(
+    State(state): State<AppState>,
+    Json(req): Json<PushUnsubscribeRequest>,
+) -> Response {
+    if let Err(err) = validate_unsubscribe_request(&req) {
+        return json_error(StatusCode::BAD_REQUEST, &err.to_string());
+    }
+    match delete_subscription(
+        &state.pool,
+        req.endpoint.trim(),
+        req.battlefield_id.as_deref().map(str::trim),
+    )
+    .await
+    {
+        Ok(deleted) => json_response(
+            json!({ "ok": true, "deleted": deleted }),
+            StatusCode::OK,
+            None,
+        ),
+        Err(err) => {
+            warn!(error = %err, "Push unsubscribe failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to remove push subscription")
         }
     }
 }
@@ -611,6 +709,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/wars", get(wars))
         .route("/api/wars/history", get(war_history))
         .route("/api/wars/map-history", get(war_map_history))
+        .route("/api/push/config", get(push_config))
+        .route(
+            "/api/push/subscribe",
+            post(push_subscribe).delete(push_unsubscribe),
+        )
         .route("/api/refresh", post(refresh))
         .route("/api/metrics", get(metrics))
         .route("/api/config", get(runtime_config))

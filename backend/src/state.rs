@@ -9,6 +9,7 @@ use crate::events::EventBus;
 use crate::hng::client::HngSession;
 use crate::live::LiveHandle;
 use crate::metrics::Metrics;
+use crate::push::PushClient;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -22,4 +23,5 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     pub metrics: Arc<Metrics>,
     pub live: Option<Arc<LiveHandle>>,
+    pub push: Option<Arc<PushClient>>,
 }

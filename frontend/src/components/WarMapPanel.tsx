@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Bell, BellRing, Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WarMapBattleModal } from "@/components/WarMapBattleModal";
+import { useBattleAlerts } from "@/hooks/useBattleAlerts";
 import {
   WarMapActiveBattleMarkersLayer,
   WarMapCapitalLabelsLayer,
@@ -66,6 +67,8 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const [selectedSkirmishId, setSelectedSkirmishId] = useState<string | null>(null);
   const [mapWidth, setMapWidth] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+  const [autoAlertPending, setAutoAlertPending] = useState(false);
+  const { autoWatchAll, toggleAutoWatchAll } = useBattleAlerts();
   const mapRef = useRef<HTMLDivElement | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<HTMLDivElement | null>(null);
@@ -562,6 +565,37 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             <span className="hidden font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)] sm:inline">
               {warMap ? "LIVE WARFARE CONTROL // SCROLL TO ZOOM // DRAG TO PAN" : "CAPITALS FALLBACK // NO LIVE MAP STATUS"}
             </span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (autoAlertPending) return;
+                setAutoAlertPending(true);
+                try {
+                  await toggleAutoWatchAll();
+                } finally {
+                  setAutoAlertPending(false);
+                }
+              }}
+              disabled={autoAlertPending}
+              aria-pressed={autoWatchAll}
+              aria-label="Automatically notify for every active battle"
+              title={
+                autoWatchAll
+                  ? "Auto-alerts are ON: every battle that becomes active is subscribed automatically while this tab is open. Click to disable auto-subscribing for new battles."
+                  : "Auto-alerts: subscribe every battle that becomes active. The tab must stay open so this page can send new push subscriptions."
+              }
+              className={cn(
+                "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[9px] font-black uppercase tracking-wider shadow-[2px_2px_0_var(--shadow-hard)] transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none",
+                autoWatchAll
+                  ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90"
+                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
+              )}
+            >
+              {autoWatchAll ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">
+                {autoAlertPending ? "Working..." : autoWatchAll ? "Auto-alerts on" : "Auto-alerts"}
+              </span>
+            </button>
             <button
               type="button"
               onClick={toggleFullscreen}
@@ -1188,6 +1222,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       </Card>
       {selectedBattlefield ? (
         <WarMapBattleModal
+          battlefieldId={selectedBattlefield.id}
           battlefieldName={selectedBattlefield.name}
           owner={ownerByBattlefield.get(selectedBattlefield.id) ?? 0}
           actionGame={actionGames.get(selectedBattlefield.id)}

@@ -154,6 +154,27 @@ export interface MonitorSnapshot {
   currency: MonitorCurrencySummary | null;
 }
 
+export interface PushConfig {
+  enabled: boolean;
+  publicKey: string | null;
+}
+
+export interface PushSubscribePayload {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  battlefieldId: string;
+  battlefieldName: string;
+  warId?: string | null;
+}
+
+export interface PushUnsubscribePayload {
+  endpoint: string;
+  battlefieldId?: string | null;
+}
+
 export interface RuntimeConfig {
   maxRangeDays: number;
   historyFrom: number | null;
@@ -418,6 +439,43 @@ async function getJson<T>(path: string): Promise<T> {
     throw new Error(msg);
   }
   return body as T;
+}
+
+async function sendJson<T>(path: string, method: string, body: unknown): Promise<T> {
+  const res = await fetch(apiUrl(path), {
+    method,
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let parsed: unknown = null;
+  try {
+    parsed = await res.json();
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok) {
+    const msg =
+      parsed &&
+      typeof parsed === "object" &&
+      "error" in parsed &&
+      typeof (parsed as { error: unknown }).error === "string"
+        ? (parsed as { error: string }).error
+        : `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return parsed as T;
+}
+
+export function fetchPushConfig(): Promise<PushConfig> {
+  return getJson<PushConfig>("/api/push/config");
+}
+
+export function subscribePush(payload: PushSubscribePayload): Promise<{ ok: boolean; state: string }> {
+  return sendJson<{ ok: boolean; state: string }>("/api/push/subscribe", "POST", payload);
+}
+
+export function unsubscribePush(payload: PushUnsubscribePayload): Promise<{ ok: boolean; deleted: number }> {
+  return sendJson<{ ok: boolean; deleted: number }>("/api/push/subscribe", "DELETE", payload);
 }
 
 export function fetchConfig(): Promise<RuntimeConfig> {

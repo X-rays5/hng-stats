@@ -46,6 +46,7 @@ mod metrics;
 mod models;
 mod net;
 mod poll;
+mod push;
 mod scheduler;
 mod settings;
 mod state;
@@ -54,6 +55,7 @@ use cache::Cache;
 use config::Config;
 use events::EventBus;
 use live::LiveHandle;
+use push::PushClient;
 use state::AppState;
 
 #[tokio::main]
@@ -119,6 +121,15 @@ async fn build_state(config: Config, live: Option<Arc<LiveHandle>>) -> Result<Ap
     let pool = db::create_pool(&config.database_url)?;
     let cache = Arc::new(Cache::new(config.valkey_url.clone()));
     let http_client = Arc::new(build_http_client().await?);
+    let push = PushClient::new(
+        config.vapid_public_key.as_deref(),
+        config.vapid_private_key.as_deref(),
+        config.vapid_subject.as_deref(),
+    )
+    .map(Arc::new);
+    if push.is_some() {
+        info!("Background Web Push enabled");
+    }
     let config = Arc::new(config);
     let events = EventBus::new();
     let shutdown = CancellationToken::new();
@@ -134,6 +145,7 @@ async fn build_state(config: Config, live: Option<Arc<LiveHandle>>) -> Result<Ap
         shutdown,
         metrics: Arc::new(metrics::Metrics::new()),
         live,
+        push,
     })
 }
 
@@ -163,6 +175,7 @@ async fn run_server() -> Result<()> {
     if let Some(live_rx) = live_rx {
         live::spawn_live_collector(state.clone(), live_rx);
     }
+    push::spawn_worker(state.clone());
 
     let app = api::build_router(state.clone());
     let listener = TcpListener::bind(("0.0.0.0", port))

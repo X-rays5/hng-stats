@@ -29,6 +29,9 @@ pub struct Config {
     pub sample_retention_days: u64,
     pub raw_snapshot_retention_days: u64,
     pub alert_webhook_url: Option<String>,
+    pub vapid_public_key: Option<String>,
+    pub vapid_private_key: Option<String>,
+    pub vapid_subject: Option<String>,
     pub prometheus_enabled: bool,
     pub refresh_rate_limit_per_minute: u64,
 }
@@ -117,6 +120,9 @@ impl Config {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(30),
             alert_webhook_url: non_empty("ALERT_WEBHOOK_URL"),
+            vapid_public_key: non_empty("VAPID_PUBLIC_KEY"),
+            vapid_private_key: non_empty("VAPID_PRIVATE_KEY"),
+            vapid_subject: non_empty("VAPID_SUBJECT"),
             prometheus_enabled: env_bool("PROMETHEUS_ENABLED", false),
             refresh_rate_limit_per_minute: non_empty("REFRESH_RATE_LIMIT_PER_MINUTE")
                 .and_then(|v| v.parse::<u64>().ok())
@@ -198,6 +204,15 @@ impl std::fmt::Debug for Config {
                 &self.raw_snapshot_retention_days,
             )
             .field("alert_webhook_url", &self.alert_webhook_url)
+            .field(
+                "vapid_public_key",
+                &self.vapid_public_key.as_ref().map(|_| "<set>"),
+            )
+            .field(
+                "vapid_private_key",
+                &self.vapid_private_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field("vapid_subject", &self.vapid_subject)
             .finish()
     }
 }
