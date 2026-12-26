@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { requestPersistentStorage } from "@/lib/persistence";
 
 export type WarMapFactionFilter = "all" | "us" | "de" | "su";
 
@@ -38,7 +39,11 @@ function readStoredFilter(): WarMapFactionFilter {
 }
 
 export function WarMapFilterProvider({ children }: { children: ReactNode }) {
-  const [filter, setFilter] = useState<WarMapFactionFilter>(readStoredFilter);
+  const [filter, setFilterState] = useState<WarMapFactionFilter>(readStoredFilter);
+  const setFilter = useCallback((next: WarMapFactionFilter) => {
+    setFilterState(next);
+    void requestPersistentStorage();
+  }, []);
 
   useEffect(() => {
     try {

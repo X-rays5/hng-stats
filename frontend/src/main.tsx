@@ -7,6 +7,9 @@ import "./index.css";
 import App from "./App";
 import { NotificationProvider } from "@/components/NotificationCenter";
 import { WarMapFilterProvider } from "@/hooks/useWarMapFilter";
+import { requestPersistentStorage } from "@/lib/persistence";
+
+void requestPersistentStorage();
 
 const queryClient = new QueryClient({
   defaultOptions: {

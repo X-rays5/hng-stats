@@ -17,6 +17,7 @@ import {
   type Snapshot,
   type WarMapSnapshot,
 } from "@/lib/api";
+import { requestPersistentStorage } from "@/lib/persistence";
 import { battleParticipantIds } from "@/lib/warMapFactions";
 
 const STORAGE_KEY = "hng-stats-battle-alerts";
@@ -751,6 +752,7 @@ export function BattleAlertsProvider({
         }
 
         primeAlertAudio();
+        void requestPersistentStorage();
         let currentPermission: BrowserNotificationPermission = readPermission();
         if (currentPermission === "default" && "Notification" in window) {
           try {
@@ -881,6 +883,7 @@ export function BattleAlertsProvider({
       return;
     }
     primeAlertAudio();
+    void requestPersistentStorage();
     let currentPermission: BrowserNotificationPermission = readPermission();
     if (currentPermission === "default" && "Notification" in window) {
       try {
