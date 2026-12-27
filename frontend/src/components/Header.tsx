@@ -1,4 +1,11 @@
-import type { MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import {
   Activity,
   Coins,
@@ -59,6 +66,54 @@ export function Header({
 }: HeaderProps) {
   const now = useNow(1000);
   const stale = Boolean(lastUpdated && now - lastUpdated > 5 * 60 * 1000);
+  const navGroupRef = useRef<HTMLDivElement>(null);
+  const navItemRefs = useRef(new Map<View, HTMLAnchorElement>());
+  const [navIndicator, setNavIndicator] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const updateNavIndicator = useCallback(() => {
+    const group = navGroupRef.current;
+    const active = navItemRefs.current.get(view);
+    if (!group || !active) return;
+    const groupRect = group.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const next = {
+      left: activeRect.left - groupRect.left,
+      top: activeRect.top - groupRect.top,
+      width: activeRect.width,
+      height: activeRect.height,
+    };
+    setNavIndicator((previous) =>
+      previous &&
+      Math.abs(previous.left - next.left) < 0.5 &&
+      Math.abs(previous.top - next.top) < 0.5 &&
+      Math.abs(previous.width - next.width) < 0.5 &&
+      Math.abs(previous.height - next.height) < 0.5
+        ? previous
+        : next,
+    );
+  }, [view]);
+
+  useLayoutEffect(() => {
+    updateNavIndicator();
+  }, [updateNavIndicator]);
+
+  useEffect(() => {
+    const group = navGroupRef.current;
+    const active = navItemRefs.current.get(view);
+    const observer = new ResizeObserver(updateNavIndicator);
+    if (group) observer.observe(group);
+    if (active) observer.observe(active);
+    window.addEventListener("resize", updateNavIndicator);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateNavIndicator);
+    };
+  }, [updateNavIndicator, view]);
 
   const handleNav = (event: MouseEvent<HTMLAnchorElement>, next: View) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
@@ -103,20 +158,40 @@ export function Header({
           aria-label="Primary"
           className="order-3 -mx-1 w-[calc(100%+0.5rem)] max-w-full overflow-x-auto px-1 pb-0.5 lg:order-2 lg:mx-0 lg:ml-2 lg:w-auto lg:overflow-visible lg:px-0 lg:pb-0"
         >
-          <div className="inline-flex w-max items-center gap-0.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] p-0.5">
+          <div
+            ref={navGroupRef}
+            className="relative inline-flex w-max items-center gap-0.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] p-0.5"
+          >
+            {navIndicator ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute z-0 bg-[var(--accent)] shadow-[2px_2px_0_var(--shadow-hard)] transition-[transform,width,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none"
+                style={{
+                  left: 0,
+                  top: 0,
+                  width: navIndicator.width,
+                  height: navIndicator.height,
+                  transform: `translate(${navIndicator.left}px, ${navIndicator.top}px)`,
+                }}
+              />
+            ) : null}
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = view === item.value;
               return (
                 <a
                   key={item.value}
+                  ref={(node) => {
+                    if (node) navItemRefs.current.set(item.value, node);
+                    else navItemRefs.current.delete(item.value);
+                  }}
                   href={`/${item.value}`}
                   aria-current={active ? "page" : undefined}
                   onClick={(event) => handleNav(event, item.value)}
                   className={cn(
-                    "group inline-flex h-9 items-center gap-1.5 px-3 font-mono text-[11px] font-bold tracking-[0.04em] whitespace-nowrap uppercase transition-[background-color,color,transform,box-shadow] duration-150 ease-out hover:-translate-y-px active:scale-[0.97]",
+                    "group relative z-10 inline-flex h-9 items-center gap-1.5 px-3 font-mono text-[11px] font-bold tracking-[0.04em] whitespace-nowrap uppercase transition-[background-color,color,transform] duration-150 ease-out hover:-translate-y-px active:scale-[0.97]",
                     active
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)]"
+                      ? "text-[var(--accent-fg)]"
                       : "text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text)]",
                   )}
                 >
