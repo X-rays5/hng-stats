@@ -1185,7 +1185,7 @@ fn build_armory(
             if Some(position) == main_slot_position {
                 continue;
             }
-            if weapon_index_by_id.get(weapon_id).is_none() {
+            if !weapon_index_by_id.contains_key(weapon_id) {
                 continue;
             }
             if Some(*weapon_id) == main_weapon_id && !main_has_aux_mount {
