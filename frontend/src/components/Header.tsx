@@ -7,6 +7,7 @@ import {
   Moon,
   RefreshCw,
   Server,
+  Shield,
   Sun,
   Swords,
 } from "lucide-react";
@@ -16,7 +17,14 @@ import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export type View = "overview" | "war" | "advisor" | "activity" | "currency" | "servers";
+export type View =
+  | "overview"
+  | "war"
+  | "advisor"
+  | "assault-teams"
+  | "activity"
+  | "currency"
+  | "servers";
 
 interface HeaderProps {
   view: View;
@@ -33,6 +41,7 @@ const NAV_ITEMS: Array<{ value: View; label: string; icon: typeof LayoutDashboar
   { value: "overview", label: "Overview", icon: LayoutDashboard },
   { value: "war", label: "War", icon: Swords },
   { value: "advisor", label: "Advisor", icon: Crosshair },
+  { value: "assault-teams", label: "Assault Teams", icon: Shield },
   { value: "activity", label: "Activity", icon: Activity },
   { value: "currency", label: "Currency", icon: Coins },
   { value: "servers", label: "Servers", icon: Server },

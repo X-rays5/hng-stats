@@ -15,11 +15,20 @@ import { warSectionFromLocation, type WarSection } from "@/lib/warSection";
 const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
 const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
 const AdvisorView = lazy(() => import("@/components/AdvisorView").then((module) => ({ default: module.AdvisorView })));
+const AssaultTeamsView = lazy(() => import("@/components/AssaultTeamsView").then((module) => ({ default: module.AssaultTeamsView })));
 const ActivityView = lazy(() => import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })));
 const CurrencyView = lazy(() => import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })));
 const StatusView = lazy(() => import("@/components/StatusView").then((module) => ({ default: module.StatusView })));
 
-const VIEWS: View[] = ["overview", "war", "advisor", "activity", "currency", "servers"];
+const VIEWS: View[] = [
+  "overview",
+  "war",
+  "advisor",
+  "assault-teams",
+  "activity",
+  "currency",
+  "servers",
+];
 
 function viewFromPath(pathname: string): View | null {
   const segment = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase();
@@ -239,6 +248,8 @@ export default function App() {
                 latestLoading={latestQuery.isPending}
                 palette={palette}
               />
+            ) : view === "assault-teams" ? (
+              <AssaultTeamsView palette={palette} />
             ) : view === "activity" ? (
               <ActivityView
                 latest={latestQuery.data}

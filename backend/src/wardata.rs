@@ -22,13 +22,14 @@ const COORD_DIVISOR: f64 = 8.0;
 const WARDATA_REFRESH_SECONDS: u64 = 3600;
 const WARDATA_RETRY_SECONDS: u64 = 300;
 const WARDATA_INITIAL_TIMEOUT_SECONDS: u64 = 30;
-const WARDATA_CACHE_KEY: &str = "hng-stats:wardata:v1";
+const WARDATA_CACHE_KEY: &str = "hng-stats:wardata:v3";
 const WARDATA_CACHE_TTL_SECONDS: u64 = 7 * 24 * 3600;
 const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 const MAX_WARDATA_FILE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_LOCALIZATION_BYTES: usize = 4 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 
-const REQUIRED_TABLES: [&str; 7] = [
+const REQUIRED_TABLES: [&str; 13] = [
     "battlefield",
     "capital",
     "accesspoint",
@@ -36,6 +37,12 @@ const REQUIRED_TABLES: [&str; 7] = [
     "supplyline",
     "commandnodetemplate",
     "commandnodetemplatearmyresourcetemplaterelation",
+    "commandnodetemplatecharactertemplaterelation",
+    "charactertemplate",
+    "armyresourcecategory",
+    "AssaultTeamLevel",
+    "factiontemplate",
+    "Pricing",
 ];
 
 pub struct WardataAsset {
@@ -110,7 +117,11 @@ async fn load_cached(state: &AppState) -> bool {
         return false;
     };
     match serde_json::from_str::<serde_json::Value>(&body) {
-        Ok(value) if value.get("warMap").is_some() && value.get("armyComposition").is_some() => {
+        Ok(value)
+            if value.get("warMap").is_some()
+                && value.get("armyComposition").is_some()
+                && value.get("assaultTeams").is_some() =>
+        {
             let asset = Arc::new(build_asset(&body));
             let mut guard = CURRENT
                 .write()
@@ -185,7 +196,11 @@ async fn refresh_once(state: &AppState) -> Result<()> {
     let version_manifest_text =
         std::str::from_utf8(&version_manifest).context("version manifest is not valid UTF-8")?;
     let war_database_list_file = parse_war_database_list_file(version_manifest_text)?;
-    let signature = format!("{unique_version}:{war_database_list_file}");
+    let flash_resources_list_file = parse_flash_resources_list_file(version_manifest_text).ok();
+    let signature = format!(
+        "{unique_version}:{war_database_list_file}:{}",
+        flash_resources_list_file.as_deref().unwrap_or_default()
+    );
     let already_applied = {
         let guard = LAST_SIGNATURE
             .read()
@@ -221,38 +236,39 @@ async fn refresh_once(state: &AppState) -> Result<()> {
         let (hash, expected_size) = entries
             .get(table)
             .with_context(|| format!("WarDatabase manifest is missing {table}"))?;
-        let (expected_sha, token_size) = parse_hash_token(hash)?;
-        let expected_len = if *expected_size > 0 {
-            *expected_size
-        } else {
-            token_size
-        };
-        let bytes = fetch_from_servers(
+        let bytes = fetch_verified_file(
             &state.http_client,
             &ordered_servers,
             hash,
+            *expected_size,
+            table,
             MAX_WARDATA_FILE_BYTES,
         )
-        .await?
-        .1;
-        if bytes.len() as u64 != expected_len {
-            bail!(
-                "downloaded {table} has size {} but manifest expects {expected_len}",
-                bytes.len()
-            );
-        }
-        let actual_sha = sha256_hex(&bytes);
-        if actual_sha != expected_sha {
-            bail!("downloaded {table} hash mismatch: expected {expected_sha}, got {actual_sha}");
-        }
+        .await?;
         table_data.insert(table, bytes);
     }
 
+    let localization = match fetch_localization(
+        &state.http_client,
+        &ordered_servers,
+        flash_resources_list_file.as_deref(),
+    )
+    .await
+    {
+        Ok(localization) => localization,
+        Err(err) => {
+            warn!(error = %err, "Failed to load assault-team localization; using internal names");
+            Localization::default()
+        }
+    };
+
     let war_map = build_war_map(&table_data)?;
     let army_composition = build_army_composition(&table_data)?;
+    let assault_teams = build_assault_teams(&table_data, &localization)?;
     let payload = WardataPayload {
         war_map,
         army_composition,
+        assault_teams,
     };
     let body = serde_json::to_string(&payload).context("serialize wardata payload")?;
     let new_asset = Arc::new(build_asset(&body));
@@ -260,6 +276,7 @@ async fn refresh_once(state: &AppState) -> Result<()> {
     let battlefields = payload.war_map.battlefields.len();
     let connections = payload.war_map.connections.len();
     let templates = payload.army_composition.templates.len();
+    let assault_team_count = payload.assault_teams.teams.len();
     if changed {
         let mut guard = CURRENT
             .write()
@@ -270,6 +287,7 @@ async fn refresh_once(state: &AppState) -> Result<()> {
             battlefields,
             connections,
             templates,
+            assault_team_count,
             "Updated war data from game file servers"
         );
     } else {
@@ -278,6 +296,7 @@ async fn refresh_once(state: &AppState) -> Result<()> {
             battlefields,
             connections,
             templates,
+            assault_team_count,
             "War data is up to date with game file servers"
         );
     }
@@ -302,6 +321,65 @@ fn with_preferred_server(preferred: &str, servers: &[&str]) -> Vec<String> {
         }
     }
     ordered
+}
+
+async fn fetch_verified_file(
+    client: &reqwest::Client,
+    servers: &[String],
+    hash: &str,
+    manifest_size: u64,
+    label: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
+    let (expected_sha, token_size) = parse_hash_token(hash)?;
+    let expected_len = if manifest_size > 0 {
+        manifest_size
+    } else {
+        token_size
+    };
+    let bytes = fetch_from_servers(client, servers, hash, max_bytes)
+        .await?
+        .1;
+    if bytes.len() as u64 != expected_len {
+        bail!(
+            "downloaded {label} has size {} but manifest expects {expected_len}",
+            bytes.len()
+        );
+    }
+    let actual_sha = sha256_hex(&bytes);
+    if actual_sha != expected_sha {
+        bail!("downloaded {label} hash mismatch: expected {expected_sha}, got {actual_sha}");
+    }
+    Ok(bytes)
+}
+
+async fn fetch_localization(
+    client: &reqwest::Client,
+    servers: &[String],
+    flash_resources_list_file: Option<&str>,
+) -> Result<Localization> {
+    let list_file = flash_resources_list_file
+        .context("version manifest does not contain a Flash_Resources list")?;
+    let list_text = fetch_from_servers(client, servers, list_file, MAX_LOCALIZATION_BYTES)
+        .await?
+        .1;
+    let list_text = std::str::from_utf8(&list_text)
+        .context("Flash_Resources file manifest is not valid UTF-8")?;
+    let entries = parse_file_manifest(list_text);
+    let (hash, expected_size) = entries
+        .get("HnG_Strategy_en.xml")
+        .context("Flash_Resources manifest is missing HnG_Strategy_en.xml")?;
+    let bytes = fetch_verified_file(
+        client,
+        servers,
+        hash,
+        *expected_size,
+        "HnG_Strategy_en.xml",
+        MAX_LOCALIZATION_BYTES,
+    )
+    .await?;
+    let text = std::str::from_utf8(&bytes).context("HnG_Strategy_en.xml is not valid UTF-8")?;
+    Ok(parse_localization_xml(text))
 }
 
 async fn fetch_from_servers(
@@ -360,20 +438,100 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn parse_war_database_list_file(xml: &str) -> Result<String> {
+fn parse_list_file(xml: &str, list_id: &str) -> Result<String> {
     static TAG_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<list\b[^>]*>"#).expect("valid regex"));
     for tag in TAG_RE.find_iter(xml).map(|m| m.as_str()) {
-        if xml_attribute(tag, "id").as_deref() == Some("WarDatabase") {
+        if xml_attribute(tag, "id").as_deref() == Some(list_id) {
             let filename = xml_attribute(tag, "uniquefile")
-                .ok_or_else(|| anyhow!("WarDatabase list is missing uniquefile"))?;
+                .ok_or_else(|| anyhow!("{list_id} list is missing uniquefile"))?;
             if !is_safe_remote_filename(&filename) {
-                bail!("unsafe WarDatabase list filename");
+                bail!("unsafe {list_id} list filename");
             }
             return Ok(filename);
         }
     }
-    bail!("settings version manifest does not contain a WarDatabase list")
+    bail!("settings version manifest does not contain a {list_id} list")
+}
+
+fn parse_war_database_list_file(xml: &str) -> Result<String> {
+    parse_list_file(xml, "WarDatabase")
+}
+
+fn parse_flash_resources_list_file(xml: &str) -> Result<String> {
+    parse_list_file(xml, "Flash_Resources")
+}
+
+#[derive(Default)]
+struct Localization {
+    values: HashMap<String, String>,
+}
+
+impl Localization {
+    fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+}
+
+fn parse_localization_xml(xml: &str) -> Localization {
+    static DATA_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?s)<data\s+name="([^"]*)"[^>]*>\s*<value>(.*?)</value>\s*</data>"#)
+            .expect("valid regex")
+    });
+    let mut values = HashMap::new();
+    for captures in DATA_RE.captures_iter(xml) {
+        let (Some(name), Some(value)) = (captures.get(1), captures.get(2)) else {
+            continue;
+        };
+        values.insert(
+            decode_xml_entities(name.as_str()),
+            decode_xml_entities(value.as_str()),
+        );
+    }
+    Localization { values }
+}
+
+fn decode_xml_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 1..];
+        let Some(semi) = after.find(';') else {
+            out.push('&');
+            rest = after;
+            continue;
+        };
+        let entity = &after[..semi];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => {
+                let code = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
+                    .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                    .or_else(|| {
+                        entity
+                            .strip_prefix('#')
+                            .and_then(|dec| dec.parse::<u32>().ok())
+                    });
+                code.and_then(char::from_u32)
+            }
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+            rest = &after[semi + 1..];
+        } else {
+            out.push('&');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn xml_attribute(tag: &str, name: &str) -> Option<String> {
@@ -441,6 +599,19 @@ impl Fields {
         self.varints.get(&number).copied().unwrap_or(0) as i64
     }
 
+    fn uint(&self, number: u32) -> u64 {
+        self.varints.get(&number).copied().unwrap_or(0)
+    }
+
+    fn optional_int(&self, number: u32) -> Option<i64> {
+        let value = self.uint(number);
+        if value == 0 || value == u64::MAX {
+            None
+        } else {
+            i64::try_from(value).ok()
+        }
+    }
+
     fn int32(&self, number: u32) -> i32 {
         self.varints.get(&number).copied().unwrap_or(0) as u32 as i32
     }
@@ -451,6 +622,26 @@ impl Fields {
 
     fn float(&self, number: u32) -> f32 {
         self.floats.get(&number).copied().unwrap_or(0.0)
+    }
+
+    fn raw_json(&self) -> BTreeMap<String, serde_json::Value> {
+        let mut out = BTreeMap::new();
+        for (&number, &value) in &self.varints {
+            if value == u64::MAX {
+                continue;
+            }
+            out.insert(number.to_string(), serde_json::json!(value));
+        }
+        for (&number, value) in &self.strings {
+            out.insert(number.to_string(), serde_json::Value::String(value.clone()));
+        }
+        for (&number, &value) in &self.floats {
+            let parsed = serde_json::Number::from_f64(f64::from(value))
+                .map(serde_json::Value::Number)
+                .unwrap_or(serde_json::Value::Null);
+            out.insert(number.to_string(), parsed);
+        }
+        out
     }
 }
 
@@ -644,8 +835,19 @@ struct CommandNodeTemplateRaw {
     id: i64,
     name: String,
     faction_template_id: i64,
+    speed_factor: f32,
+    attack_radius: Option<i64>,
+    transport_radius: Option<i64>,
+    sort_order: i64,
+    command_points: i64,
+    level: i64,
+    paired_template_id: Option<i64>,
+    parent_template_id: Option<i64>,
     victory_warfund_bonus: i64,
     participation_warfund_bonus: i64,
+    vision: i64,
+    branch_character_template_id: Option<i64>,
+    raw_fields: BTreeMap<String, serde_json::Value>,
 }
 
 fn read_command_node_templates(file_data: &[u8]) -> Result<Vec<CommandNodeTemplateRaw>> {
@@ -655,8 +857,19 @@ fn read_command_node_templates(file_data: &[u8]) -> Result<Vec<CommandNodeTempla
             id: fields.int(1),
             name: fields.string(2),
             faction_template_id: fields.int(3),
+            speed_factor: fields.float(4),
+            attack_radius: fields.optional_int(6),
+            transport_radius: fields.optional_int(7),
+            sort_order: fields.int(8),
+            command_points: fields.int(9),
+            level: fields.int(10),
+            paired_template_id: fields.optional_int(11),
+            parent_template_id: fields.optional_int(12),
             victory_warfund_bonus: fields.int(13),
             participation_warfund_bonus: fields.int(14),
+            vision: fields.int(15) * 10,
+            branch_character_template_id: fields.optional_int(16),
+            raw_fields: fields.raw_json(),
         })
         .collect())
 }
@@ -681,11 +894,251 @@ fn read_command_node_resources(file_data: &[u8]) -> Result<Vec<CommandNodeResour
     )
 }
 
+#[derive(Default)]
+struct CommandNodeCharacterRaw {
+    command_node_template_id: i64,
+    character_template_id: i64,
+    count: i64,
+}
+
+fn read_command_node_characters(file_data: &[u8]) -> Result<Vec<CommandNodeCharacterRaw>> {
+    Ok(
+        read_table(file_data, "commandnodetemplatecharactertemplaterelation")?
+            .into_iter()
+            .map(|fields| CommandNodeCharacterRaw {
+                command_node_template_id: fields.int(2),
+                character_template_id: fields.int(3),
+                count: fields.int(4),
+            })
+            .collect(),
+    )
+}
+
+#[derive(Default)]
+struct CharacterTemplateRaw {
+    id: i64,
+    name: String,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+fn read_character_templates(file_data: &[u8]) -> Result<Vec<CharacterTemplateRaw>> {
+    Ok(read_table(file_data, "charactertemplate")?
+        .into_iter()
+        .map(|fields| CharacterTemplateRaw {
+            id: fields.int(1),
+            name: fields.string(2),
+            raw_fields: fields.raw_json(),
+        })
+        .collect())
+}
+
+#[derive(Default)]
+struct ArmyResourceCategoryRaw {
+    id: i64,
+    name: String,
+    personnel: bool,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+fn read_army_resource_categories(file_data: &[u8]) -> Result<Vec<ArmyResourceCategoryRaw>> {
+    Ok(read_table(file_data, "armyresourcecategory")?
+        .into_iter()
+        .map(|fields| ArmyResourceCategoryRaw {
+            id: fields.int(1),
+            name: fields.string(2),
+            personnel: fields.int(3) == 0,
+            raw_fields: fields.raw_json(),
+        })
+        .collect())
+}
+
+#[derive(Default)]
+struct AssaultTeamLevelRaw {
+    id: i64,
+    level: i64,
+    xp_required: i64,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+fn read_assault_team_levels(file_data: &[u8]) -> Result<Vec<AssaultTeamLevelRaw>> {
+    Ok(read_table(file_data, "AssaultTeamLevel")?
+        .into_iter()
+        .map(|fields| AssaultTeamLevelRaw {
+            id: fields.int(1),
+            level: fields.int(2),
+            xp_required: fields.int(3),
+            raw_fields: fields.raw_json(),
+        })
+        .collect())
+}
+
+struct PricingRaw {
+    kind: String,
+    object_id: i64,
+    gold: f64,
+    warfunds: f64,
+}
+
+fn read_pricing(file_data: &[u8]) -> Result<Vec<PricingRaw>> {
+    Ok(read_table(file_data, "Pricing")?
+        .into_iter()
+        .filter_map(|fields| {
+            let kind = fields.string(2);
+            if kind.is_empty() {
+                return None;
+            }
+            Some(PricingRaw {
+                kind,
+                object_id: fields.int(3),
+                gold: smooth_price(f64::from(fields.float(4))),
+                warfunds: smooth_price(f64::from(fields.float(5))),
+            })
+        })
+        .collect())
+}
+
+fn smooth_price(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    (value * 10_000.0).round() / 10_000.0
+}
+
+#[derive(Default)]
+struct FactionTemplateRaw {
+    id: i64,
+    name: String,
+    tag: String,
+}
+
+fn read_faction_templates(file_data: &[u8]) -> Result<Vec<FactionTemplateRaw>> {
+    Ok(read_table(file_data, "factiontemplate")?
+        .into_iter()
+        .map(|fields| FactionTemplateRaw {
+            id: fields.int(1),
+            name: fields.string(2),
+            tag: fields.string(3),
+        })
+        .collect())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WardataPayload {
     war_map: WarMapJson,
     army_composition: ArmyCompositionJson,
+    assault_teams: AssaultTeamsJson,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssaultTeamsJson {
+    teams: Vec<AssaultTeamJson>,
+    factions: Vec<FactionTemplateJson>,
+    character_templates: Vec<CharacterTemplateJson>,
+    resource_categories: Vec<ArmyResourceCategoryJson>,
+    levels: Vec<AssaultTeamLevelJson>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FactionTemplateJson {
+    id: i64,
+    name: String,
+    tag: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CharacterTemplateJson {
+    id: i64,
+    name: String,
+    display_name: String,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArmyResourceCategoryJson {
+    id: i64,
+    name: String,
+    display_name: String,
+    singular_name: String,
+    personnel: bool,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+struct CurrencyPriceJson {
+    gold: f64,
+    warfunds: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssaultTeamLevelJson {
+    id: i64,
+    level: i64,
+    xp_required: i64,
+    buy_price: Option<CurrencyPriceJson>,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssaultTeamJson {
+    id: i64,
+    name: String,
+    display_name: String,
+    description: String,
+    faction_template_id: i64,
+    faction_name: String,
+    faction_tag: String,
+    speed_factor: f64,
+    vision: i64,
+    level: i64,
+    command_points: i64,
+    attack_radius: Option<i64>,
+    transport_radius: Option<i64>,
+    sort_order: i64,
+    branch_character_template_id: Option<i64>,
+    branch_name: Option<String>,
+    branch_display_name: Option<String>,
+    upgrade_from_id: Option<i64>,
+    counterpart_id: Option<i64>,
+    victory_warfund_bonus: i64,
+    participation_warfund_bonus: i64,
+    buy_price: Option<CurrencyPriceJson>,
+    resupply_price: Option<CurrencyPriceJson>,
+    soldier_resupply_rate: Option<CurrencyPriceJson>,
+    vehicle_resupply_rate: Option<CurrencyPriceJson>,
+    personnel_count: i64,
+    vehicle_count: i64,
+    deployable: bool,
+    resources: Vec<AssaultTeamResourceJson>,
+    characters: Vec<AssaultTeamCharacterJson>,
+    raw_fields: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssaultTeamResourceJson {
+    category_id: String,
+    name: String,
+    display_name: String,
+    singular_name: String,
+    personnel: bool,
+    count: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssaultTeamCharacterJson {
+    character_template_id: i64,
+    name: String,
+    display_name: String,
+    count: i64,
 }
 
 #[derive(Serialize)]
@@ -911,6 +1364,328 @@ fn build_army_composition(files: &HashMap<&'static str, Vec<u8>>) -> Result<Army
     Ok(ArmyCompositionJson { templates: by_id })
 }
 
+fn format_internal_name(raw: &str) -> String {
+    let words: Vec<String> = raw
+        .split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            if part.eq_ignore_ascii_case("hq") {
+                "HQ".to_string()
+            } else if part.chars().count() <= 2 {
+                part.to_ascii_uppercase()
+            } else {
+                let mut chars = part.chars();
+                let Some(first) = chars.next() else {
+                    return String::new();
+                };
+                let rest: String = chars.as_str().to_ascii_lowercase();
+                format!("{}{}", first.to_ascii_uppercase(), rest)
+            }
+        })
+        .collect();
+    if words.is_empty() {
+        "Unknown".to_string()
+    } else {
+        words.join(" ")
+    }
+}
+
+fn localized_text(localization: &Localization, key: &str) -> Option<String> {
+    localization
+        .get(key)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn build_assault_teams(
+    files: &HashMap<&'static str, Vec<u8>>,
+    localization: &Localization,
+) -> Result<AssaultTeamsJson> {
+    let get = |name: &'static str| -> Result<&[u8]> {
+        files
+            .get(name)
+            .map(Vec::as_slice)
+            .with_context(|| format!("missing decoded table {name}"))
+    };
+    let templates_raw = read_command_node_templates(get("commandnodetemplate")?)?;
+    let resource_relations =
+        read_command_node_resources(get("commandnodetemplatearmyresourcetemplaterelation")?)?;
+    let character_relations =
+        read_command_node_characters(get("commandnodetemplatecharactertemplaterelation")?)?;
+    let character_templates_raw = read_character_templates(get("charactertemplate")?)?;
+    let resource_categories_raw = read_army_resource_categories(get("armyresourcecategory")?)?;
+    let levels_raw = read_assault_team_levels(get("AssaultTeamLevel")?)?;
+    let factions_raw = read_faction_templates(get("factiontemplate")?)?;
+    let pricing_raw = read_pricing(get("Pricing")?)?;
+
+    let mut buy_prices: HashMap<i64, CurrencyPriceJson> = HashMap::new();
+    let mut soldier_rates: HashMap<i64, CurrencyPriceJson> = HashMap::new();
+    let mut vehicle_rates: HashMap<i64, CurrencyPriceJson> = HashMap::new();
+    let mut level_prices: HashMap<i64, CurrencyPriceJson> = HashMap::new();
+    for pricing in &pricing_raw {
+        let price = CurrencyPriceJson {
+            gold: pricing.gold,
+            warfunds: pricing.warfunds,
+        };
+        match pricing.kind.as_str() {
+            "commandnodetemplate" => {
+                buy_prices.insert(pricing.object_id, price);
+            }
+            "reinforceSoldier" => {
+                soldier_rates.insert(pricing.object_id, price);
+            }
+            "reinforceVehicle" => {
+                vehicle_rates.insert(pricing.object_id, price);
+            }
+            "assaultteamlevel" => {
+                level_prices.insert(pricing.object_id, price);
+            }
+            _ => {}
+        }
+    }
+
+    let faction_by_id: HashMap<i64, &FactionTemplateRaw> = factions_raw
+        .iter()
+        .map(|faction| (faction.id, faction))
+        .collect();
+    let mut factions: Vec<FactionTemplateJson> = factions_raw
+        .iter()
+        .map(|faction| FactionTemplateJson {
+            id: faction.id,
+            name: faction.name.clone(),
+            tag: faction.tag.clone(),
+        })
+        .collect();
+    factions.sort_by_key(|faction| faction.id);
+
+    let mut character_templates: Vec<CharacterTemplateJson> = character_templates_raw
+        .iter()
+        .map(|template| {
+            let display_name =
+                localized_text(localization, &format!("CharacterTemplate/{}", template.id))
+                    .or_else(|| {
+                        localized_text(localization, &format!("TemplateNames/{}", template.name))
+                    })
+                    .unwrap_or_else(|| format_internal_name(&template.name));
+            CharacterTemplateJson {
+                id: template.id,
+                name: template.name.clone(),
+                display_name,
+                raw_fields: template.raw_fields.clone(),
+            }
+        })
+        .collect();
+    character_templates.sort_by_key(|template| template.id);
+    let character_by_id: HashMap<i64, &CharacterTemplateJson> = character_templates
+        .iter()
+        .map(|template| (template.id, template))
+        .collect();
+
+    let mut resource_categories: Vec<ArmyResourceCategoryJson> = resource_categories_raw
+        .iter()
+        .map(|category| {
+            let display_name = localized_text(
+                localization,
+                &format!("TemplateNames/ArmyResourceCategory/{}", category.id),
+            )
+            .unwrap_or_else(|| format_internal_name(&category.name));
+            let singular_name = localized_text(
+                localization,
+                &format!(
+                    "TemplateNames/ArmyResourceCategory/{}_singular",
+                    category.id
+                ),
+            )
+            .unwrap_or_else(|| display_name.clone());
+            ArmyResourceCategoryJson {
+                id: category.id,
+                name: category.name.clone(),
+                display_name,
+                singular_name,
+                personnel: category.personnel,
+                raw_fields: category.raw_fields.clone(),
+            }
+        })
+        .collect();
+    resource_categories.sort_by_key(|category| category.id);
+    let category_by_id: HashMap<i64, &ArmyResourceCategoryJson> = resource_categories
+        .iter()
+        .map(|category| (category.id, category))
+        .collect();
+
+    let mut levels: Vec<AssaultTeamLevelJson> = levels_raw
+        .iter()
+        .map(|level| AssaultTeamLevelJson {
+            id: level.id,
+            level: level.level,
+            xp_required: level.xp_required,
+            buy_price: level_prices.get(&level.level).copied(),
+            raw_fields: level.raw_fields.clone(),
+        })
+        .collect();
+    levels.sort_by_key(|level| (level.level, level.id));
+
+    let mut resources_by_command: HashMap<i64, Vec<AssaultTeamResourceJson>> = HashMap::new();
+    let mut personnel_by_command: HashMap<i64, i64> = HashMap::new();
+    let mut vehicles_by_command: HashMap<i64, i64> = HashMap::new();
+    for relation in resource_relations {
+        let Some(category) = category_by_id.get(&relation.army_resource_category_id) else {
+            continue;
+        };
+        if category.personnel {
+            *personnel_by_command
+                .entry(relation.command_node_template_id)
+                .or_default() += relation.count;
+        } else {
+            *vehicles_by_command
+                .entry(relation.command_node_template_id)
+                .or_default() += relation.count;
+        }
+        resources_by_command
+            .entry(relation.command_node_template_id)
+            .or_default()
+            .push(AssaultTeamResourceJson {
+                category_id: category.id.to_string(),
+                name: category.name.clone(),
+                display_name: category.display_name.clone(),
+                singular_name: category.singular_name.clone(),
+                personnel: category.personnel,
+                count: relation.count,
+            });
+    }
+    for resources in resources_by_command.values_mut() {
+        resources.sort_by(|left, right| {
+            left.category_id
+                .parse::<i64>()
+                .unwrap_or(0)
+                .cmp(&right.category_id.parse::<i64>().unwrap_or(0))
+                .then_with(|| left.name.cmp(&right.name))
+        });
+    }
+
+    let mut characters_by_command: HashMap<i64, Vec<AssaultTeamCharacterJson>> = HashMap::new();
+    for relation in character_relations {
+        let Some(character) = character_by_id.get(&relation.character_template_id) else {
+            continue;
+        };
+        characters_by_command
+            .entry(relation.command_node_template_id)
+            .or_default()
+            .push(AssaultTeamCharacterJson {
+                character_template_id: character.id,
+                name: character.name.clone(),
+                display_name: character.display_name.clone(),
+                count: relation.count,
+            });
+    }
+    for characters in characters_by_command.values_mut() {
+        characters.sort_by_key(|character| character.character_template_id);
+    }
+
+    let mut teams = Vec::with_capacity(templates_raw.len());
+    for template in &templates_raw {
+        let faction = faction_by_id.get(&template.faction_template_id);
+        let display_name = localized_text(
+            localization,
+            &format!(
+                "TemplateNames/CommandNodeTemplate/{}",
+                template.id.rem_euclid(100)
+            ),
+        )
+        .unwrap_or_else(|| format_internal_name(&template.name));
+        let description = localized_text(
+            localization,
+            &format!(
+                "AssaultTeamScreen/PurchaseScreen/description_{}",
+                template.name
+            ),
+        )
+        .unwrap_or_default();
+        let branch = template
+            .branch_character_template_id
+            .and_then(|id| character_by_id.get(&id).copied());
+        let resources = resources_by_command
+            .remove(&template.id)
+            .unwrap_or_default();
+        let characters = characters_by_command
+            .remove(&template.id)
+            .unwrap_or_default();
+        let deployable = !resources.is_empty();
+        let personnel_count = personnel_by_command.remove(&template.id).unwrap_or(0);
+        let vehicle_count = vehicles_by_command.remove(&template.id).unwrap_or(0);
+        let soldier_rate = soldier_rates.get(&template.id).copied();
+        let vehicle_rate = vehicle_rates.get(&template.id).copied();
+        let resupply_price = if deployable && (soldier_rate.is_some() || vehicle_rate.is_some()) {
+            let soldier = soldier_rate.unwrap_or(CurrencyPriceJson {
+                gold: 0.0,
+                warfunds: 0.0,
+            });
+            let vehicle = vehicle_rate.unwrap_or(CurrencyPriceJson {
+                gold: 0.0,
+                warfunds: 0.0,
+            });
+            let personnel = personnel_count as f64;
+            let vehicles = vehicle_count as f64;
+            Some(CurrencyPriceJson {
+                gold: (personnel * soldier.gold + vehicles * vehicle.gold).floor(),
+                warfunds: (personnel * soldier.warfunds + vehicles * vehicle.warfunds).floor(),
+            })
+        } else {
+            None
+        };
+        let buy_price = buy_prices.get(&template.id).copied();
+        let speed_factor = (f64::from(template.speed_factor) * 100.0).round() / 100.0;
+        teams.push(AssaultTeamJson {
+            id: template.id,
+            name: template.name.clone(),
+            display_name,
+            description,
+            faction_template_id: template.faction_template_id,
+            faction_name: faction.map(|value| value.name.clone()).unwrap_or_default(),
+            faction_tag: faction.map(|value| value.tag.clone()).unwrap_or_default(),
+            speed_factor,
+            vision: template.vision,
+            level: template.level,
+            command_points: template.command_points,
+            attack_radius: template.attack_radius,
+            transport_radius: template.transport_radius,
+            sort_order: template.sort_order,
+            branch_character_template_id: template.branch_character_template_id,
+            branch_name: branch.map(|value| value.name.clone()),
+            branch_display_name: branch.map(|value| value.display_name.clone()),
+            upgrade_from_id: template.parent_template_id,
+            counterpart_id: template.paired_template_id,
+            victory_warfund_bonus: template.victory_warfund_bonus,
+            participation_warfund_bonus: template.participation_warfund_bonus,
+            buy_price,
+            resupply_price,
+            soldier_resupply_rate: soldier_rate,
+            vehicle_resupply_rate: vehicle_rate,
+            personnel_count,
+            vehicle_count,
+            deployable,
+            resources,
+            characters,
+            raw_fields: template.raw_fields.clone(),
+        });
+    }
+    teams.sort_by(|left, right| {
+        left.faction_template_id
+            .cmp(&right.faction_template_id)
+            .then_with(|| left.sort_order.cmp(&right.sort_order))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+
+    Ok(AssaultTeamsJson {
+        teams,
+        factions,
+        character_templates,
+        resource_categories,
+        levels,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1031,11 +1806,21 @@ mod tests {
             assert_eq!(sha256_hex(&bytes), sha, "hash for {table}");
             tables.insert(table, bytes);
         }
+        let flash_list = parse_flash_resources_list_file(xml).expect("Flash_Resources list");
+        let localization = fetch_localization(
+            &client,
+            std::slice::from_ref(&manifest_base),
+            Some(flash_list.as_str()),
+        )
+        .await
+        .expect("localization");
         let war_map = build_war_map(&tables).expect("war map");
         let army_composition = build_army_composition(&tables).expect("army composition");
+        let assault_teams = build_assault_teams(&tables, &localization).expect("assault teams");
         let body = serde_json::to_string(&WardataPayload {
             war_map,
             army_composition,
+            assault_teams,
         })
         .expect("serialize");
         let parsed: Value = serde_json::from_str(&body).expect("remote wardata JSON");
@@ -1051,11 +1836,42 @@ mod tests {
             .as_object()
             .expect("templates")
             .len();
+        let assault_team_count = parsed["assaultTeams"]["teams"]
+            .as_array()
+            .expect("assault teams")
+            .len();
         assert!(battlefields > 1000);
         assert!(connections > 1000);
         assert!(templates > 10);
+        assert!(assault_team_count >= 60);
+        let infantry = parsed["assaultTeams"]["teams"]
+            .as_array()
+            .expect("assault teams")
+            .iter()
+            .find(|team| team["id"].as_i64() == Some(103))
+            .expect("infantry template");
+        assert_eq!(infantry["displayName"].as_str(), Some("Infantry"));
+        assert!(
+            infantry["description"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
+        assert!(
+            infantry["resources"]
+                .as_array()
+                .is_some_and(|resources| !resources.is_empty())
+        );
+        assert_eq!(infantry["vision"].as_i64(), Some(0));
+        assert_eq!(infantry["level"].as_i64(), Some(1));
+        assert_eq!(infantry["commandPoints"].as_i64(), Some(2));
+        assert_eq!(infantry["personnelCount"].as_i64(), Some(90));
+        assert_eq!(infantry["vehicleCount"].as_i64(), Some(0));
+        assert_eq!(infantry["buyPrice"]["gold"].as_f64(), Some(51.0));
+        assert_eq!(infantry["buyPrice"]["warfunds"].as_f64(), Some(14000.0));
+        assert_eq!(infantry["resupplyPrice"]["gold"].as_f64(), Some(16.0));
+        assert_eq!(infantry["resupplyPrice"]["warfunds"].as_f64(), Some(3600.0));
         println!(
-            "remote wardata parsed: {battlefields} battlefields, {connections} connections, {templates} templates"
+            "remote wardata parsed: {battlefields} battlefields, {connections} connections, {templates} templates, {assault_team_count} assault teams"
         );
     }
 
@@ -1088,6 +1904,270 @@ mod tests {
                 "284912aee1f74db350af5d72ecbf0a2c58c46c16a2d74ab469e5da0d10cf3311".to_string(),
                 96864
             )
+        );
+        assert_eq!(
+            parse_flash_resources_list_file(xml).expect("Flash_Resources list"),
+            "abc-123_0"
+        );
+    }
+
+    #[test]
+    fn parses_localization_xml_and_decodes_entities() {
+        let xml = r#"
+            <resources>
+              <data name="TemplateNames/CommandNodeTemplate/3">
+                <value>Infantry</value>
+              </data>
+              <data name="AssaultTeamScreen/PurchaseScreen/description_infantry">
+                <value>Infantry &amp; rifles &lt;3</value>
+              </data>
+              <data name="Empty"><value/></data>
+            </resources>
+        "#;
+        let localization = parse_localization_xml(xml);
+        assert_eq!(
+            localization.get("TemplateNames/CommandNodeTemplate/3"),
+            Some("Infantry")
+        );
+        assert_eq!(
+            localization.get("AssaultTeamScreen/PurchaseScreen/description_infantry"),
+            Some("Infantry & rifles <3")
+        );
+        assert_eq!(localization.get("Empty"), None);
+    }
+
+    #[test]
+    fn format_internal_name_matches_game_readable_names() {
+        assert_eq!(format_internal_name("hq"), "HQ");
+        assert_eq!(
+            format_internal_name("heavy_fighter_squadron"),
+            "Heavy Fighter Squadron"
+        );
+        assert_eq!(
+            format_internal_name("medium_tank_destroyer"),
+            "Medium Tank Destroyer"
+        );
+        assert_eq!(format_internal_name("aa"), "AA");
+        assert_eq!(format_internal_name(""), "Unknown");
+    }
+
+    #[test]
+    fn builds_assault_team_catalogue_from_tables_and_localization() {
+        let command_rows = [
+            [
+                pb_varint(1, 103),
+                pb_string(2, "infantry"),
+                pb_varint(3, 1),
+                pb_float(4, 0.6),
+                pb_varint(8, 2),
+                pb_varint(9, 2),
+                pb_varint(10, 1),
+                pb_varint(13, 150),
+                pb_varint(14, 800),
+                pb_varint(16, 1),
+            ]
+            .concat(),
+            [
+                pb_varint(1, 101),
+                pb_string(2, "hq"),
+                pb_varint(3, 1),
+                pb_varint(8, 0),
+            ]
+            .concat(),
+        ];
+        let command_table = make_chunk(
+            b"commandnodetemplate",
+            &[
+                make_chunk(&command_rows[0], &[]),
+                make_chunk(&command_rows[1], &[]),
+            ],
+        );
+        let resource_relation_table = make_chunk(
+            b"commandnodetemplatearmyresourcetemplaterelation",
+            &[make_chunk(
+                &[
+                    pb_varint(1, 1031),
+                    pb_varint(2, 1),
+                    pb_varint(3, 103),
+                    pb_varint(4, 90),
+                ]
+                .concat(),
+                &[],
+            )],
+        );
+        let character_relation_table = make_chunk(
+            b"commandnodetemplatecharactertemplaterelation",
+            &[make_chunk(
+                &[
+                    pb_varint(1, 1031),
+                    pb_varint(2, 103),
+                    pb_varint(3, 1),
+                    pb_varint(4, 6),
+                ]
+                .concat(),
+                &[],
+            )],
+        );
+        let character_table = make_chunk(
+            b"charactertemplate",
+            &[make_chunk(
+                &[pb_varint(1, 1), pb_string(2, "rifleman")].concat(),
+                &[],
+            )],
+        );
+        let resource_category_table = make_chunk(
+            b"armyresourcecategory",
+            &[make_chunk(
+                &[pb_varint(1, 1), pb_string(2, "infantryman")].concat(),
+                &[],
+            )],
+        );
+        let level_table = make_chunk(
+            b"AssaultTeamLevel",
+            &[make_chunk(
+                &[pb_varint(1, 1), pb_varint(2, 1), pb_varint(3, 350)].concat(),
+                &[],
+            )],
+        );
+        let faction_table = make_chunk(
+            b"factiontemplate",
+            &[make_chunk(
+                &[
+                    pb_varint(1, 1),
+                    pb_string(2, "United States"),
+                    pb_string(3, "US"),
+                ]
+                .concat(),
+                &[],
+            )],
+        );
+        let pricing_table = make_chunk(
+            b"Pricing",
+            &[
+                make_chunk(
+                    &[
+                        pb_varint(1, 4172),
+                        pb_string(2, "commandnodetemplate"),
+                        pb_varint(3, 103),
+                        pb_float(4, 51.0),
+                        pb_float(5, 14000.0),
+                    ]
+                    .concat(),
+                    &[],
+                ),
+                make_chunk(
+                    &[
+                        pb_varint(1, 4174),
+                        pb_string(2, "reinforceSoldier"),
+                        pb_varint(3, 103),
+                        pb_float(4, 0.1778),
+                        pb_float(5, 40.0),
+                    ]
+                    .concat(),
+                    &[],
+                ),
+                make_chunk(
+                    &[
+                        pb_varint(1, 12100),
+                        pb_string(2, "assaultteamlevel"),
+                        pb_varint(3, 1),
+                        pb_float(4, 240.0),
+                        pb_float(5, 16500.0),
+                    ]
+                    .concat(),
+                    &[],
+                ),
+            ],
+        );
+        let file = make_chunk(
+            b"root",
+            &[
+                command_table,
+                resource_relation_table,
+                character_relation_table,
+                character_table,
+                resource_category_table,
+                level_table,
+                faction_table,
+                pricing_table,
+            ],
+        );
+        let mut tables: HashMap<&'static str, Vec<u8>> = HashMap::new();
+        for name in [
+            "commandnodetemplate",
+            "commandnodetemplatearmyresourcetemplaterelation",
+            "commandnodetemplatecharactertemplaterelation",
+            "charactertemplate",
+            "armyresourcecategory",
+            "AssaultTeamLevel",
+            "factiontemplate",
+            "Pricing",
+        ] {
+            tables.insert(name, file.clone());
+        }
+        let localization = parse_localization_xml(
+            r#"
+            <resources>
+              <data name="TemplateNames/CommandNodeTemplate/3"><value>Infantry</value></data>
+              <data name="AssaultTeamScreen/PurchaseScreen/description_infantry"><value>Rifle infantry</value></data>
+              <data name="TemplateNames/ArmyResourceCategory/1"><value>Infantry</value></data>
+              <data name="TemplateNames/ArmyResourceCategory/1_singular"><value>Infantryman</value></data>
+              <data name="CharacterTemplate/1"><value>Infantryman</value></data>
+            </resources>
+            "#,
+        );
+        let catalogue = build_assault_teams(&tables, &localization).expect("assault teams");
+        let infantry = catalogue
+            .teams
+            .iter()
+            .find(|team| team.id == 103)
+            .expect("infantry");
+        assert_eq!(infantry.display_name, "Infantry");
+        assert_eq!(infantry.description, "Rifle infantry");
+        assert_eq!(infantry.faction_tag, "US");
+        assert_eq!(infantry.speed_factor, 0.6);
+        assert_eq!(infantry.vision, 0);
+        assert_eq!(infantry.level, 1);
+        assert_eq!(infantry.command_points, 2);
+        assert_eq!(infantry.victory_warfund_bonus, 150);
+        assert_eq!(infantry.participation_warfund_bonus, 800);
+        assert_euro_price(
+            infantry.buy_price.as_ref().expect("buy price"),
+            51.0,
+            14000.0,
+        );
+        assert_euro_price(
+            infantry.resupply_price.as_ref().expect("resupply price"),
+            16.0,
+            3600.0,
+        );
+        assert!(infantry.deployable);
+        assert_eq!(infantry.personnel_count, 90);
+        assert_eq!(infantry.vehicle_count, 0);
+        assert_eq!(infantry.resources.len(), 1);
+        assert_eq!(infantry.resources[0].display_name, "Infantry");
+        assert_eq!(infantry.resources[0].count, 90);
+        assert!(infantry.resources[0].personnel);
+        assert_eq!(infantry.characters.len(), 1);
+        assert_eq!(infantry.characters[0].display_name, "Infantryman");
+        assert_eq!(infantry.characters[0].count, 6);
+        assert_eq!(infantry.branch_name.as_deref(), Some("rifleman"));
+        assert_eq!(catalogue.levels.len(), 1);
+        assert_eq!(catalogue.levels[0].xp_required, 350);
+        assert_euro_price(
+            catalogue.levels[0].buy_price.as_ref().expect("level price"),
+            240.0,
+            16500.0,
+        );
+        assert_eq!(catalogue.resource_categories.len(), 1);
+    }
+
+    fn assert_euro_price(price: &CurrencyPriceJson, gold: f64, warfunds: f64) {
+        assert!((price.gold - gold).abs() < 0.001, "gold {}", price.gold);
+        assert!(
+            (price.warfunds - warfunds).abs() < 0.001,
+            "warfunds {}",
+            price.warfunds
         );
     }
 }
