@@ -20,6 +20,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use tracing::warn;
 
+use crate::armory;
 use crate::cache::{CACHE_TTL_SECONDS, GENERATION_KEY, LATEST_CACHE_KEY, STATUS_CACHE_KEY};
 use crate::config::Readiness;
 use crate::db::{
@@ -149,7 +150,8 @@ async fn health() -> Json<Value> {
             "/api/refresh",
             "/api/metrics",
             "/api/config",
-            "/api/wardata"
+            "/api/wardata",
+            "/api/armory"
         ]
     }))
 }
@@ -159,6 +161,45 @@ async fn wardata_asset(headers: HeaderMap) -> Response {
         return json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "War data not yet available",
+        );
+    };
+    let etag = asset.etag.as_str();
+    let cache_control = "public, max-age=300";
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        == Some(etag)
+    {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        if let Ok(value) = HeaderValue::from_str(etag) {
+            response.headers_mut().insert(header::ETAG, value);
+        }
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(cache_control),
+        );
+        return response;
+    }
+    let mut response = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, cache_control),
+        ],
+        asset.body.clone(),
+    )
+        .into_response();
+    if let Ok(value) = HeaderValue::from_str(etag) {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    response
+}
+
+async fn armory_asset(headers: HeaderMap) -> Response {
+    let Some(asset) = armory::current() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Armory data not yet available",
         );
     };
     let etag = asset.etag.as_str();
@@ -931,6 +972,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/metrics", get(metrics))
         .route("/api/config", get(runtime_config))
         .route("/api/wardata", get(wardata_asset))
+        .route("/api/armory", get(armory_asset))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())

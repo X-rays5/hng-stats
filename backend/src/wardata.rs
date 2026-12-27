@@ -24,9 +24,9 @@ const WARDATA_RETRY_SECONDS: u64 = 300;
 const WARDATA_INITIAL_TIMEOUT_SECONDS: u64 = 30;
 const WARDATA_CACHE_KEY: &str = "hng-stats:wardata:v3";
 const WARDATA_CACHE_TTL_SECONDS: u64 = 7 * 24 * 3600;
-const MAX_MANIFEST_BYTES: usize = 256 * 1024;
-const MAX_WARDATA_FILE_BYTES: usize = 4 * 1024 * 1024;
-const MAX_LOCALIZATION_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_WARDATA_FILE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_LOCALIZATION_BYTES: usize = 4 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 
 const REQUIRED_TABLES: [&str; 13] = [
@@ -311,6 +311,115 @@ async fn refresh_once(state: &AppState) -> Result<()> {
     Ok(())
 }
 
+pub(crate) struct GameFilesDiscovery {
+    pub(crate) servers: Vec<String>,
+    pub(crate) manifest_base: String,
+    pub(crate) war_database_list_file: String,
+    pub(crate) flash_resources_list_file: Option<String>,
+    pub(crate) signature: String,
+    pub(crate) version: Option<String>,
+}
+
+pub(crate) async fn discover_game_files(state: &AppState) -> Result<GameFilesDiscovery> {
+    let discovery = discover_settings(&state.http_client, &state.config, None).await;
+    if !discovery.ok {
+        bail!(
+            "settings discovery failed: {}",
+            discovery
+                .error
+                .unwrap_or_else(|| "unknown error".to_string())
+        );
+    }
+    let unique_version = discovery
+        .unique_version_filename
+        .as_deref()
+        .context("settings.js does not advertise uniqueversionfilename")?;
+    let servers: Vec<String> = discovery
+        .file_servers
+        .iter()
+        .map(|server| server.base_url.trim_end_matches('/').to_string())
+        .filter(|url| !url.is_empty())
+        .collect();
+    if servers.is_empty() {
+        bail!("settings.js does not advertise any file servers");
+    }
+    let server_refs: Vec<&str> = servers.iter().map(String::as_str).collect();
+    let (manifest_base, version_manifest) = fetch_from_servers(
+        &state.http_client,
+        &server_refs,
+        unique_version,
+        MAX_MANIFEST_BYTES,
+    )
+    .await?;
+    let version_manifest_text =
+        std::str::from_utf8(&version_manifest).context("version manifest is not valid UTF-8")?;
+    let war_database_list_file = parse_war_database_list_file(version_manifest_text)?;
+    let flash_resources_list_file = parse_flash_resources_list_file(version_manifest_text).ok();
+    let signature = format!(
+        "{unique_version}:{war_database_list_file}:{}",
+        flash_resources_list_file.as_deref().unwrap_or_default()
+    );
+    Ok(GameFilesDiscovery {
+        servers,
+        manifest_base,
+        war_database_list_file,
+        flash_resources_list_file,
+        signature,
+        version: discovery.version,
+    })
+}
+
+pub(crate) async fn fetch_game_tables(
+    state: &AppState,
+    discovery: &GameFilesDiscovery,
+    tables: &[&'static str],
+) -> Result<HashMap<&'static str, Vec<u8>>> {
+    let server_refs: Vec<&str> = discovery.servers.iter().map(String::as_str).collect();
+    let ordered_servers = with_preferred_server(&discovery.manifest_base, &server_refs);
+    let list_text = fetch_from_servers(
+        &state.http_client,
+        &ordered_servers,
+        &discovery.war_database_list_file,
+        MAX_MANIFEST_BYTES,
+    )
+    .await?
+    .1;
+    let list_text =
+        std::str::from_utf8(&list_text).context("WarDatabase file manifest is not valid UTF-8")?;
+    let entries = parse_file_manifest(list_text);
+    let mut table_data = HashMap::new();
+    for table in tables {
+        let (hash, expected_size) = entries
+            .get(*table)
+            .with_context(|| format!("WarDatabase manifest is missing {table}"))?;
+        let bytes = fetch_verified_file(
+            &state.http_client,
+            &ordered_servers,
+            hash,
+            *expected_size,
+            table,
+            MAX_WARDATA_FILE_BYTES,
+        )
+        .await?;
+        table_data.insert(*table, bytes);
+    }
+    Ok(table_data)
+}
+
+pub(crate) async fn fetch_game_localization(
+    state: &AppState,
+    discovery: &GameFilesDiscovery,
+) -> Result<Localization> {
+    let server_refs: Vec<&str> = discovery.servers.iter().map(String::as_str).collect();
+    let ordered_servers = with_preferred_server(&discovery.manifest_base, &server_refs);
+    fetch_localization(
+        &state.http_client,
+        &ordered_servers,
+        discovery.flash_resources_list_file.as_deref(),
+    )
+    .await
+}
+
 fn with_preferred_server(preferred: &str, servers: &[&str]) -> Vec<String> {
     let mut ordered = Vec::with_capacity(servers.len());
     ordered.push(preferred.trim_end_matches('/').to_string());
@@ -463,7 +572,7 @@ fn parse_flash_resources_list_file(xml: &str) -> Result<String> {
 }
 
 #[derive(Default)]
-struct Localization {
+pub(crate) struct Localization {
     values: HashMap<String, String>,
 }
 
@@ -588,18 +697,32 @@ fn parse_hash_token(token: &str) -> Result<(String, u64)> {
 // ---------------------------------------------------------------------------
 
 #[derive(Default)]
-struct Fields {
+pub(crate) struct Fields {
     varints: HashMap<u32, u64>,
     strings: HashMap<u32, String>,
     floats: HashMap<u32, f32>,
 }
 
 impl Fields {
-    fn int(&self, number: u32) -> i64 {
+    pub(crate) fn number(&self, number: u32) -> f64 {
+        if let Some(value) = self.floats.get(&number) {
+            f64::from(*value)
+        } else if let Some(value) = self.varints.get(&number) {
+            *value as f64
+        } else {
+            0.0
+        }
+    }
+
+    pub(crate) fn bool_at(&self, number: u32) -> bool {
+        self.uint(number) != 0
+    }
+
+    pub(crate) fn int(&self, number: u32) -> i64 {
         self.varints.get(&number).copied().unwrap_or(0) as i64
     }
 
-    fn uint(&self, number: u32) -> u64 {
+    pub(crate) fn uint(&self, number: u32) -> u64 {
         self.varints.get(&number).copied().unwrap_or(0)
     }
 
@@ -616,7 +739,7 @@ impl Fields {
         self.varints.get(&number).copied().unwrap_or(0) as u32 as i32
     }
 
-    fn string(&self, number: u32) -> String {
+    pub(crate) fn string(&self, number: u32) -> String {
         self.strings.get(&number).cloned().unwrap_or_default()
     }
 
@@ -730,7 +853,7 @@ fn table_entries(root: &Chunk, table: &str) -> Vec<Vec<u8>> {
     out
 }
 
-fn read_table(file_data: &[u8], table: &str) -> Result<Vec<Fields>> {
+pub(crate) fn read_table(file_data: &[u8], table: &str) -> Result<Vec<Fields>> {
     let root = finish_chunk(parse_single_chunk(file_data)?)
         .with_context(|| format!("failed to unpack {table} table"))?;
     let entries = table_entries(&root, table);
@@ -972,14 +1095,15 @@ fn read_assault_team_levels(file_data: &[u8]) -> Result<Vec<AssaultTeamLevelRaw>
         .collect())
 }
 
-struct PricingRaw {
-    kind: String,
-    object_id: i64,
-    gold: f64,
-    warfunds: f64,
+pub(crate) struct PricingRaw {
+    pub(crate) kind: String,
+    pub(crate) object_id: i64,
+    pub(crate) gold: f64,
+    pub(crate) warfunds: f64,
+    pub(crate) credits: f64,
 }
 
-fn read_pricing(file_data: &[u8]) -> Result<Vec<PricingRaw>> {
+pub(crate) fn read_pricing(file_data: &[u8]) -> Result<Vec<PricingRaw>> {
     Ok(read_table(file_data, "Pricing")?
         .into_iter()
         .filter_map(|fields| {
@@ -992,6 +1116,7 @@ fn read_pricing(file_data: &[u8]) -> Result<Vec<PricingRaw>> {
                 object_id: fields.int(3),
                 gold: smooth_price(f64::from(fields.float(4))),
                 warfunds: smooth_price(f64::from(fields.float(5))),
+                credits: smooth_price(f64::from(fields.float(6))),
             })
         })
         .collect())
@@ -1005,13 +1130,13 @@ fn smooth_price(value: f64) -> f64 {
 }
 
 #[derive(Default)]
-struct FactionTemplateRaw {
-    id: i64,
-    name: String,
-    tag: String,
+pub(crate) struct FactionTemplateRaw {
+    pub(crate) id: i64,
+    pub(crate) name: String,
+    pub(crate) tag: String,
 }
 
-fn read_faction_templates(file_data: &[u8]) -> Result<Vec<FactionTemplateRaw>> {
+pub(crate) fn read_faction_templates(file_data: &[u8]) -> Result<Vec<FactionTemplateRaw>> {
     Ok(read_table(file_data, "factiontemplate")?
         .into_iter()
         .map(|fields| FactionTemplateRaw {
@@ -1364,7 +1489,7 @@ fn build_army_composition(files: &HashMap<&'static str, Vec<u8>>) -> Result<Army
     Ok(ArmyCompositionJson { templates: by_id })
 }
 
-fn format_internal_name(raw: &str) -> String {
+pub(crate) fn format_internal_name(raw: &str) -> String {
     let words: Vec<String> = raw
         .split('_')
         .filter(|part| !part.is_empty())
@@ -1390,7 +1515,7 @@ fn format_internal_name(raw: &str) -> String {
     }
 }
 
-fn localized_text(localization: &Localization, key: &str) -> Option<String> {
+pub(crate) fn localized_text(localization: &Localization, key: &str) -> Option<String> {
     localization
         .get(key)
         .map(str::trim)

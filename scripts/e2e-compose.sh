@@ -109,6 +109,8 @@ echo "== check frontend SPA routes =="
 curl -fsS "${BASE_URL}/" | grep -q '<div id="root"></div>'
 curl -fsS "${BASE_URL}/war" | grep -q '<div id="root"></div>'
 curl -fsS "${BASE_URL}/currency" | grep -q '<div id="root"></div>'
+curl -fsS "${BASE_URL}/weapons" | grep -q '<div id="root"></div>'
+curl -fsS "${BASE_URL}/vehicles" | grep -q '<div id="root"></div>'
 curl -fsS "${BASE_URL}/robots.txt" | grep -q 'Sitemap: https://sunrise.scheenen.dev/sitemap.xml'
 curl -fsS "${BASE_URL}/sitemap.xml" | grep -q '<urlset'
 curl -fsSI "${BASE_URL}/sitemap.xml" | grep -qi '^content-type: application/xml'
@@ -151,6 +153,9 @@ curl -fsS "${BASE_URL}/api/config" | grep -q '"maxRangeDays"'
 WARDATA_STATUS=$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/api/wardata")
 echo "wardata status with unreachable settings: $WARDATA_STATUS"
 [ "$WARDATA_STATUS" = "503" ]
+ARMORY_STATUS=$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/api/armory")
+echo "armory status with unreachable settings: $ARMORY_STATUS"
+[ "$ARMORY_STATUS" = "503" ]
 curl -fsS "${BASE_URL}/api/wars" | grep -q '"wars"'
 curl -fsS "${BASE_URL}/api/wars/history?warId=none" | grep -q '"rows"'
 WAR_HISTORY_MISSING=$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/api/wars/history")

@@ -33,6 +33,7 @@ use tracing::info;
 use tracing_subscriber::FmtSubscriber;
 
 mod api;
+mod armory;
 mod cache;
 mod chat;
 mod collect;
@@ -248,7 +249,7 @@ async fn run_server() -> Result<()> {
     } else {
         (build_state(config, None).await?, None)
     };
-    wardata::initialize(&state).await;
+    let _ = tokio::join!(wardata::initialize(&state), armory::initialize(&state));
     let mut scheduler = scheduler::start_scheduler(state.clone()).await?;
     scheduler::spawn_session_keepalive(state.clone());
     if let Some(live_rx) = live_rx {

@@ -16,6 +16,8 @@ const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => (
 const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
 const AdvisorView = lazy(() => import("@/components/AdvisorView").then((module) => ({ default: module.AdvisorView })));
 const AssaultTeamsView = lazy(() => import("@/components/AssaultTeamsView").then((module) => ({ default: module.AssaultTeamsView })));
+const WeaponsView = lazy(() => import("@/components/WeaponsView").then((module) => ({ default: module.WeaponsView })));
+const VehiclesView = lazy(() => import("@/components/VehiclesView").then((module) => ({ default: module.VehiclesView })));
 const ActivityView = lazy(() => import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })));
 const CurrencyView = lazy(() => import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })));
 const StatusView = lazy(() => import("@/components/StatusView").then((module) => ({ default: module.StatusView })));
@@ -25,6 +27,8 @@ const VIEWS: View[] = [
   "war",
   "advisor",
   "assault-teams",
+  "weapons",
+  "vehicles",
   "activity",
   "currency",
   "servers",
@@ -52,6 +56,16 @@ const VIEW_META: Record<View, { title: string; description: string }> = {
     title: "Assault Teams Catalogue — HNG // Stats",
     description:
       "Heroes & Generals assault team catalogue: level, speed, vision, command points, composition, and server Gold/Warfund buy and resupply prices.",
+  },
+  weapons: {
+    title: "Weapons & Equipment Stats — HNG // Stats",
+    description:
+      "Heroes & Generals weapon stats, damage falloff, DPS, TTK, recoil, ammunition, modifications, and server Gold/Credit prices.",
+  },
+  vehicles: {
+    title: "Vehicles & Mounted Weapons Stats — HNG // Stats",
+    description:
+      "Heroes & Generals vehicle stats, armour HP, speed, mounted weapons, upgrades, and server Gold/Credit buy and repair prices.",
   },
   activity: {
     title: "Battle Activity — HNG // Stats",
@@ -317,6 +331,10 @@ export default function App() {
               />
             ) : view === "assault-teams" ? (
               <AssaultTeamsView palette={palette} />
+            ) : view === "weapons" ? (
+              <WeaponsView palette={palette} />
+            ) : view === "vehicles" ? (
+              <VehiclesView palette={palette} />
             ) : view === "activity" ? (
               <ActivityView
                 latest={latestQuery.data}

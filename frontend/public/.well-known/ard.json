@@ -6,12 +6,14 @@
       "displayName": "HNG // Stats",
       "type": "application/agent-skills+md",
       "url": "https://sunrise.scheenen.dev/llms.txt",
-      "description": "Live Heroes & Generals war telemetry dashboard, interactive war map, war history, assault-team catalogue, and assault deployment advisor.",
-      "capabilities": ["WarStats", "WarMap", "AssaultTeamsCatalogue", "DeploymentAdvisor"],
+      "description": "Live Heroes & Generals war telemetry dashboard, interactive war map, war history, assault-team catalogue, weapons and vehicles catalogues, and assault deployment advisor.",
+      "capabilities": ["WarStats", "WarMap", "AssaultTeamsCatalogue", "WeaponsCatalogue", "VehiclesCatalogue", "DeploymentAdvisor"],
       "representativeQueries": [
         "Show live Heroes & Generals war stats and faction standings",
         "Open the interactive Heroes & Generals war map",
         "Show Heroes & Generals assault team vision, stats, and resupply costs",
+        "Compare Heroes & Generals weapon damage, DPS, TTK, and ammo stats",
+        "Show Heroes & Generals vehicle hit points, speed, mounted weapons, and repair costs",
         "Which assault battles should I deploy my ATs to?",
         "Show recent war history and victory point trends",
         "Check live server status and players online"

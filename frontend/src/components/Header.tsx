@@ -17,6 +17,7 @@ import {
   Shield,
   Sun,
   Swords,
+  Truck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/useNow";
@@ -29,6 +30,8 @@ export type View =
   | "war"
   | "advisor"
   | "assault-teams"
+  | "weapons"
+  | "vehicles"
   | "activity"
   | "currency"
   | "servers";
@@ -49,6 +52,8 @@ const NAV_ITEMS: Array<{ value: View; label: string; icon: typeof LayoutDashboar
   { value: "war", label: "War", icon: Swords },
   { value: "advisor", label: "Advisor", icon: Crosshair },
   { value: "assault-teams", label: "Assault Teams", icon: Shield },
+  { value: "weapons", label: "Weapons", icon: Crosshair },
+  { value: "vehicles", label: "Vehicles", icon: Truck },
   { value: "activity", label: "Activity", icon: Activity },
   { value: "currency", label: "Currency", icon: Coins },
   { value: "servers", label: "Servers", icon: Server },
