@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 
 interface VehiclesViewProps {
   palette: Palette;
+  embedded?: boolean;
 }
 
 type SortMode = "catalogue" | "name" | "hp" | "speed" | "mass" | "cost";
@@ -90,7 +91,7 @@ interface VehicleWeaponEntry {
   roles: string[];
 }
 
-function VehiclesContent({ payload, palette }: { payload: ArmoryPayload; palette: Palette }) {
+function VehiclesContent({ payload, palette, embedded = false }: { payload: ArmoryPayload; palette: Palette; embedded?: boolean }) {
   const catalogue = payload.vehicles;
   const index = useMemo(() => buildArmoryIndex(payload), [payload]);
   const [search, setSearch] = useState("");
@@ -146,7 +147,14 @@ function VehiclesContent({ payload, palette }: { payload: ArmoryPayload; palette
     const container = listRef.current;
     if (!container) return;
     const active = container.querySelector<HTMLElement>('[aria-pressed="true"]');
-    active?.scrollIntoView({ block: "nearest" });
+    if (!active) return;
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (activeRect.top < containerRect.top) {
+      container.scrollTop -= containerRect.top - activeRect.top + 4;
+    } else if (activeRect.bottom > containerRect.bottom) {
+      container.scrollTop += activeRect.bottom - containerRect.bottom + 4;
+    }
   }, [selectedVehicleId]);
 
   useEffect(() => {
@@ -215,12 +223,14 @@ function VehiclesContent({ payload, palette }: { payload: ArmoryPayload; palette
 
   if (!selectedVehicle) {
     return (
-      <div className="hng-page space-y-4 sm:space-y-5">
-        <PageHeader
-          eyebrow="Game files // Armory catalogue"
-          title="Vehicles"
-          description="Tanks, planes, recon vehicles, and mounted weapons parsed from the game's WarDatabase and Pricing tables."
-        />
+      <div className={cn("space-y-4 sm:space-y-5", !embedded && "hng-page")}>
+        {!embedded ? (
+          <PageHeader
+            eyebrow="Game files // Armory catalogue"
+            title="Vehicles"
+            description="Tanks, planes, recon vehicles, and mounted weapons parsed from the game's WarDatabase and Pricing tables."
+          />
+        ) : null}
         <EmptyState
           title="No vehicles available"
           description="The armory dataset did not contain any vehicle templates."
@@ -235,12 +245,14 @@ function VehiclesContent({ payload, palette }: { payload: ArmoryPayload; palette
     .filter((upgrade) => Boolean(upgrade));
 
   return (
-    <div className="hng-page space-y-4 sm:space-y-5">
-      <PageHeader
-        eyebrow="Game files // Armory catalogue"
-        title="Vehicles"
-        description="Vehicles and their mounted weapons parsed from the game's WarDatabase, Pricing, and localization files. Compare durability, mobility, purchase and repair costs, weapon loadouts, and upgrades."
-      />
+    <div className={cn("space-y-4 sm:space-y-5", !embedded && "hng-page")}>
+      {!embedded ? (
+        <PageHeader
+          eyebrow="Game files // Armory catalogue"
+          title="Vehicles"
+          description="Vehicles and their mounted weapons parsed from the game's WarDatabase, Pricing, and localization files. Compare durability, mobility, purchase and repair costs, weapon loadouts, and upgrades."
+        />
+      ) : null}
 
       <Alert>
         <span className="font-black">GAME FILES // ARMORY</span>
@@ -755,7 +767,7 @@ function VehiclesContent({ payload, palette }: { payload: ArmoryPayload; palette
   );
 }
 
-export function VehiclesView({ palette }: VehiclesViewProps) {
+export function VehiclesView({ palette, embedded = false }: VehiclesViewProps) {
   const query = useQuery({
     queryKey: ["armory"],
     queryFn: ({ signal }) => loadArmory(signal),
@@ -779,5 +791,5 @@ export function VehiclesView({ palette }: VehiclesViewProps) {
       />
     );
   }
-  return <VehiclesContent payload={query.data} palette={palette} />;
+  return <VehiclesContent payload={query.data} palette={palette} embedded={embedded} />;
 }

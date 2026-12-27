@@ -8,6 +8,14 @@ import { BattleAlertsProvider } from "@/hooks/useBattleAlerts";
 import { useHistory, useLatest, useLiveEvents, useStatusLatest } from "@/hooks/useStats";
 import type { TimeRange } from "@/lib/api";
 import { PALETTES, type Theme } from "@/lib/colors";
+import {
+  armoryPathForSection,
+  armorySectionFromLocation,
+  isArmoryPath,
+  isArmorySection,
+  readStoredArmorySection,
+  type ArmorySection,
+} from "@/lib/armorySection";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { warSectionFromLocation, type WarSection } from "@/lib/warSection";
@@ -15,9 +23,7 @@ import { warSectionFromLocation, type WarSection } from "@/lib/warSection";
 const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
 const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
 const AdvisorView = lazy(() => import("@/components/AdvisorView").then((module) => ({ default: module.AdvisorView })));
-const AssaultTeamsView = lazy(() => import("@/components/AssaultTeamsView").then((module) => ({ default: module.AssaultTeamsView })));
-const WeaponsView = lazy(() => import("@/components/WeaponsView").then((module) => ({ default: module.WeaponsView })));
-const VehiclesView = lazy(() => import("@/components/VehiclesView").then((module) => ({ default: module.VehiclesView })));
+const ArmoryView = lazy(() => import("@/components/ArmoryView").then((module) => ({ default: module.ArmoryView })));
 const ActivityView = lazy(() => import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })));
 const CurrencyView = lazy(() => import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })));
 const StatusView = lazy(() => import("@/components/StatusView").then((module) => ({ default: module.StatusView })));
@@ -26,9 +32,7 @@ const VIEWS: View[] = [
   "overview",
   "war",
   "advisor",
-  "assault-teams",
-  "weapons",
-  "vehicles",
+  "armory",
   "activity",
   "currency",
   "servers",
@@ -36,7 +40,9 @@ const VIEWS: View[] = [
 
 const SITE_URL = "https://sunrise.scheenen.dev";
 
-const VIEW_META: Record<View, { title: string; description: string }> = {
+type MetaKey = View | ArmorySection;
+
+const VIEW_META: Record<MetaKey, { title: string; description: string }> = {
   overview: {
     title: "HNG // Stats — Heroes & Generals War Telemetry",
     description:
@@ -51,6 +57,11 @@ const VIEW_META: Record<View, { title: string; description: string }> = {
     title: "Deployment Advisor — HNG // Stats",
     description:
       "Rank live Heroes & Generals battles and supply-line skirmishes by expected Warfund return and build assault-team distribution plans.",
+  },
+  armory: {
+    title: "Armory — Assault Teams, Weapons & Vehicles — HNG // Stats",
+    description:
+      "Heroes & Generals reference database: assault teams, weapons, equipment, vehicles, ammunition, modifications, and server prices.",
   },
   "assault-teams": {
     title: "Assault Teams Catalogue — HNG // Stats",
@@ -84,8 +95,9 @@ const VIEW_META: Record<View, { title: string; description: string }> = {
   },
 };
 
-function canonicalPathForView(view: View): string {
+function canonicalPathForView(view: View, armorySection: ArmorySection): string {
   if (view === "overview") return "/";
+  if (view === "armory") return armoryPathForSection(armorySection);
   const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
   const first = pathname.replace(/^\/+/, "").split("/")[0]?.toLowerCase();
   return first === view ? pathname : `/${view}`;
@@ -98,6 +110,7 @@ function setMetaContent(id: string, value: string) {
 
 function viewFromPath(pathname: string): View | null {
   const segment = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase();
+  if (segment === "armory" || (segment && isArmorySection(segment))) return "armory";
   return VIEWS.find((view) => view === segment) ?? null;
 }
 
@@ -105,10 +118,26 @@ function readStoredView(): View | null {
   if (typeof window === "undefined") return null;
   try {
     const value = localStorage.getItem("hng-stats-view");
+    if (value === "armory" || (value && isArmorySection(value))) return "armory";
     return VIEWS.find((view) => view === value) ?? null;
   } catch {
     return null;
   }
+}
+
+function initialArmorySection(): ArmorySection {
+  if (typeof window === "undefined") return "weapons";
+  const fromPath = armorySectionFromLocation();
+  if (fromPath) return fromPath;
+  const stored = readStoredArmorySection();
+  if (stored) return stored;
+  try {
+    const legacy = localStorage.getItem("hng-stats-view");
+    if (legacy && isArmorySection(legacy)) return legacy;
+  } catch {
+    // ignore
+  }
+  return "weapons";
 }
 
 function initialView(): View {
@@ -137,12 +166,16 @@ export default function App() {
   const theme = themeOverride ?? systemTheme;
   const [view, setView] = useState<View>(initialView);
   const [warSection, setWarSection] = useState<WarSection>(warSectionFromLocation);
+  const [armorySection, setArmorySection] = useState<ArmorySection>(initialArmorySection);
   const [range, setRange] = useState<TimeRange>({ hours: 24 });
 
   useEffect(() => {
-    const canonical = `/${view}`;
+    const canonical = view === "armory" ? armoryPathForSection(armorySection) : `/${view}`;
     const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
-    const matchesView = currentPath === canonical || currentPath.startsWith(`${canonical}/`);
+    const matchesView =
+      view === "armory"
+        ? currentPath === canonical || currentPath.startsWith(`${canonical}/`)
+        : currentPath === canonical || currentPath.startsWith(`${canonical}/`);
     if (!matchesView) {
       window.history.replaceState(null, "", canonical + window.location.search + window.location.hash);
     }
@@ -155,6 +188,10 @@ export default function App() {
       const next = viewFromPath(window.location.pathname) ?? "overview";
       setView(next);
       if (next === "war") setWarSection(warSectionFromLocation());
+      if (next === "armory") {
+        const nextSection = armorySectionFromLocation();
+        if (nextSection) setArmorySection(nextSection);
+      }
       try {
         localStorage.setItem("hng-stats-view", next);
       } catch {
@@ -178,7 +215,7 @@ export default function App() {
     } catch {
       // ignore
     }
-    const target = `/${next}`;
+    const target = next === "armory" ? armoryPathForSection(armorySection) : `/${next}`;
     if (window.location.pathname !== target) {
       window.history.pushState(null, "", target + window.location.search + window.location.hash);
     }
@@ -199,8 +236,9 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const meta = VIEW_META[view];
-    const path = canonicalPathForView(view);
+    const metaKey: MetaKey = view === "armory" ? armorySection : view;
+    const meta = VIEW_META[metaKey];
+    const path = canonicalPathForView(view, armorySection);
     const url = `${SITE_URL}${path === "/" ? "/" : path}`;
     document.title = meta.title;
     setMetaContent("meta-description", meta.description);
@@ -211,7 +249,14 @@ export default function App() {
     setMetaContent("twitter-description", meta.description);
     const canonical = document.getElementById("canonical-link");
     if (canonical) canonical.setAttribute("href", url);
-  }, [view, warSection]);
+    if (view === "armory") {
+      try {
+        localStorage.setItem("hng-stats-armory-section", armorySection);
+      } catch {
+        // ignore
+      }
+    }
+  }, [view, warSection, armorySection]);
 
   const toggleTheme = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
@@ -329,12 +374,12 @@ export default function App() {
                 latestLoading={latestQuery.isPending}
                 palette={palette}
               />
-            ) : view === "assault-teams" ? (
-              <AssaultTeamsView palette={palette} />
-            ) : view === "weapons" ? (
-              <WeaponsView palette={palette} />
-            ) : view === "vehicles" ? (
-              <VehiclesView palette={palette} />
+            ) : view === "armory" ? (
+              <ArmoryView
+                palette={palette}
+                section={armorySection}
+                onSectionChange={setArmorySection}
+              />
             ) : view === "activity" ? (
               <ActivityView
                 latest={latestQuery.data}

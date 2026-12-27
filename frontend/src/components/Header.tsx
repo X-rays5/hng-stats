@@ -10,14 +10,13 @@ import {
   Activity,
   Coins,
   Crosshair,
+  Database,
   LayoutDashboard,
   Moon,
   RefreshCw,
   Server,
-  Shield,
   Sun,
   Swords,
-  Truck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/useNow";
@@ -29,9 +28,7 @@ export type View =
   | "overview"
   | "war"
   | "advisor"
-  | "assault-teams"
-  | "weapons"
-  | "vehicles"
+  | "armory"
   | "activity"
   | "currency"
   | "servers";
@@ -47,13 +44,16 @@ interface HeaderProps {
   warName?: string | null;
 }
 
-const NAV_ITEMS: Array<{ value: View; label: string; icon: typeof LayoutDashboard }> = [
+const NAV_ITEMS: Array<{
+  value: View;
+  label: string;
+  icon: typeof LayoutDashboard;
+  href?: string;
+}> = [
   { value: "overview", label: "Overview", icon: LayoutDashboard },
   { value: "war", label: "War", icon: Swords },
   { value: "advisor", label: "Advisor", icon: Crosshair },
-  { value: "assault-teams", label: "Assault Teams", icon: Shield },
-  { value: "weapons", label: "Weapons", icon: Crosshair },
-  { value: "vehicles", label: "Vehicles", icon: Truck },
+  { value: "armory", label: "Armory", icon: Database, href: "/weapons" },
   { value: "activity", label: "Activity", icon: Activity },
   { value: "currency", label: "Currency", icon: Coins },
   { value: "servers", label: "Servers", icon: Server },
@@ -190,7 +190,7 @@ export function Header({
                     if (node) navItemRefs.current.set(item.value, node);
                     else navItemRefs.current.delete(item.value);
                   }}
-                  href={`/${item.value}`}
+                  href={item.href ?? `/${item.value}`}
                   aria-current={active ? "page" : undefined}
                   onClick={(event) => handleNav(event, item.value)}
                   className={cn(

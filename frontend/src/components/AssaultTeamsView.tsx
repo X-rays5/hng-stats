@@ -23,6 +23,7 @@ import {
 
 interface AssaultTeamsViewProps {
   palette: Palette;
+  embedded?: boolean;
 }
 
 type SortMode = "catalogue" | "name" | "vision" | "speed" | "level" | "resupply";
@@ -595,7 +596,7 @@ function SupportNodeCard({
   );
 }
 
-export function AssaultTeamsView({ palette }: AssaultTeamsViewProps) {
+export function AssaultTeamsView({ palette, embedded = false }: AssaultTeamsViewProps) {
   const catalogue = getWardata().assaultTeams;
   const [branchFilter, setBranchFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -669,12 +670,14 @@ export function AssaultTeamsView({ palette }: AssaultTeamsViewProps) {
   }, [branchFilter, deployableGroups, search, sortMode]);
 
   return (
-    <div className="hng-page space-y-4 sm:space-y-5">
-      <PageHeader
-        eyebrow="War Database // Assault team catalogue"
-        title="Assault Teams"
-        description="Every assault-team type from the game's WarDatabase, grouped across all factions: level, speed, vision, command points, attack/transport radius, server Warfund and Gold buy/resupply costs, victory and participation bonuses, personnel and vehicle counts, composition, upgrade links, and raw template fields."
-      />
+    <div className={cn("space-y-4 sm:space-y-5", !embedded && "hng-page")}>
+      {!embedded ? (
+        <PageHeader
+          eyebrow="War Database // Assault team catalogue"
+          title="Assault Teams"
+          description="Every assault-team type from the game's WarDatabase, grouped across all factions: level, speed, vision, command points, attack/transport radius, server Warfund and Gold buy/resupply costs, victory and participation bonuses, personnel and vehicle counts, composition, upgrade links, and raw template fields."
+        />
+      ) : null}
 
       <Alert>
         <span className="font-black">GAME FILES // WAR DATABASE + PRICING</span>

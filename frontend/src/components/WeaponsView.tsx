@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils";
 
 interface WeaponsViewProps {
   palette: Palette;
+  embedded?: boolean;
 }
 
 type SortMode = "catalogue" | "name" | "damage" | "dps" | "rpm" | "range" | "cost";
@@ -127,7 +128,7 @@ function isWeaponMatch(weapon: ArmoryWeapon, query: string): boolean {
     .includes(query);
 }
 
-function WeaponsContent({ payload, palette }: { payload: ArmoryPayload; palette: Palette }) {
+function WeaponsContent({ payload, palette, embedded = false }: { payload: ArmoryPayload; palette: Palette; embedded?: boolean }) {
   const catalogue = payload.weapons;
   const index = useMemo(() => buildArmoryIndex(payload), [payload]);
   const [search, setSearch] = useState("");
@@ -155,7 +156,14 @@ function WeaponsContent({ payload, palette }: { payload: ArmoryPayload; palette:
     const container = listRef.current;
     if (!container) return;
     const active = container.querySelector<HTMLElement>('[aria-pressed="true"]');
-    active?.scrollIntoView({ block: "nearest" });
+    if (!active) return;
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (activeRect.top < containerRect.top) {
+      container.scrollTop -= containerRect.top - activeRect.top + 4;
+    } else if (activeRect.bottom > containerRect.bottom) {
+      container.scrollTop += activeRect.bottom - containerRect.bottom + 4;
+    }
   }, [selectedWeaponId]);
 
   const categoryOrder = useMemo(
@@ -247,12 +255,14 @@ function WeaponsContent({ payload, palette }: { payload: ArmoryPayload; palette:
 
   if (!selectedWeapon || !metrics) {
     return (
-      <div className="hng-page space-y-4 sm:space-y-5">
-        <PageHeader
-          eyebrow="Game files // Armory catalogue"
-          title="Weapons & Equipment"
-          description="Infantry weapons, ammunition, and modifications parsed from the game's WarDatabase and Pricing tables."
-        />
+      <div className={cn("space-y-4 sm:space-y-5", !embedded && "hng-page")}>
+        {!embedded ? (
+          <PageHeader
+            eyebrow="Game files // Armory catalogue"
+            title="Weapons & Equipment"
+            description="Infantry weapons, ammunition, and modifications parsed from the game's WarDatabase and Pricing tables."
+          />
+        ) : null}
         <EmptyState
           title="No weapons available"
           description="The armory dataset did not contain any infantry weapons."
@@ -269,12 +279,14 @@ function WeaponsContent({ payload, palette }: { payload: ArmoryPayload; palette:
   const activeModifierSlots = modifierOptionsBySlot.filter((slot) => slot.options.length > 0);
 
   return (
-    <div className="hng-page space-y-4 sm:space-y-5">
-      <PageHeader
-        eyebrow="Game files // Armory catalogue"
-        title="Weapons & Equipment"
-        description="Infantry weapons, ammunition, and modifications parsed from the game's WarDatabase, Pricing, and localization files. Every number is computed from raw game parameters, including loadout modifiers, damage falloff, time-to-kill, and wear costs."
-      />
+    <div className={cn("space-y-4 sm:space-y-5", !embedded && "hng-page")}>
+      {!embedded ? (
+        <PageHeader
+          eyebrow="Game files // Armory catalogue"
+          title="Weapons & Equipment"
+          description="Infantry weapons, ammunition, and modifications parsed from the game's WarDatabase, Pricing, and localization files. Every number is computed from raw game parameters, including loadout modifiers, damage falloff, time-to-kill, and wear costs."
+        />
+      ) : null}
 
       <Alert>
         <span className="font-black">GAME FILES // ARMORY</span>
@@ -970,7 +982,7 @@ function WeaponsContent({ payload, palette }: { payload: ArmoryPayload; palette:
   );
 }
 
-export function WeaponsView({ palette }: WeaponsViewProps) {
+export function WeaponsView({ palette, embedded = false }: WeaponsViewProps) {
   const query = useQuery({
     queryKey: ["armory"],
     queryFn: ({ signal }) => loadArmory(signal),
@@ -994,5 +1006,5 @@ export function WeaponsView({ palette }: WeaponsViewProps) {
       />
     );
   }
-  return <WeaponsContent payload={query.data} palette={palette} />;
+  return <WeaponsContent payload={query.data} palette={palette} embedded={embedded} />;
 }
