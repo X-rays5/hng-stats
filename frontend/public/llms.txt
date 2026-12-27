@@ -6,6 +6,7 @@
 
 - War map: faction territory, battlefields, skirmishes, and live action-game markers.
 - Deployment advisor: ranked assault targets, distribution plans, manual deployment commitments, and per-line battle advice.
+- Assault teams catalogue: Heroes & Generals assault-team stats, vision, command points, composition, and server Gold/Warfund buy and resupply prices.
 - War history: faction standings, victory points, casualties, and war playback.
 
 ## Resources

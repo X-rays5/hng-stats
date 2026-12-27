@@ -30,6 +30,58 @@ const VIEWS: View[] = [
   "servers",
 ];
 
+const SITE_URL = "https://sunrise.scheenen.dev";
+
+const VIEW_META: Record<View, { title: string; description: string }> = {
+  overview: {
+    title: "HNG // Stats — Heroes & Generals War Telemetry",
+    description:
+      "Live Heroes & Generals war telemetry, interactive war map, assault team catalogue, and deployment advisor.",
+  },
+  war: {
+    title: "War Map, Standings & History — HNG // Stats",
+    description:
+      "Live Heroes & Generals war map, faction standings, victory points, army resources, casualties, and war history.",
+  },
+  advisor: {
+    title: "Deployment Advisor — HNG // Stats",
+    description:
+      "Rank live Heroes & Generals battles and supply-line skirmishes by expected Warfund return and build assault-team distribution plans.",
+  },
+  "assault-teams": {
+    title: "Assault Teams Catalogue — HNG // Stats",
+    description:
+      "Heroes & Generals assault team catalogue: level, speed, vision, command points, composition, and server Gold/Warfund buy and resupply prices.",
+  },
+  activity: {
+    title: "Battle Activity — HNG // Stats",
+    description:
+      "Live Heroes & Generals battle activity, matchmaking queues, players online, and engagement trends.",
+  },
+  currency: {
+    title: "Online Player Currency — HNG // Stats",
+    description:
+      "Average and median Gold, Credits, and Warfund balances held by online Heroes & Generals players.",
+  },
+  servers: {
+    title: "Server Status — HNG // Stats",
+    description:
+      "Heroes & Generals game gateways, action servers, chat services, and file mirror status.",
+  },
+};
+
+function canonicalPathForView(view: View): string {
+  if (view === "overview") return "/";
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  const first = pathname.replace(/^\/+/, "").split("/")[0]?.toLowerCase();
+  return first === view ? pathname : `/${view}`;
+}
+
+function setMetaContent(id: string, value: string) {
+  const element = document.getElementById(id);
+  if (element) element.setAttribute("content", value);
+}
+
 function viewFromPath(pathname: string): View | null {
   const segment = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase();
   return VIEWS.find((view) => view === segment) ?? null;
@@ -131,6 +183,21 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
+
+  useEffect(() => {
+    const meta = VIEW_META[view];
+    const path = canonicalPathForView(view);
+    const url = `${SITE_URL}${path === "/" ? "/" : path}`;
+    document.title = meta.title;
+    setMetaContent("meta-description", meta.description);
+    setMetaContent("og-title", meta.title);
+    setMetaContent("og-description", meta.description);
+    setMetaContent("og-url", url);
+    setMetaContent("twitter-title", meta.title);
+    setMetaContent("twitter-description", meta.description);
+    const canonical = document.getElementById("canonical-link");
+    if (canonical) canonical.setAttribute("href", url);
+  }, [view, warSection]);
 
   const toggleTheme = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";

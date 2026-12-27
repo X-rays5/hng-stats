@@ -109,6 +109,9 @@ echo "== check frontend SPA routes =="
 curl -fsS "${BASE_URL}/" | grep -q '<div id="root"></div>'
 curl -fsS "${BASE_URL}/war" | grep -q '<div id="root"></div>'
 curl -fsS "${BASE_URL}/currency" | grep -q '<div id="root"></div>'
+curl -fsS "${BASE_URL}/robots.txt" | grep -q 'Sitemap: https://sunrise.scheenen.dev/sitemap.xml'
+curl -fsS "${BASE_URL}/sitemap.xml" | grep -q '<urlset'
+curl -fsSI "${BASE_URL}/sitemap.xml" | grep -qi '^content-type: application/xml'
 curl -fsS -o /dev/null "${BASE_URL}/warmap-background.webp"
 curl -fsS -o /dev/null "${BASE_URL}/warmap-water.webp"
 
