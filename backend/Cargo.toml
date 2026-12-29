@@ -19,7 +19,7 @@ futures = "0.3"
 fs2 = "0.4"
 hkdf = "0.12"
 hmac = "0.13"
-p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 prost = "0.14"
 rand = "0.8"
 regex = "1"
