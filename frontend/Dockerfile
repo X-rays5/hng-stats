@@ -14,7 +14,7 @@ ARG VITE_API_BASE=
 ENV VITE_API_BASE=$VITE_API_BASE
 RUN npm run build
 
-FROM nginx:1.29-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 # Run nginx unprivileged on port 8080. Replace the stock main config so the pid
 # file lives in /tmp and logs go to the container stdout/stderr; cache/temp
 # paths stay under /var/cache/nginx (a writable tmpfs in Compose).
