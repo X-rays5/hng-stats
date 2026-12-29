@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # Keep the builder toolchain aligned with CI (.github/workflows/ci.yml).
-FROM rust:1.91-alpine AS builder
+FROM rust:1.100-alpine AS builder
 # Link dynamically against Alpine's libpq/musl runtime libraries (static libpq.a on Alpine is incomplete).
 ENV RUSTFLAGS="-C target-feature=-crt-static"
 ENV PROTOC=/usr/bin/protoc
