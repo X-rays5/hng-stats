@@ -63,6 +63,8 @@ pub struct HostingCenterInfoData {
 pub struct ActiveBattleData {
     pub battle_id: String,
     pub battlefield_id: String,
+    pub start: String,
+    pub activation_time_stamp: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -71,6 +73,8 @@ pub struct SkirmishData {
     pub supply_line_id: String,
     pub position: f32,
     pub excluded_faction_id: String,
+    pub start: String,
+    pub activation_time_stamp: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -412,7 +416,7 @@ impl HngClient {
 
         let mut statuses: HashMap<String, String> = HashMap::new();
         let mut supply_lines: HashMap<String, String> = HashMap::new();
-        let mut battles: HashMap<String, String> = HashMap::new();
+        let mut battles: HashMap<String, ActiveBattleData> = HashMap::new();
         let mut skirmishes: HashMap<String, SkirmishData> = HashMap::new();
 
         loop {
@@ -452,7 +456,12 @@ impl HngClient {
                             1 => {
                                 battles.insert(
                                     battle.id.to_string(),
-                                    battle.map_entity_id.to_string(),
+                                    ActiveBattleData {
+                                        battle_id: battle.id.to_string(),
+                                        battlefield_id: battle.map_entity_id.to_string(),
+                                        start: battle.start,
+                                        activation_time_stamp: battle.activation_time_stamp,
+                                    },
                                 );
                             }
                             3 => {
@@ -470,6 +479,8 @@ impl HngClient {
                                         supply_line_id: battle.map_entity_id.to_string(),
                                         position,
                                         excluded_faction_id: battle.excluded_faction_id.to_string(),
+                                        start: battle.start,
+                                        activation_time_stamp: battle.activation_time_stamp,
                                     },
                                 );
                             }
@@ -515,13 +526,7 @@ impl HngClient {
             })
             .collect();
         supply_line_statuses.sort_by(|a, b| a.supply_line_id.cmp(&b.supply_line_id));
-        let mut active_battles: Vec<ActiveBattleData> = battles
-            .into_iter()
-            .map(|(battle_id, battlefield_id)| ActiveBattleData {
-                battle_id,
-                battlefield_id,
-            })
-            .collect();
+        let mut active_battles: Vec<ActiveBattleData> = battles.into_values().collect();
         active_battles.sort_by(|a, b| a.battle_id.cmp(&b.battle_id));
         let mut skirmishes: Vec<SkirmishData> = skirmishes.into_values().collect();
         skirmishes.sort_by(|a, b| {
@@ -547,6 +552,27 @@ impl HngClient {
             .map_err(|e| anyhow!("decode MonitorLoadResponse failed: {e}"))?;
         Ok(convert_monitor_load(response))
     }
+}
+
+pub(crate) fn parse_zulu_ms(value: &str) -> Option<i64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.starts_with("9999") {
+        return None;
+    }
+    let digits = trimmed.trim_end_matches('Z');
+    if let Some(timestamp) = digits.get(..14) {
+        if timestamp.len() == 14 {
+            if let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d%H%M%S") {
+                return Some(parsed.and_utc().timestamp_millis());
+            }
+        }
+    }
+    for format in ["%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S"] {
+        if let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(trimmed, format) {
+            return Some(parsed.and_utc().timestamp_millis());
+        }
+    }
+    None
 }
 
 pub(crate) fn encode_varint_field(field: u32, value: i32) -> Vec<u8> {

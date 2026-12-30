@@ -6,6 +6,7 @@ import type {
 } from "@/lib/api";
 import { armyResourceMeta } from "@/lib/stats";
 import { getWardata } from "@/lib/wardata";
+import { getResourceWarfundValues, resourceWarfundValue } from "@/lib/resourceValues";
 import {
   BATTLEFIELDS_BY_ID,
   CONNECTIONS_BY_ID,
@@ -310,30 +311,10 @@ export function advisorScoreWeights(role: AdvisorRole, focus: AdvisorFocus): Adv
 
 /**
  * Warfund value of one unit of each army resource category (what it costs to
- * spawn/resupply and what a kill/destroy pays out). Values are from the public
- * H&G wiki / community assault-team tables for the categories exposed by the
- * game API. Category 13 ("General") is not deployable and has no value.
+ * spawn/resupply and what a kill/destroy pays out). Derived at runtime from
+ * the downloaded wardata assault-team resupply rates.
  */
-export const RESOURCE_WARFUND_VALUE: Record<string, number> = {
-  "1": 40, // Infantry
-  "5": 45, // Tank crew
-  "2": 55, // Fighter pilot
-  "4": 110, // Paratrooper
-  "6": 76, // Recon
-  "15": 30, // Terrain vehicle
-  "11": 20, // Motorcycle
-  "9": 40, // APC
-  "12": 165, // Light armor
-  "7": 250, // Medium armor
-  "8": 275, // Tank destroyer
-  "17": 350, // Heavy armor
-  "20": 650, // Fighter plane
-  "10": 250, // Transport plane
-  "16": 40, // Armored car
-  "21": 290, // Recon plane
-  "3": 950, // Heavy fighter plane
-  "18": 310, // Heavy tank destroyer
-};
+export const RESOURCE_WARFUND_VALUE: Record<string, number> = getResourceWarfundValues();
 
 export type ResourceBucket = "infantry" | "armor" | "air" | "other";
 
@@ -1011,7 +992,7 @@ export function unitEconomicsFor(unitTypeId: string, factionTemplateId: number):
   }
   const fullResupplyCost = template.resources.reduce(
     (sum, resource) =>
-      sum + resource.count * (RESOURCE_WARFUND_VALUE[resource.categoryId] ?? 0),
+      sum + resource.count * resourceWarfundValue(resource.categoryId),
     0,
   );
   return {
@@ -1040,8 +1021,7 @@ function estimatedUnitConsumptionPct(
   };
   let ownTotalValue = 0;
   for (const resource of template.resources) {
-    const value =
-      resource.count * (RESOURCE_WARFUND_VALUE[resource.categoryId] ?? 0);
+    const value = resource.count * resourceWarfundValue(resource.categoryId);
     if (value <= 0) continue;
     ownBucketValue[bucketForResource(resource.categoryId)] += value;
     ownTotalValue += value;
@@ -1142,7 +1122,7 @@ function buildSideLedger(side: WarMapFactionResources, weightFor: CounterWeightF
     .map((resource) => {
       const meta = armyResourceMeta(resource.armyResourceCategoryId);
       const bucket = bucketForResource(resource.armyResourceCategoryId);
-      const warfundValue = RESOURCE_WARFUND_VALUE[resource.armyResourceCategoryId] ?? 0;
+      const warfundValue = resourceWarfundValue(resource.armyResourceCategoryId);
       const totalWarfundValue = resource.count * warfundValue;
       const counterWeight = weightFor(resource.armyResourceCategoryId);
       return {
@@ -2578,5 +2558,5 @@ export function createAdvisorCommitment(
 }
 
 export function warfundValueForResource(id: string): number {
-  return RESOURCE_WARFUND_VALUE[id] ?? 0;
+  return resourceWarfundValue(id);
 }

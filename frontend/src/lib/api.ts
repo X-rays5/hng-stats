@@ -235,6 +235,14 @@ export interface WarMapBattleResources {
   battlefieldId: string;
   resources: WarMapFactionResources[];
   lines?: WarMapBattleLine[];
+  /** Raw battle creation timestamp from the H&G battle table. */
+  start?: string;
+  /** Raw battle activation timestamp from the H&G battle table. */
+  activationTimeStamp?: string;
+  /** Parsed battle creation timestamp (epoch ms). */
+  startTimeMs?: number | null;
+  /** Parsed battle activation timestamp (epoch ms). */
+  activationTimeMs?: number | null;
 }
 
 export interface WarMapSkirmish {
@@ -247,6 +255,14 @@ export interface WarMapSkirmish {
   players?: number;
   /** True when the skirmish action game has entered its ending phase. */
   ending?: boolean;
+  /** Raw battle creation timestamp from the H&G battle table. */
+  start?: string;
+  /** Raw battle activation timestamp from the H&G battle table. */
+  activationTimeStamp?: string;
+  /** Parsed battle creation timestamp (epoch ms). */
+  startTimeMs?: number | null;
+  /** Parsed battle activation timestamp (epoch ms). */
+  activationTimeMs?: number | null;
 }
 
 export interface WarMapSnapshot {

@@ -294,6 +294,14 @@ pub struct WarMapBattleResources {
     pub resources: Vec<WarMapFactionResources>,
     #[serde(default)]
     pub lines: Vec<WarMapBattleLine>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub activation_time_stamp: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_time_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -312,6 +320,14 @@ pub struct WarMapSkirmish {
     /// True when the skirmish action game has entered its ending phase.
     #[serde(default)]
     pub ending: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub activation_time_stamp: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_time_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

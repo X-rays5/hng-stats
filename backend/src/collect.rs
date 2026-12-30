@@ -11,7 +11,7 @@ use crate::geo::enrich_server_samples;
 use crate::hng::client::{
     HOSTING_CENTERS_TIMEOUT, HngClient, HngSession, HostingCenterInfoData, MonitorLoad,
     MonitorWaitingTime, REQUEST_TIMEOUT, SERVER_INFO_TIMEOUT, TCP_CONNECT_TIMEOUT, WAR_MAP_TIMEOUT,
-    WarMapData, login_hng,
+    WarMapData, login_hng, parse_zulu_ms,
 };
 use crate::models::{
     DiscoveredServers, GameServerInfo, IrcStats, MonitorHostingSummary, MonitorSnapshot,
@@ -1300,6 +1300,10 @@ fn convert_war_map(
                 battlefield_id: battle.battlefield_id.clone(),
                 resources,
                 lines,
+                start: battle.start.clone(),
+                activation_time_stamp: battle.activation_time_stamp.clone(),
+                start_time_ms: parse_zulu_ms(&battle.start),
+                activation_time_ms: parse_zulu_ms(&battle.activation_time_stamp),
             })
         })
         .collect();
@@ -1372,6 +1376,10 @@ fn convert_war_map(
                 resources,
                 players: action_game.map(|game| game.players).unwrap_or(0),
                 ending: action_game.map(|game| game.ending).unwrap_or(false),
+                start_time_ms: parse_zulu_ms(&skirmish.start),
+                activation_time_ms: parse_zulu_ms(&skirmish.activation_time_stamp),
+                start: skirmish.start,
+                activation_time_stamp: skirmish.activation_time_stamp,
             }
         })
         .collect();

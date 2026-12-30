@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type P
 import { Bell, BellRing, Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
+import { ArCountdown } from "@/components/ArCountdown";
 import { BattleAlertOptions } from "@/components/BattleAlertOptions";
 import { SectionTabs, type SectionTabOption } from "@/components/SectionTabs";
 import { WarMapBattleModal } from "@/components/WarMapBattleModal";
@@ -23,6 +24,10 @@ import {
   WarMapSvgDefs,
 } from "@/components/WarMapLayers";
 import type { Palette } from "@/lib/colors";
+import {
+  projectAutoResolver,
+  type AutoResolverProjection,
+} from "@/lib/autoResolver";
 import {
   evaluateBattleFun,
   funSideSummary,
@@ -147,6 +152,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     () => new Map((warMap?.battleResources ?? []).map((battle) => [battle.battlefieldId, battle])),
     [warMap],
   );
+  const arProjectionByBattlefieldId = useMemo(
+    () =>
+      new Map(
+        (warMap?.battleResources ?? []).map((battle) => [
+          battle.battlefieldId,
+          projectAutoResolver(battle.resources),
+        ]),
+      ),
+    [warMap],
+  );
 
   const activeBattles = useMemo(() => {
     if (selectedFactionTemplateId === null) return allActiveBattles;
@@ -169,6 +184,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     }
     return visible;
   }, [allActionGames, battleResourcesById, ownerByBattlefield, selectedFactionTemplateId]);
+
+  const arProjectionBySkirmishId = useMemo(
+    () =>
+      new Map(
+        allSkirmishRows.map((row) => [row.id, projectAutoResolver(row.resources)]),
+      ),
+    [allSkirmishRows],
+  );
 
   const skirmishRows = useMemo(() => {
     if (selectedFactionTemplateId === null) return allSkirmishRows;
@@ -268,28 +291,34 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     const map = new Map<
       string,
       {
+        id: string;
         otherName: string;
         resources: WarMapFactionResources[];
         fun?: BattleFunStatus;
         players: number;
         ending: boolean;
+        startTimeMs: number | null;
+        activationTimeMs: number | null;
       }
     >();
     for (const skirmish of visibleSkirmishRows) {
       const fun = funBattleBySkirmishId.get(skirmish.id);
-      map.set(skirmish.from.id, {
-        otherName: skirmish.to.name,
+      const entry = {
+        id: skirmish.id,
         resources: skirmish.resources,
         fun,
         players: skirmish.players,
         ending: skirmish.ending,
+        startTimeMs: skirmish.startTimeMs,
+        activationTimeMs: skirmish.activationTimeMs,
+      };
+      map.set(skirmish.from.id, {
+        ...entry,
+        otherName: skirmish.to.name,
       });
       map.set(skirmish.to.id, {
+        ...entry,
         otherName: skirmish.from.name,
-        resources: skirmish.resources,
-        fun,
-        players: skirmish.players,
-        ending: skirmish.ending,
       });
     }
     return map;
@@ -415,9 +444,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const liveRailStyle = {
     "--rail-min": `${railMin(liveActionRows.length + runningSkirmishRows.length, 68)}px`,
   } as CSSProperties;
-  const startingRailStyle = { "--rail-min": `${railMin(startingBattleRows.length, 112)}px` } as CSSProperties;
+  const startingRailStyle = { "--rail-min": `${railMin(startingBattleRows.length, 132)}px` } as CSSProperties;
   const skirmishRailStyle = {
-    "--rail-min": `${railMin(visibleSkirmishRows.length, 62)}px`,
+    "--rail-min": `${railMin(visibleSkirmishRows.length, 82)}px`,
   } as CSSProperties;
 
   const hoverCandidates = mapBattlefields;
@@ -644,9 +673,70 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const selectedBattleFun = selectedBattleId
     ? funBattleByBattlefieldId.get(selectedBattleId)
     : undefined;
+  const selectedBattleRecord = selectedBattleId
+    ? battleResourcesById.get(selectedBattleId)
+    : undefined;
   const selectedSkirmishFun = selectedSkirmish
     ? funBattleBySkirmishId.get(selectedSkirmish.id)
     : undefined;
+
+  const hoveredBattleRecord = hoveredBattlefield
+    ? battleResourcesById.get(hoveredBattlefield.id)
+    : undefined;
+  const hoveredBattleAr = hoveredBattlefield
+    ? arProjectionByBattlefieldId.get(hoveredBattlefield.id)
+    : undefined;
+  const hoveredSkirmishAr = hoveredSkirmish
+    ? arProjectionBySkirmishId.get(hoveredSkirmish.id)
+    : undefined;
+
+  const renderArProjection = (
+    projection: AutoResolverProjection | undefined,
+    compact = false,
+  ): ReactNode => {
+    if (!projection?.hasData) return null;
+    const ranked = [...projection.sides].sort(
+      (a, b) =>
+        b.warfundTotal - a.warfundTotal ||
+        a.factionTemplateId - b.factionTemplateId,
+    );
+    const winner = projection.winnerFactionTemplateId ?? 0;
+    return (
+      <div
+        className={cn(
+          "font-mono font-bold tracking-[0.04em] text-[var(--text-secondary)] uppercase",
+          compact ? "text-[10px] leading-relaxed" : "text-[10px]",
+        )}
+      >
+        <span
+          className={cn(
+            "font-black",
+            projection.tie ? "text-[var(--text-muted)]" : "text-[var(--text)]",
+          )}
+        >
+          AR {projection.tie ? "TIE" : `PICK ${factionShort(winner)}`}
+        </span>
+        {ranked.map((side) => (
+          <span
+            key={side.factionTemplateId}
+            className={cn(
+              "ml-1.5",
+              side.factionTemplateId === winner && !projection.tie
+                ? "text-[var(--text)]"
+                : "text-[var(--text-muted)]",
+            )}
+          >
+            {factionShort(side.factionTemplateId)} {formatNumber(side.warfundTotal)}
+          </span>
+        ))}
+        {!projection.tie && projection.margin > 0 ? (
+          <span className="ml-1.5 text-[var(--text-muted)]">
+            +{formatNumber(projection.margin)}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
 
   const renderFunStatus = (
     fun: BattleFunStatus | undefined,
@@ -1157,6 +1247,45 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         {hoveredSkirmishFun ? renderFunStatus(hoveredSkirmishFun, true) : null}
                       </div>
                     ) : null}
+                    {hoveredBattleAr?.hasData || hoveredSkirmishAr?.hasData ? (
+                      <div className="mt-2 space-y-1.5 border-t border-[var(--border)] pt-2">
+                        {hoveredBattleAr?.hasData ? (
+                          <div>
+                            {renderArProjection(hoveredBattleAr, true)}
+                            {hoveredInBattle &&
+                            !hoveredActionGame &&
+                            hoveredBattleFun?.allFun &&
+                            hoveredBattleRecord ? (
+                              <div className="mt-1">
+                                <ArCountdown
+                                  timing={{
+                                    activationTimeMs: hoveredBattleRecord.activationTimeMs,
+                                    startTimeMs: hoveredBattleRecord.startTimeMs,
+                                  }}
+                                />
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        {hoveredSkirmishAr?.hasData ? (
+                          <div>
+                            {renderArProjection(hoveredSkirmishAr, true)}
+                            {hoveredSkirmish &&
+                            hoveredSkirmish.players === 0 &&
+                            hoveredSkirmish.fun?.allFun ? (
+                              <div className="mt-1">
+                                <ArCountdown
+                                  timing={{
+                                    activationTimeMs: hoveredSkirmish.activationTimeMs,
+                                    startTimeMs: hoveredSkirmish.startTimeMs,
+                                  }}
+                                />
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -1382,6 +1511,8 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         {startingBattleRows.map((battlefield) => {
                           const resources = resourcesByBattlefield.get(battlefield.id);
                           const fun = funBattleByBattlefieldId.get(battlefield.id);
+                          const battleRecord = battleResourcesById.get(battlefield.id);
+                          const ar = arProjectionByBattlefieldId.get(battlefield.id);
                           return (
                             <button
                               key={`active-row-${battlefield.id}`}
@@ -1418,6 +1549,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                       {fun.anyUnfun ? "Unfun" : "Fun"}
                                     </Tag>
                                   ) : null}
+                                  {fun?.allFun && battleRecord ? (
+                                    <ArCountdown
+                                      timing={{
+                                        activationTimeMs: battleRecord.activationTimeMs,
+                                        startTimeMs: battleRecord.startTimeMs,
+                                      }}
+                                    />
+                                  ) : null}
                                 </span>
                                 {resources && resources.length > 0 ? (
                                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[18px] font-mono text-[10px] font-bold tracking-[0.03em] text-[var(--text-muted)] uppercase">
@@ -1426,6 +1565,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                   </span>
                                 ) : null}
                                 {fun ? <span className="pl-[18px]">{renderFunStatus(fun, true)}</span> : null}
+                                {ar?.hasData ? (
+                                  <span className="pl-[18px]">{renderArProjection(ar, true)}</span>
+                                ) : null}
                               </span>
                             </button>
                           );
@@ -1486,6 +1628,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                           })
                           .map((skirmish) => {
                             const fun = funBattleBySkirmishId.get(skirmish.id);
+                            const ar = arProjectionBySkirmishId.get(skirmish.id);
                             return (
                               <button
                                 key={`skirmish-row-${skirmish.id}`}
@@ -1530,8 +1673,19 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                         {fun.anyUnfun ? "Unfun" : "Fun"}
                                       </Tag>
                                     ) : null}
+                                    {fun?.allFun && skirmish.players === 0 ? (
+                                      <ArCountdown
+                                        timing={{
+                                          activationTimeMs: skirmish.activationTimeMs,
+                                          startTimeMs: skirmish.startTimeMs,
+                                        }}
+                                      />
+                                    ) : null}
                                   </span>
                                   {fun ? <span className="pl-5">{renderFunStatus(fun, true)}</span> : null}
+                                  {ar?.hasData ? (
+                                    <span className="pl-5">{renderArProjection(ar, true)}</span>
+                                  ) : null}
                                 </span>
                                 {skirmish.players > 0 ? (
                                   <span className="shrink-0 font-mono text-[10px] font-black tracking-[0.04em] text-[var(--live)] uppercase">
@@ -1558,6 +1712,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
           actionGame={visibleActionGames.get(selectedBattlefield.id)}
           resources={resourcesByBattlefield.get(selectedBattlefield.id)}
           funStatus={selectedBattleFun}
+          arTiming={
+            selectedBattleRecord
+              ? {
+                  activationTimeMs: selectedBattleRecord.activationTimeMs,
+                  startTimeMs: selectedBattleRecord.startTimeMs,
+                }
+              : null
+          }
           isCapital={CAPITAL_IDS.has(selectedBattlefield.id)}
           palette={palette}
           onClose={() => setSelectedBattleId(null)}
@@ -1581,6 +1743,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
           }
           resources={selectedSkirmish.resources}
           funStatus={selectedSkirmishFun}
+          arTiming={{
+            activationTimeMs: selectedSkirmish.activationTimeMs,
+            startTimeMs: selectedSkirmish.startTimeMs,
+          }}
           palette={palette}
           onClose={() => setSelectedSkirmishId(null)}
         />

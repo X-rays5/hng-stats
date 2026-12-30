@@ -24,6 +24,7 @@ use crate::hng::chunk::{
 };
 use crate::hng::client::{
     HngSession, HostingCenterInfoData, REQUEST_TIMEOUT, convert_monitor_load, encode_varint_field,
+    parse_zulu_ms,
 };
 use crate::hng::proto::wire::{
     Battle, Battlefieldstatus, GetMissionDetailsRequest, HostingCenterInfo, MonitorLoadRequest,
@@ -84,21 +85,6 @@ pub fn spawn_live_collector(state: AppState, rx: mpsc::Receiver<LiveCommand>) {
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
-}
-
-fn parse_zulu_ms(value: &str) -> Option<i64> {
-    let trimmed = value.trim();
-    if trimmed.starts_with("9999") {
-        return None;
-    }
-    let digits = trimmed.trim_end_matches('Z');
-    let timestamp = digits.get(..14)?;
-    if timestamp.len() < 14 {
-        return None;
-    }
-    chrono::NaiveDateTime::parse_from_str(timestamp, "%Y%m%d%H%M%S")
-        .ok()
-        .map(|value| value.and_utc().timestamp_millis())
 }
 
 fn table_name(node: &Chunk) -> Option<String> {
@@ -1436,6 +1422,10 @@ impl LiveCollector {
                     excluded_faction_template_id: map_faction(battle.excluded_faction_id),
                     players: action_game.map(|game| game.players).unwrap_or(0),
                     ending: action_game.map(|game| game.ending).unwrap_or(false),
+                    start: battle.start.clone(),
+                    activation_time_stamp: battle.activation_time_stamp.clone(),
+                    start_time_ms: parse_zulu_ms(&battle.start),
+                    activation_time_ms: parse_zulu_ms(&battle.activation_time_stamp),
                 }
             })
             .collect();
@@ -1445,10 +1435,35 @@ impl LiveCollector {
                 .then_with(|| a.battle_id.cmp(&b.battle_id))
         });
 
+        let battle_timing_by_battlefield: HashMap<
+            String,
+            (String, String, Option<i64>, Option<i64>),
+        > = self
+            .tables
+            .battles
+            .values()
+            .filter(|battle| battle.map_entity_type_id == 1)
+            .map(|battle| {
+                (
+                    battle.map_entity_id.to_string(),
+                    (
+                        battle.start.clone(),
+                        battle.activation_time_stamp.clone(),
+                        parse_zulu_ms(&battle.start),
+                        parse_zulu_ms(&battle.activation_time_stamp),
+                    ),
+                )
+            })
+            .collect();
         let battle_resources: Vec<WarMapBattleResources> = active_battles
             .iter()
             .filter_map(|battlefield_id| {
                 let resources = self.battle_resources.get(battlefield_id)?;
+                let (start, activation_time_stamp, start_time_ms, activation_time_ms) =
+                    battle_timing_by_battlefield
+                        .get(battlefield_id)
+                        .cloned()
+                        .unwrap_or_default();
                 Some(WarMapBattleResources {
                     battlefield_id: battlefield_id.clone(),
                     resources: resources.clone(),
@@ -1457,6 +1472,10 @@ impl LiveCollector {
                         .get(battlefield_id)
                         .cloned()
                         .unwrap_or_default(),
+                    start,
+                    activation_time_stamp,
+                    start_time_ms,
+                    activation_time_ms,
                 })
             })
             .collect();
@@ -1710,12 +1729,16 @@ mod tests {
 
     #[test]
     fn parses_war_zulu_timestamps() {
-        let parsed = parse_zulu_ms("20261222210827Z").expect("zulu timestamp");
+        let expected = chrono::DateTime::parse_from_rfc3339("2026-12-22T21:08:27Z")
+            .expect("rfc3339")
+            .timestamp_millis();
         assert_eq!(
-            parsed,
-            chrono::DateTime::parse_from_rfc3339("2026-12-22T21:08:27Z")
-                .expect("rfc3339")
-                .timestamp_millis()
+            parse_zulu_ms("20261222210827Z").expect("zulu timestamp"),
+            expected
+        );
+        assert_eq!(
+            parse_zulu_ms("2026/12/22 21:08:27").expect("battle start timestamp"),
+            expected
         );
         assert!(parse_zulu_ms("99991231225959Z").is_none());
         assert!(parse_zulu_ms("bad").is_none());

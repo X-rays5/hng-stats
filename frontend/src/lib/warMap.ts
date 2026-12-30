@@ -194,6 +194,8 @@ export interface SkirmishRow {
   resources: WarMapFactionResources[];
   players: number;
   ending: boolean;
+  startTimeMs: number | null;
+  activationTimeMs: number | null;
   from: StaticBattlefield;
   to: StaticBattlefield;
   x: number;
@@ -287,6 +289,8 @@ export function buildSkirmishRows(
       resources: skirmish.resources ?? [],
       players,
       ending: players > 0 && skirmish.ending === true,
+      startTimeMs: skirmish.startTimeMs ?? null,
+      activationTimeMs: skirmish.activationTimeMs ?? null,
       from,
       to,
       x: from.x + (to.x - from.x) * position,

@@ -1,9 +1,14 @@
 import { useEffect, useId, useMemo, useRef } from "react";
 import { X } from "lucide-react";
+import { ArCountdown } from "@/components/ArCountdown";
 import { BattleAlertButton } from "@/components/BattleAlertButton";
 import { Tag } from "@/components/ui/tag";
 import type { Palette } from "@/lib/colors";
 import type { WarMapActionGame, WarMapFactionResources } from "@/lib/api";
+import {
+  projectAutoResolver,
+  type AutoResolverTiming,
+} from "@/lib/autoResolver";
 import { formatNumber } from "@/lib/format";
 import { funSideSummary, type BattleFunStatus } from "@/lib/funBattle";
 import { cn } from "@/lib/utils";
@@ -25,6 +30,7 @@ interface WarMapBattleModalProps {
   skirmish?: SkirmishModalInfo;
   resources?: WarMapFactionResources[];
   funStatus?: BattleFunStatus;
+  arTiming?: AutoResolverTiming | null;
   isCapital?: boolean;
   palette: Palette;
   onClose: () => void;
@@ -42,12 +48,24 @@ export function WarMapBattleModal({
   skirmish,
   resources,
   funStatus,
+  arTiming,
   isCapital = false,
   palette,
   onClose,
 }: WarMapBattleModalProps) {
   const isSkirmish = mode === "skirmish";
   const breakdowns = useMemo(() => getFactionResourceBreakdowns(resources), [resources]);
+  const arProjection = useMemo(() => projectAutoResolver(resources), [resources]);
+  const arSides = useMemo(
+    () =>
+      [...arProjection.sides].sort(
+        (a, b) =>
+          b.warfundTotal - a.warfundTotal ||
+          a.factionTemplateId - b.factionTemplateId,
+      ),
+    [arProjection.sides],
+  );
+  const showArCountdown = !actionGame && Boolean(funStatus?.allFun) && Boolean(arTiming);
   const title = isSkirmish
     ? `${skirmish?.fromName ?? "Unknown"} — ${skirmish?.toName ?? "Unknown"}`
     : (battlefieldName ?? "Battle");
@@ -229,6 +247,67 @@ export function WarMapBattleModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+          {arProjection.hasData ? (
+            <section className="mb-4 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--border-hard)] px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] font-black tracking-[0.08em] text-[var(--text-secondary)] uppercase">
+                    Auto-Resolver projection
+                  </span>
+                  <Tag tone={arProjection.tie ? "muted" : "live"}>
+                    {arProjection.tie
+                      ? "Projected tie"
+                      : `Projected winner: ${factionShort(arProjection.winnerFactionTemplateId ?? 0)}`}
+                  </Tag>
+                </div>
+                {showArCountdown && arTiming ? <ArCountdown timing={arTiming} /> : null}
+              </div>
+              <div className="grid gap-2 p-3.5 sm:grid-cols-2 xl:grid-cols-3">
+                {arSides.map((side) => {
+                  const isWinner = side.factionTemplateId === arProjection.winnerFactionTemplateId;
+                  const color = factionColor(palette, side.factionTemplateId);
+                  return (
+                    <div
+                      key={side.factionTemplateId}
+                      className={cn(
+                        "flex min-w-0 items-center justify-between gap-3 border-2 bg-[var(--surface)] px-3 py-2",
+                        isWinner
+                          ? "border-[var(--border-hard)] shadow-[2px_2px_0_var(--shadow-hard)]"
+                          : "border-[var(--border)]",
+                      )}
+                      style={{ borderLeftWidth: 4, borderLeftColor: color }}
+                    >
+                      <span className="flex min-w-0 items-center gap-2 font-mono text-[11px] font-black tracking-[0.05em] text-[var(--text)] uppercase">
+                        <span
+                          aria-hidden="true"
+                          className="inline-block h-2.5 w-2.5 shrink-0 border border-[var(--border-hard)]"
+                          style={{ backgroundColor: color }}
+                        />
+                        <span className="truncate">{factionShort(side.factionTemplateId)}</span>
+                        {isWinner ? (
+                          <span className="shrink-0 text-[9px] text-[var(--live)]">AR PICK</span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 text-right font-mono text-[11px] font-bold tabular-nums text-[var(--text)]">
+                        {formatNumber(side.warfundTotal)} WF
+                        <span className="ml-2 text-[10px] text-[var(--text-muted)]">
+                          {side.sharePct.toFixed(1)}%
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-3.5 py-2 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
+                <span>
+                  {arProjection.tie
+                    ? "Both sides have equal weighted resources"
+                    : `${factionLabel(arProjection.winnerFactionTemplateId ?? 0)} ahead by ${formatNumber(arProjection.margin)} WF`}
+                </span>
+                <span>Weighted by live warfund resupply costs</span>
+              </div>
+            </section>
+          ) : null}
           {breakdowns.length === 0 ? (
             <div className="border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-10 text-center font-mono text-[11px] font-bold tracking-[0.05em] text-[var(--text-muted)] uppercase">
               No assault team resource data for this {isSkirmish ? "skirmish" : "battle"}
