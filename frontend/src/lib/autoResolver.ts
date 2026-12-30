@@ -1,14 +1,19 @@
 import type { WarMapFactionResources } from "@/lib/api";
 import { resourceWarfundValue } from "@/lib/resourceValues";
 
+/** Separate "battle is getting ready" phase before activation. */
+export const BATTLE_GETTING_READY_MS = 10 * 60 * 1000;
+
 /**
- * "Battle is starting" phase duration before the Auto-Resolver kicks in.
- * A battle first spends up to 10 minutes in "battle is getting ready" before
- * its activation timestamp, then 6h 5m 30s in "battle is starting". Counting
- * from the activation timestamp therefore includes any remaining getting-ready
- * time in the total countdown to AR.
+ * Auto-Resolver delay after the battle activation timestamp. This is the
+ * "battle is starting" phase duration (6h 10m 30s) and excludes the separate
+ * 10-minute getting-ready phase before activation.
  */
-export const FUN_AR_DELAY_MS = (6 * 60 * 60 + 5 * 60 + 30) * 1000;
+export const FUN_AR_DELAY_MS = (6 * 60 * 60 + 10 * 60 + 30) * 1000;
+
+/** Countdown alert thresholds: warning under 30 minutes, critical under 5. */
+export const AR_WARNING_THRESHOLD_MS = 30 * 60 * 1000;
+export const AR_CRITICAL_THRESHOLD_MS = 5 * 60 * 1000;
 
 export interface AutoResolverSide {
   factionTemplateId: number;
@@ -79,11 +84,21 @@ export function projectAutoResolver(
 }
 
 export function autoResolverDeadlineMs(timing: AutoResolverTiming): number | null {
-  const anchor = timing.activationTimeMs ?? timing.startTimeMs;
-  if (anchor === null || anchor === undefined || !Number.isFinite(anchor) || anchor <= 0) {
-    return null;
+  const activation = timing.activationTimeMs;
+  if (activation !== null && activation !== undefined && Number.isFinite(activation) && activation > 0) {
+    return activation + FUN_AR_DELAY_MS;
   }
-  return anchor + FUN_AR_DELAY_MS;
+  const start = timing.startTimeMs;
+  if (start !== null && start !== undefined && Number.isFinite(start) && start > 0) {
+    return start + BATTLE_GETTING_READY_MS + FUN_AR_DELAY_MS;
+  }
+  return null;
+}
+
+export function isArSoon(timing: AutoResolverTiming, now = Date.now()): boolean {
+  const deadline = autoResolverDeadlineMs(timing);
+  if (deadline === null) return false;
+  return deadline - now <= AR_WARNING_THRESHOLD_MS;
 }
 
 export function formatCountdown(ms: number): string {

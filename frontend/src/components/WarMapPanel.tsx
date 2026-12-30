@@ -9,6 +9,7 @@ import { WarMapBattleModal } from "@/components/WarMapBattleModal";
 import { useBattleAlerts } from "@/hooks/useBattleAlerts";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useMapWheelZoom } from "@/hooks/useMapWheelZoom";
+import { useNow } from "@/hooks/useNow";
 import {
   WAR_MAP_FACTION_LABELS,
   useWarMapFilter,
@@ -25,6 +26,7 @@ import {
 } from "@/components/WarMapLayers";
 import type { Palette } from "@/lib/colors";
 import {
+  isArSoon,
   projectAutoResolver,
   type AutoResolverProjection,
 } from "@/lib/autoResolver";
@@ -86,6 +88,18 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const [selectedBattleId, setSelectedBattleId] = useState<string | null>(null);
   const [selectedSkirmishId, setSelectedSkirmishId] = useState<string | null>(null);
   const [unfunOnly, setUnfunOnly] = useState(false);
+  const [arSoonOnly, setArSoonOnly] = useState(false);
+  const now = useNow(30_000);
+  const toggleUnfunOnly = () => {
+    const next = !unfunOnly;
+    setUnfunOnly(next);
+    if (next) setArSoonOnly(false);
+  };
+  const toggleArSoonOnly = () => {
+    const next = !arSoonOnly;
+    setArSoonOnly(next);
+    if (next) setUnfunOnly(false);
+  };
   const { filter: factionFilter, setFilter: setFactionFilter, templateId: selectedFactionTemplateId } =
     useWarMapFilter();
   const autoAlertFilterLabel =
@@ -263,29 +277,84 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     [skirmishRows, unfunSkirmishIds],
   );
 
+  const arSoonBattlefieldIds = useMemo(
+    () =>
+      new Set(
+        (warMap?.battleResources ?? [])
+          .filter(
+            (battle) =>
+              Boolean(funBattleByBattlefieldId.get(battle.battlefieldId)?.allFun) &&
+              isArSoon(
+                {
+                  activationTimeMs: battle.activationTimeMs,
+                  startTimeMs: battle.startTimeMs,
+                },
+                now,
+              ),
+          )
+          .map((battle) => battle.battlefieldId),
+      ),
+    [funBattleByBattlefieldId, now, warMap],
+  );
+
+  const arSoonSkirmishIds = useMemo(
+    () =>
+      new Set(
+        allSkirmishRows
+          .filter(
+            (row) =>
+              row.players === 0 &&
+              Boolean(funBattleBySkirmishId.get(row.id)?.allFun) &&
+              isArSoon(
+                {
+                  activationTimeMs: row.activationTimeMs,
+                  startTimeMs: row.startTimeMs,
+                },
+                now,
+              ),
+          )
+          .map((row) => row.id),
+      ),
+    [allSkirmishRows, funBattleBySkirmishId, now],
+  );
+
+  const arSoonBattleCount = useMemo(
+    () => [...activeBattles].filter((id) => arSoonBattlefieldIds.has(id)).length,
+    [activeBattles, arSoonBattlefieldIds],
+  );
+  const arSoonSkirmishCount = useMemo(
+    () => skirmishRows.filter((row) => arSoonSkirmishIds.has(row.id)).length,
+    [arSoonSkirmishIds, skirmishRows],
+  );
+
   const visibleActiveBattles = useMemo(() => {
-    if (!unfunOnly) return activeBattles;
+    if (!unfunOnly && !arSoonOnly) return activeBattles;
     const visible = new Set<string>();
+    const targetIds = unfunOnly ? unfunBattlefieldIds : arSoonBattlefieldIds;
     for (const battlefieldId of activeBattles) {
-      if (unfunBattlefieldIds.has(battlefieldId)) visible.add(battlefieldId);
+      if (targetIds.has(battlefieldId)) visible.add(battlefieldId);
     }
     return visible;
-  }, [activeBattles, unfunBattlefieldIds, unfunOnly]);
+  }, [
+    activeBattles,
+    arSoonBattlefieldIds,
+    arSoonOnly,
+    unfunBattlefieldIds,
+    unfunOnly,
+  ]);
 
-  // Running action games are excluded from fun/unfun calculation, so none of
-  // them are shown while the unfun-only filter is active.
+  // Running action games are excluded from fun/unfun/AR-soon calculations, so
+  // none of them are shown while one of those filters is active.
   const visibleActionGames = useMemo(() => {
-    if (!unfunOnly) return actionGames;
+    if (!unfunOnly && !arSoonOnly) return actionGames;
     return new Map<string, WarMapActionGame>();
-  }, [actionGames, unfunOnly]);
+  }, [actionGames, arSoonOnly, unfunOnly]);
 
-  const visibleSkirmishRows = useMemo(
-    () =>
-      unfunOnly
-        ? skirmishRows.filter((row) => unfunSkirmishIds.has(row.id))
-        : skirmishRows,
-    [skirmishRows, unfunOnly, unfunSkirmishIds],
-  );
+  const visibleSkirmishRows = useMemo(() => {
+    if (unfunOnly) return skirmishRows.filter((row) => unfunSkirmishIds.has(row.id));
+    if (arSoonOnly) return skirmishRows.filter((row) => arSoonSkirmishIds.has(row.id));
+    return skirmishRows;
+  }, [arSoonOnly, arSoonSkirmishIds, skirmishRows, unfunOnly, unfunSkirmishIds]);
 
   const skirmishByBattlefieldId = useMemo(() => {
     const map = new Map<
@@ -437,6 +506,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
   const unfunStartingCount = startingBattleRows.filter(
     (battlefield) => funBattleByBattlefieldId.get(battlefield.id)?.anyUnfun,
+  ).length;
+  const arSoonStartingCount = startingBattleRows.filter((battlefield) =>
+    arSoonBattlefieldIds.has(battlefield.id),
   ).length;
 
   const railMin = (rows: number, rowHeight: number, emptyHeight = 110, cap = 300) =>
@@ -937,7 +1009,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         ? "Unfun filter is ON. Click to show all battles."
                         : "Click to show only unfun battles."
                     }
-                    onClick={() => setUnfunOnly((current) => !current)}
+                    onClick={toggleUnfunOnly}
                     className={cn(
                       "inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
                       unfunOnly
@@ -948,6 +1020,28 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     Unfun{" "}
                     <span className="font-black tabular-nums">
                       {formatNumber(unfunBattleCount + unfunSkirmishCount)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={arSoonOnly}
+                    aria-label={arSoonOnly ? "Show all battles" : "Show only AR soon engagements"}
+                    title={
+                      arSoonOnly
+                        ? "AR SOON filter is ON: showing only fun battles and skirmishes with Auto-Resolver due within 30 minutes. Click to show all."
+                        : "AR SOON = fun battles and skirmishes with an Auto-Resolver countdown under 30 minutes. Click to show only AR soon engagements."
+                    }
+                    onClick={toggleArSoonOnly}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
+                      arSoonOnly
+                        ? "border-[var(--warning)] bg-[var(--warning)] text-[var(--warning-fg)] shadow-[2px_2px_0_var(--shadow-hard)]"
+                        : "border-[var(--warning)]/40 bg-[var(--warning-tint)] text-[var(--warning)] hover:border-[var(--warning)] hover:bg-[var(--warning)]/15",
+                    )}
+                  >
+                    AR Soon{" "}
+                    <span className="font-black tabular-nums">
+                      {formatNumber(arSoonBattleCount + arSoonSkirmishCount)}
                     </span>
                   </button>
                   {war?.pointsNeededForVictory ? (
@@ -1327,7 +1421,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   type="button"
                   aria-pressed={unfunOnly}
                   aria-label={unfunOnly ? "Show all battles" : "Show only unfun battles"}
-                  onClick={() => setUnfunOnly((current) => !current)}
+                  onClick={toggleUnfunOnly}
                   title={
                     unfunOnly
                       ? "UNFUN filter is ON: showing only unfun battles and skirmishes. Click to show all."
@@ -1342,6 +1436,26 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 >
                   <span className="inline-block h-3 w-3 rounded-full border-2 border-dashed border-[#ff3b30]" />
                   Unfun
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={arSoonOnly}
+                  aria-label={arSoonOnly ? "Show all battles" : "Show only AR soon engagements"}
+                  onClick={toggleArSoonOnly}
+                  title={
+                    arSoonOnly
+                      ? "AR SOON filter is ON: showing only fun battles and skirmishes with Auto-Resolver due within 30 minutes. Click to show all."
+                      : "AR SOON = fun battles and skirmishes with an Auto-Resolver countdown under 30 minutes."
+                  }
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.04em] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
+                    arSoonOnly
+                      ? "border-[var(--warning)] bg-[var(--warning)] text-[var(--warning-fg)]"
+                      : "border-[var(--warning)]/40 bg-[var(--warning-tint)] text-[var(--warning)] hover:border-[var(--warning)]",
+                  )}
+                >
+                  <span className="inline-block h-3 w-3 border-2 border-current" />
+                  AR Soon
                 </button>
               </div>
             </div>
@@ -1361,7 +1475,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
                     {liveActionRows.length + runningSkirmishRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
-                        {unfunOnly ? "No unfun battles running" : "No battles running"}
+                        {unfunOnly
+                          ? "No unfun battles running"
+                          : arSoonOnly
+                            ? "AR soon filter hides running battles"
+                            : "No battles running"}
                       </div>
                     ) : (
                       <div className="divide-y divide-[var(--border)]">
@@ -1478,7 +1596,28 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                       <span className="inline-block h-2 w-2 rotate-45 bg-[var(--starting)]" aria-hidden="true" />
                       Battles starting
                     </span>
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {arSoonStartingCount > 0 ? (
+                        <button
+                          type="button"
+                          aria-pressed={arSoonOnly}
+                          aria-label={arSoonOnly ? "Show all battles" : "Show only AR soon engagements"}
+                          title={
+                            arSoonOnly
+                              ? "AR SOON filter is ON. Click to show all battles."
+                              : "Click to show only AR soon engagements."
+                          }
+                          onClick={toggleArSoonOnly}
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] font-black tracking-[0.04em] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
+                            arSoonOnly
+                              ? "border-[var(--warning)] bg-[var(--warning)] text-[var(--warning-fg)] ring-2 ring-[var(--warning)] ring-offset-2 ring-offset-[var(--surface-muted)]"
+                              : "border-[var(--warning)]/50 bg-[var(--warning-tint)] text-[var(--warning)] hover:border-[var(--warning)]",
+                          )}
+                        >
+                          {formatNumber(arSoonStartingCount)} AR soon
+                        </button>
+                      ) : null}
                       {unfunStartingCount > 0 ? (
                         <button
                           type="button"
@@ -1489,7 +1628,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                               ? "Unfun filter is ON. Click to show all battles."
                               : "Click to show only unfun battles."
                           }
-                          onClick={() => setUnfunOnly((current) => !current)}
+                          onClick={toggleUnfunOnly}
                           className={cn(
                             "brut-tag-unfun cursor-pointer transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
                             unfunOnly && "ring-2 ring-[var(--unfun)] ring-offset-2 ring-offset-[var(--surface-muted)]",
@@ -1504,7 +1643,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
                     {startingBattleRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
-                        {unfunOnly ? "No unfun battles starting" : "No battles starting"}
+                        {unfunOnly
+                          ? "No unfun battles starting"
+                          : arSoonOnly
+                            ? "No AR soon battles starting"
+                            : "No battles starting"}
                       </div>
                     ) : (
                       <div className="divide-y divide-[var(--border)]">
@@ -1583,7 +1726,28 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                       <span className="text-[13px] leading-none font-black text-[var(--skirmish)]" aria-hidden="true">✕</span>
                       Skirmishes
                     </span>
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {arSoonSkirmishCount > 0 ? (
+                        <button
+                          type="button"
+                          aria-pressed={arSoonOnly}
+                          aria-label={arSoonOnly ? "Show all battles" : "Show only AR soon engagements"}
+                          title={
+                            arSoonOnly
+                              ? "AR SOON filter is ON. Click to show all battles."
+                              : "Click to show only AR soon engagements."
+                          }
+                          onClick={toggleArSoonOnly}
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] font-black tracking-[0.04em] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
+                            arSoonOnly
+                              ? "border-[var(--warning)] bg-[var(--warning)] text-[var(--warning-fg)] ring-2 ring-[var(--warning)] ring-offset-2 ring-offset-[var(--surface-muted)]"
+                              : "border-[var(--warning)]/50 bg-[var(--warning-tint)] text-[var(--warning)] hover:border-[var(--warning)]",
+                          )}
+                        >
+                          {formatNumber(arSoonSkirmishCount)} AR soon
+                        </button>
+                      ) : null}
                       {unfunSkirmishCount > 0 ? (
                         <button
                           type="button"
@@ -1594,7 +1758,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                               ? "Unfun filter is ON. Click to show all battles."
                               : "Click to show only unfun battles."
                           }
-                          onClick={() => setUnfunOnly((current) => !current)}
+                          onClick={toggleUnfunOnly}
                           className={cn(
                             "brut-tag-unfun cursor-pointer transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
                             unfunOnly && "ring-2 ring-[var(--unfun)] ring-offset-2 ring-offset-[var(--surface-muted)]",
@@ -1609,7 +1773,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
                     {visibleSkirmishRows.length === 0 ? (
                       <div className="px-4 py-5 font-mono text-[11px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
-                        {unfunOnly ? "No unfun skirmishes" : "No skirmishes"}
+                        {unfunOnly
+                          ? "No unfun skirmishes"
+                          : arSoonOnly
+                            ? "No AR soon skirmishes"
+                            : "No skirmishes"}
                       </div>
                     ) : (
                       <div className="divide-y divide-[var(--border)]">
