@@ -10,9 +10,10 @@ use p256::PublicKey;
 use p256::ecdh::EphemeralSecret;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
-use rand::RngCore;
-use rand::rngs::OsRng;
+use p256::elliptic_curve::Generate;
+use p256::elliptic_curve::sec1::ToSec1Point;
+use rand::TryRng;
+use rand::rngs::SysRng;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -466,6 +467,17 @@ async fn delete_subscriptions_by_endpoint(pool: &DbPool, endpoint: &str) -> Resu
     Ok(())
 }
 
+fn generate_ephemeral_secret() -> Result<EphemeralSecret> {
+    let mut rng = SysRng;
+    EphemeralSecret::try_generate_from_rng(&mut rng).map_err(|err| anyhow!("OS RNG failed: {err}"))
+}
+
+fn fill_random(bytes: &mut [u8]) -> Result<()> {
+    let mut rng = SysRng;
+    rng.try_fill_bytes(bytes)
+        .map_err(|err| anyhow!("OS RNG failed: {err}"))
+}
+
 fn build_encrypted_push(
     client: &PushClient,
     row: &PushSubscriptionRow,
@@ -486,8 +498,8 @@ fn build_encrypted_push(
         bail!("Invalid auth secret");
     }
 
-    let ephemeral_secret = EphemeralSecret::random(&mut OsRng);
-    let ephemeral_public = ephemeral_secret.public_key().to_encoded_point(false);
+    let ephemeral_secret = generate_ephemeral_secret()?;
+    let ephemeral_public = ephemeral_secret.public_key().to_sec1_point(false);
     let ephemeral_public_bytes = ephemeral_public.as_bytes();
     if ephemeral_public_bytes.len() != 65 {
         bail!("Invalid ephemeral public key");
@@ -508,7 +520,7 @@ fn build_encrypted_push(
         .map_err(|_| anyhow!("HKDF expand failed"))?;
 
     let mut salt = [0u8; 16];
-    OsRng.fill_bytes(&mut salt);
+    fill_random(&mut salt)?;
     let hkdf_salt = Hkdf::<Sha256>::new(Some(&salt), &ikm);
     let mut content_key = [0u8; 16];
     hkdf_salt
@@ -781,17 +793,16 @@ mod tests {
         use aes_gcm::aead::Aead;
         use p256::ecdsa::VerifyingKey;
         use p256::ecdsa::signature::Verifier;
-        use p256::elliptic_curve::sec1::ToEncodedPoint;
 
         let public_key = "BH_c5xED25CntlOm5Q5KhsLelrWB5eU8PZNrKZ_x0GnGTosZF07uJYbibO-syaF4B1L-Ll_sky9iat6QB7_8-z8";
         let private_key = "WMkO-EGWZFKgtAv4hJOYncz6WI84XMLtGFCtewHepHY";
         let client = PushClient::new(Some(public_key), Some(private_key), None).unwrap();
 
-        let receiver_secret = EphemeralSecret::random(&mut OsRng);
-        let receiver_public = receiver_secret.public_key().to_encoded_point(false);
+        let receiver_secret = generate_ephemeral_secret().unwrap();
+        let receiver_public = receiver_secret.public_key().to_sec1_point(false);
         let receiver_bytes = receiver_public.as_bytes();
         let mut auth_secret = [0u8; 16];
-        OsRng.fill_bytes(&mut auth_secret);
+        fill_random(&mut auth_secret).unwrap();
         let row = PushSubscriptionRow {
             id: 1,
             endpoint: "https://push.example.test/sub".to_string(),
@@ -879,10 +890,10 @@ mod tests {
 
     #[test]
     fn validates_subscribe_keys_and_ids() {
-        let receiver_secret = EphemeralSecret::random(&mut OsRng);
-        let receiver_public = receiver_secret.public_key().to_encoded_point(false);
+        let receiver_secret = generate_ephemeral_secret().unwrap();
+        let receiver_public = receiver_secret.public_key().to_sec1_point(false);
         let mut auth_secret = [0u8; 16];
-        OsRng.fill_bytes(&mut auth_secret);
+        fill_random(&mut auth_secret).unwrap();
         let valid = PushSubscribeRequest {
             endpoint: "https://fcm.googleapis.com/fcm/send/abc".to_string(),
             keys: PushKeys {
