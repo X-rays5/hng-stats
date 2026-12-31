@@ -1,4 +1,5 @@
-use axum::extract::{DefaultBodyLimit, Query, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Query, Request, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -13,6 +14,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tower_http::compression::CompressionLayer;
@@ -48,6 +51,91 @@ const MAX_RANGE_MS: i64 = MAX_RANGE_DAYS * 24 * 3600 * 1000;
 const MAX_FUTURE_MS: i64 = 24 * 3600 * 1000;
 const HISTORY_CACHE_TTL: u64 = 90;
 const PUSH_SUBSCRIBE_LIMIT_PER_MINUTE: u64 = 60;
+const PUSH_SUBSCRIBE_CLIENT_LIMIT_PER_MINUTE: u64 = 30;
+const PUSH_SUBSCRIBE_GLOBAL_LIMIT_PER_MINUTE: u64 = 120;
+const SSE_MAX_CLIENTS_PER_CLIENT: usize = 4;
+const SSE_MAX_CONNECTION_LIFETIME: Duration = Duration::from_secs(30 * 60);
+
+struct ClientAddress(String);
+
+impl<S> FromRequestParts<S> for ClientAddress
+where
+    S: Send + Sync,
+{
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(client_address_from_parts(parts)))
+    }
+}
+
+fn parse_ip_header(raw: &str) -> Option<String> {
+    raw.trim().parse::<IpAddr>().ok().map(|ip| ip.to_string())
+}
+
+fn client_address_from_parts(parts: &Parts) -> String {
+    if let Some(value) = parts
+        .headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+    {
+        if let Some(ip) = value.split(',').find_map(parse_ip_header) {
+            return ip;
+        }
+    }
+    if let Some(ip) = parts
+        .headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_ip_header)
+    {
+        return ip;
+    }
+    if let Some(ConnectInfo(addr)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
+        return addr.ip().to_string();
+    }
+    "unknown".to_string()
+}
+
+struct SsePerClientGuard {
+    counts: Arc<Mutex<HashMap<String, usize>>>,
+    key: String,
+}
+
+impl SsePerClientGuard {
+    fn try_acquire(
+        counts: Arc<Mutex<HashMap<String, usize>>>,
+        key: String,
+        max: usize,
+    ) -> Option<Self> {
+        let mut guard = counts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = guard.entry(key.clone()).or_insert(0);
+        if *count >= max {
+            return None;
+        }
+        *count += 1;
+        drop(guard);
+        Some(Self { counts, key })
+    }
+}
+
+impl Drop for SsePerClientGuard {
+    fn drop(&mut self) {
+        let mut guard = self
+            .counts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(count) = guard.get_mut(&self.key) {
+            if *count <= 1 {
+                guard.remove(&self.key);
+            } else {
+                *count -= 1;
+            }
+        }
+    }
+}
 
 fn json_error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
@@ -104,13 +192,10 @@ fn parse_time_range(
     if range_ms <= 0 || range_ms > MAX_RANGE_MS {
         return Err(invalid_range());
     }
-    // Cache by the exact millisecond span so fractional-hour requests cannot
-    // collide with a coarser preset (e.g. 1.5h vs 1h).
-    Ok((
-        now.saturating_sub(range_ms),
-        now,
-        Some(range_ms.to_string()),
-    ))
+    // Only cache whole-hour spans. Arbitrary fractional hours would otherwise
+    // create an unbounded number of distinct Valkey cache keys.
+    let cache_key = ((hours - hours.round()).abs() < 1e-9).then(|| range_ms.to_string());
+    Ok((now.saturating_sub(range_ms), now, cache_key))
 }
 
 fn valid_war_id(value: &str) -> bool {
@@ -387,6 +472,7 @@ async fn push_config(State(state): State<AppState>) -> Json<Value> {
 
 async fn push_subscribe(
     State(state): State<AppState>,
+    ClientAddress(client): ClientAddress,
     Json(req): Json<PushSubscribeRequest>,
 ) -> Response {
     if state.push.is_none() {
@@ -400,23 +486,41 @@ async fn push_subscribe(
     }
     if !state.cache.url().is_empty() {
         let endpoint = req.endpoint.trim();
-        let digest = Sha256::digest(endpoint.as_bytes());
-        let limit_key = format!(
-            "hng-stats:push:subscribe:{}",
-            URL_SAFE_NO_PAD.encode(digest)
-        );
-        match state
-            .cache
-            .rate_limit_allow(&limit_key, 60, PUSH_SUBSCRIBE_LIMIT_PER_MINUTE)
-            .await
-        {
-            Ok(true) => {}
-            Ok(false) => {
-                return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many subscribe requests");
-            }
-            Err(err) => {
-                warn!(error = %err, "Push subscribe rate limiter unavailable");
-                return json_error(StatusCode::SERVICE_UNAVAILABLE, "Rate limiter unavailable");
+        let endpoint_digest = Sha256::digest(endpoint.as_bytes());
+        let client_digest = Sha256::digest(client.as_bytes());
+        let rate_limits = [
+            (
+                format!(
+                    "hng-stats:push:subscribe:client:{}",
+                    URL_SAFE_NO_PAD.encode(client_digest)
+                ),
+                PUSH_SUBSCRIBE_CLIENT_LIMIT_PER_MINUTE,
+            ),
+            (
+                "hng-stats:push:subscribe:global".to_string(),
+                PUSH_SUBSCRIBE_GLOBAL_LIMIT_PER_MINUTE,
+            ),
+            (
+                format!(
+                    "hng-stats:push:subscribe:{}",
+                    URL_SAFE_NO_PAD.encode(endpoint_digest)
+                ),
+                PUSH_SUBSCRIBE_LIMIT_PER_MINUTE,
+            ),
+        ];
+        for (limit_key, max) in rate_limits {
+            match state.cache.rate_limit_allow(&limit_key, 60, max).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    return json_error(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        "Too many subscribe requests",
+                    );
+                }
+                Err(err) => {
+                    warn!(error = %err, "Push subscribe rate limiter unavailable");
+                    return json_error(StatusCode::SERVICE_UNAVAILABLE, "Rate limiter unavailable");
+                }
             }
         }
     }
@@ -468,6 +572,8 @@ async fn push_subscribe(
                     StatusCode::TOO_MANY_REQUESTS,
                     "Push subscription capacity reached",
                 )
+            } else if message.contains("Too many subscriptions") {
+                json_error(StatusCode::TOO_MANY_REQUESTS, "Too many push subscriptions")
             } else {
                 json_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -836,7 +942,7 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
     }
 }
 
-async fn events(State(state): State<AppState>) -> Response {
+async fn events(State(state): State<AppState>, ClientAddress(client): ClientAddress) -> Response {
     let permit = match state.sse_slots.clone().try_acquire_owned() {
         Ok(permit) => permit,
         Err(_) => {
@@ -846,21 +952,30 @@ async fn events(State(state): State<AppState>) -> Response {
             );
         }
     };
+    let Some(client_guard) = SsePerClientGuard::try_acquire(
+        state.sse_by_client.clone(),
+        client,
+        SSE_MAX_CLIENTS_PER_CLIENT,
+    ) else {
+        return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many event subscribers");
+    };
     let rx = state.events.subscribe();
     let shutdown = state.shutdown.clone();
     let guard = SseClientGuard::new(state.metrics.clone());
+    let deadline = tokio::time::Instant::now() + SSE_MAX_CONNECTION_LIFETIME;
     let stream = stream::unfold(
-        (rx, shutdown, guard, permit),
-        |(mut rx, shutdown, guard, permit)| async move {
+        (rx, shutdown, guard, client_guard, permit, deadline),
+        |(mut rx, shutdown, guard, client_guard, permit, deadline)| async move {
             loop {
                 tokio::select! {
                     _ = shutdown.cancelled() => return None,
+                    _ = tokio::time::sleep_until(deadline) => return None,
                     received = rx.recv() => {
                         match received {
                             Ok(event) => {
                                 let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_string());
                                 let sse_event = Event::default().event("stats-updated").data(data);
-                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard, permit)));
+                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard, client_guard, permit, deadline)));
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                                 let event = StatsEvent {
@@ -873,7 +988,7 @@ async fn events(State(state): State<AppState>) -> Response {
                                     map.insert("resync".to_string(), Value::Bool(true));
                                 }
                                 let sse_event = Event::default().event("stats-updated").data(data.to_string());
-                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard, permit)));
+                                return Some((Ok::<Event, Infallible>(sse_event), (rx, shutdown, guard, client_guard, permit, deadline)));
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                         }
@@ -1003,12 +1118,12 @@ mod tests {
     }
 
     #[test]
-    fn fractional_hours_have_distinct_cache_keys() {
+    fn fractional_hours_are_not_cached() {
         let one = parse_time_range(&params(&[("hours", "1")])).unwrap();
         let one_and_half = parse_time_range(&params(&[("hours", "1.5")])).unwrap();
         assert_eq!(one.2, Some("3600000".to_string()));
-        assert_eq!(one_and_half.2, Some("5400000".to_string()));
-        assert_ne!(one.2, one_and_half.2);
+        assert_eq!(one_and_half.2, None);
+        assert_eq!(one_and_half.0 + 5_400_000, one_and_half.1);
     }
 
     #[test]

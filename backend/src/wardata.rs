@@ -513,7 +513,7 @@ async fn fetch_from_servers(
 }
 
 async fn fetch_bytes(client: &reqwest::Client, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
-    let response = tokio::time::timeout(
+    let mut response = tokio::time::timeout(
         FETCH_TIMEOUT,
         client.get(url).header("user-agent", "hng-stats/0.1").send(),
     )
@@ -528,14 +528,25 @@ async fn fetch_bytes(client: &reqwest::Client, url: &str, max_bytes: usize) -> R
             bail!("response from {url} exceeds {max_bytes} bytes");
         }
     }
-    let bytes = tokio::time::timeout(FETCH_TIMEOUT, response.bytes())
-        .await
-        .with_context(|| format!("timed out reading {url}"))?
-        .with_context(|| format!("failed reading response from {url}"))?;
-    if bytes.len() > max_bytes {
-        bail!("response from {url} exceeds {max_bytes} bytes");
-    }
-    Ok(bytes.to_vec())
+    let mut bytes =
+        Vec::with_capacity(response.content_length().unwrap_or(0).min(max_bytes as u64) as usize);
+    let read = tokio::time::timeout(FETCH_TIMEOUT, async {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .with_context(|| format!("failed reading response from {url}"))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > max_bytes {
+                bail!("response from {url} exceeds {max_bytes} bytes");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok::<(), anyhow::Error>(())
+    })
+    .await
+    .with_context(|| format!("timed out reading {url}"))?;
+    read?;
+    Ok(bytes)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

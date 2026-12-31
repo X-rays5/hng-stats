@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 
 use anyhow::{Context, Result, anyhow, bail};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -171,6 +171,33 @@ pub async fn lookup_host_ips(
                 Ok(ips)
             }
         }
+    }
+}
+
+/// Resolve a host to all IP addresses using a bounded background thread so it
+/// can be called from synchronous contexts such as reqwest redirect policies.
+pub fn resolve_host_ips_blocking(
+    host: &str,
+    port: u16,
+    timeout_duration: Duration,
+) -> std::result::Result<Vec<IpAddr>, String> {
+    let normalized = normalize_host(host);
+    if let Some(ip) = parse_host_ip(&normalized) {
+        return Ok(vec![ip]);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = (normalized.as_str(), port)
+            .to_socket_addrs()
+            .map(|addrs| addrs.map(|addr| addr.ip()).collect::<Vec<_>>())
+            .map_err(|err| err.to_string());
+        let _ = tx.send(result);
+    });
+    match rx.recv_timeout(timeout_duration) {
+        Ok(Ok(ips)) if !ips.is_empty() => Ok(ips),
+        Ok(Ok(_)) => Err("DNS lookup returned no addresses".to_string()),
+        Ok(Err(err)) => Err(format!("DNS lookup failed: {err}")),
+        Err(_) => Err("DNS lookup timed out".to_string()),
     }
 }
 

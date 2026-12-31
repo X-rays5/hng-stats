@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as StdMutex};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 
@@ -25,5 +26,6 @@ pub struct AppState {
     pub live: Option<Arc<LiveHandle>>,
     pub push: Option<Arc<PushClient>>,
     pub sse_slots: Arc<Semaphore>,
+    pub sse_by_client: Arc<StdMutex<HashMap<String, usize>>>,
     pub query_slots: Arc<Semaphore>,
 }

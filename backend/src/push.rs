@@ -29,6 +29,7 @@ use crate::state::AppState;
 
 const PUSH_PAGE_SIZE: i64 = 1_000;
 const PUSH_MAX_PER_ENDPOINT: i64 = 64;
+const PUSH_MAX_PER_KEY_BATTLEFIELD: i64 = 4;
 const PUSH_MAX_TOTAL: i64 = 50_000;
 const PUSH_RECORD_SIZE: u32 = 4096;
 const PUSH_ENDPOINT_MAX_LEN: usize = 2048;
@@ -346,6 +347,19 @@ pub async fn upsert_subscription(
     .await
     .map_err(|e| anyhow!("push subscription lookup failed: {e}"))?;
     if existing.count == 0 {
+        let same_key: CountRow = diesel::sql_query(
+            "SELECT COUNT(*)::bigint AS count FROM push_subscriptions
+             WHERE p256dh = $1 AND auth = $2 AND battlefield_id = $3",
+        )
+        .bind::<Text, _>(p256dh)
+        .bind::<Text, _>(auth)
+        .bind::<Text, _>(battlefield_id)
+        .get_result(&mut conn)
+        .await
+        .map_err(|e| anyhow!("push subscription key lookup failed: {e}"))?;
+        if same_key.count >= PUSH_MAX_PER_KEY_BATTLEFIELD {
+            bail!("Too many subscriptions for this push key");
+        }
         let total: CountRow =
             diesel::sql_query("SELECT COUNT(*)::bigint AS count FROM push_subscriptions")
                 .get_result(&mut conn)
@@ -514,19 +528,19 @@ fn build_encrypted_push(
     auth_info.extend_from_slice(ephemeral_public_bytes);
 
     let hkdf_auth = Hkdf::<Sha256>::new(Some(&auth_secret), &shared_bytes[..]);
-    let mut ikm = [0u8; 32];
+    let mut ikm: [u8; 32] = Default::default();
     hkdf_auth
         .expand(&auth_info, &mut ikm)
         .map_err(|_| anyhow!("HKDF expand failed"))?;
 
-    let mut salt = [0u8; 16];
+    let mut salt: [u8; 16] = Default::default();
     fill_random(&mut salt)?;
     let hkdf_salt = Hkdf::<Sha256>::new(Some(&salt), &ikm);
-    let mut content_key = [0u8; 16];
+    let mut content_key: [u8; 16] = Default::default();
     hkdf_salt
         .expand(b"Content-Encoding: aes128gcm\0", &mut content_key)
         .map_err(|_| anyhow!("HKDF expand failed"))?;
-    let mut nonce = [0u8; 12];
+    let mut nonce: [u8; 12] = Default::default();
     hkdf_salt
         .expand(b"Content-Encoding: nonce\0", &mut nonce)
         .map_err(|_| anyhow!("HKDF expand failed"))?;
@@ -830,14 +844,14 @@ mod tests {
         auth_info.extend_from_slice(receiver_bytes);
         auth_info.extend_from_slice(sender_public_bytes);
         let hkdf_auth = Hkdf::<Sha256>::new(Some(&auth_secret), &shared.raw_secret_bytes()[..]);
-        let mut ikm = [0u8; 32];
+        let mut ikm: [u8; 32] = Default::default();
         hkdf_auth.expand(&auth_info, &mut ikm).unwrap();
         let hkdf_salt = Hkdf::<Sha256>::new(Some(salt), &ikm);
-        let mut content_key = [0u8; 16];
+        let mut content_key: [u8; 16] = Default::default();
         hkdf_salt
             .expand(b"Content-Encoding: aes128gcm\0", &mut content_key)
             .unwrap();
-        let mut nonce = [0u8; 12];
+        let mut nonce: [u8; 12] = Default::default();
         hkdf_salt
             .expand(b"Content-Encoding: nonce\0", &mut nonce)
             .unwrap();

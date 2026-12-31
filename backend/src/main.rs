@@ -133,9 +133,13 @@ fn redirect_policy() -> reqwest::redirect::Policy {
             .and_then(|u| u.host_str())
             .map(crate::net::normalize_host)
             .unwrap_or_default();
+        let previous_local = previous_host == "localhost"
+            || previous_host.ends_with(".localhost")
+            || previous_host.ends_with(".local");
+        let previous_loopback = crate::net::parse_host_ip(&previous_host)
+            .is_some_and(|previous| previous.is_loopback())
+            || crate::net::is_loopback_host(&previous_host);
         if let Some(ip) = crate::net::parse_host_ip(&normalized) {
-            let previous_loopback = crate::net::parse_host_ip(&previous_host)
-                .is_some_and(|previous| previous.is_loopback());
             if !crate::net::is_public_ip(ip) && !previous_loopback {
                 return attempt.error("redirect to non-public address");
             }
@@ -145,11 +149,21 @@ fn redirect_policy() -> reqwest::redirect::Policy {
             || normalized.ends_with(".internal")
             || normalized.ends_with(".home.arpa")
         {
-            let previous_local = previous_host == "localhost"
-                || previous_host.ends_with(".localhost")
-                || previous_host.ends_with(".local");
             if !previous_local {
                 return attempt.error("redirect to internal host");
+            }
+        } else {
+            let port = url.port_or_known_default().unwrap_or(443);
+            match crate::net::resolve_host_ips_blocking(&normalized, port, Duration::from_secs(2)) {
+                Ok(ips) => {
+                    if ips.iter().any(|ip| !crate::net::is_public_ip(*ip))
+                        && !previous_loopback
+                        && !previous_local
+                    {
+                        return attempt.error("redirect host resolves to non-public address");
+                    }
+                }
+                Err(_) => return attempt.error("redirect host could not be resolved"),
             }
         }
         attempt.follow()
@@ -196,6 +210,7 @@ async fn build_state(config: Config, live: Option<Arc<LiveHandle>>) -> Result<Ap
         live,
         push,
         sse_slots: Arc::new(tokio::sync::Semaphore::new(128)),
+        sse_by_client: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         query_slots: Arc::new(tokio::sync::Semaphore::new(32)),
     })
 }
@@ -264,13 +279,16 @@ async fn run_server() -> Result<()> {
     info!(port, "HTTP server listening");
     let shutdown = state.shutdown.clone();
     let shutdown_for_signal = shutdown.clone();
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            wait_for_signal().await;
-            shutdown_for_signal.cancel();
-        })
-        .await
-        .context("HTTP server error")?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        wait_for_signal().await;
+        shutdown_for_signal.cancel();
+    })
+    .await
+    .context("HTTP server error")?;
 
     let _ = scheduler.shutdown().await;
     shutdown.cancel();

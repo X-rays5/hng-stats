@@ -6,7 +6,7 @@ use tokio::time::Instant;
 use tracing::{info, warn};
 
 use crate::cache::Cache;
-use crate::chat::{IrcProbeResult, derive_irc_password, irc_channels_for_war, probe_irc_server};
+use crate::chat::{IrcProbeResult, probe_irc_server};
 use crate::geo::enrich_server_samples;
 use crate::hng::client::{
     HOSTING_CENTERS_TIMEOUT, HngClient, HngSession, HostingCenterInfoData, MonitorLoad,
@@ -973,68 +973,15 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         snapshot.wars.first().map(|war| war.name.as_str()),
     );
 
-    let mut war_channel_pairs: Vec<(String, i64, String)> = Vec::new();
-    let mut channels: Vec<String> = Vec::new();
-    for war in &snapshot.wars {
-        for (template_id, channel) in irc_channels_for_war(&war.id) {
-            channels.push(channel.clone());
-            war_channel_pairs.push((war.id.clone(), template_id, channel));
-        }
-    }
-
-    let irc_password = derive_irc_password(session.session_id, &session.session_key);
-    let nick = format!("u{}", session.player_id);
-    let user = session.player_id.to_string();
-    let self_nicks = vec![
-        nick.clone(),
-        session.gamertag.clone(),
-        session.gamertag.replace(' ', "_"),
-    ];
-    let join_channels = !channels.is_empty();
-
-    let irc_futures = opts.discovery.irc_servers.iter().map(|addr| {
-        let irc_password = irc_password.clone();
-        let nick = nick.clone();
-        let user = user.clone();
-        let self_nicks = self_nicks.clone();
-        let channels = channels.clone();
-        async move {
-            probe_irc_server(
-                addr,
-                &irc_password,
-                &nick,
-                &user,
-                &self_nicks,
-                &channels,
-                join_channels,
-            )
-            .await
-        }
-    });
+    let irc_futures = opts.discovery.irc_servers.iter().map(probe_irc_server);
     let irc_results: Vec<IrcProbeResult> = join_all(irc_futures).await;
 
-    let mut got_counts = false;
+    let chat_reachable = irc_results
+        .iter()
+        .any(|result| result.sample.status == "up");
     let mut irc_first_error: Option<String> = None;
     for result in &irc_results {
-        if result.sample.status == "up" {
-            if join_channels && !got_counts {
-                snapshot.irc.total_users = result.stats.total_users;
-                snapshot.irc.channels_formed = result.stats.channels_formed;
-                snapshot.irc.channel_counts = result.stats.channel_counts.clone();
-                for (war_id, template_id, channel) in &war_channel_pairs {
-                    if let Some(war) = snapshot.wars.iter_mut().find(|w| &w.id == war_id) {
-                        if let Some(faction) = war
-                            .factions
-                            .iter_mut()
-                            .find(|f| f.faction_template_id == *template_id)
-                        {
-                            faction.irc_online = result.stats.channel_counts.get(channel).copied();
-                        }
-                    }
-                }
-                got_counts = true;
-            }
-        } else if irc_first_error.is_none() {
+        if result.sample.status != "up" && irc_first_error.is_none() {
             irc_first_error = Some(
                 result
                     .sample
@@ -1070,12 +1017,9 @@ pub async fn collect_snapshot(opts: CollectOptions) -> Snapshot {
         snapshot.players_in_war = Some(faction_war_counts.iter().sum());
     }
 
-    if !channels.is_empty() && !got_counts {
+    if !chat_reachable && !opts.discovery.irc_servers.is_empty() {
         snapshot.irc.error =
             Some(irc_first_error.unwrap_or_else(|| "No chat server reachable".to_string()));
-    } else if channels.is_empty() {
-        snapshot.irc.error =
-            Some("No active war catalogue; chat faction channels unknown".to_string());
     }
 
     if let Some(slot) = opts.session.as_ref() {
