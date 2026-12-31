@@ -217,8 +217,7 @@ impl Resolve for PublicDnsResolver {
                     "host resolves to non-public address {bad}"
                 )));
             }
-            let addrs: Addrs =
-                Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
+            let addrs: Addrs = Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
             Ok(addrs)
         })
     }

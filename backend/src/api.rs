@@ -211,13 +211,12 @@ fn parse_time_range(
     // Only cache canonical preset hour ranges. Arbitrary fractional or custom
     // hour values would otherwise create unbounded Valkey cache keys.
     let rounded = hours.round();
-    let cache_key = if (hours - rounded).abs() < 1e-9
-        && HISTORY_CACHEABLE_HOURS.contains(&(rounded as i64))
-    {
-        Some(range_ms.to_string())
-    } else {
-        None
-    };
+    let cache_key =
+        if (hours - rounded).abs() < 1e-9 && HISTORY_CACHEABLE_HOURS.contains(&(rounded as i64)) {
+            Some(range_ms.to_string())
+        } else {
+            None
+        };
     Ok((now.saturating_sub(range_ms), now, cache_key))
 }
 
