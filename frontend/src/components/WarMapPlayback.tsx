@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Download, Maximize2, Minimize2, X } from "lucide-react";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useMapWheelZoom } from "@/hooks/useMapWheelZoom";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -36,6 +36,7 @@ import {
   zoomViewBy,
   type MapView,
 } from "@/lib/warMapViewport";
+import { downloadBlob, exportWarMapGif } from "@/lib/warMapExport";
 import { cn } from "@/lib/utils";
 
 const PLAYBACK_TERRITORY = buildTerritoryGeometry(PLAYBACK_BATTLEFIELDS);
@@ -70,12 +71,16 @@ export function WarMapPlayback({
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [aspect, setAspect] = useState(1);
   const [view, setView] = useState<MapView>(() => fitView(1));
   const [dragging, setDragging] = useState(false);
   const [mapWidth, setMapWidth] = useState(0);
   const mapRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<HTMLDivElement | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
   const { fullscreen, toggleFullscreen } = useFullscreen(widgetRef);
   const dragRef = useRef<{
     pointerId: number;
@@ -132,6 +137,11 @@ export function WarMapPlayback({
   );
 
   useEffect(() => {
+    exportAbortRef.current?.abort();
+    exportAbortRef.current = null;
+    setExporting(false);
+    setExportProgress(null);
+    setExportError(null);
     setIndex(0);
     setPlaying(false);
     setDragging(false);
@@ -140,6 +150,12 @@ export function WarMapPlayback({
     // Reset only when switching war; aspect changes are handled by the view effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [warId]);
+
+  useEffect(() => {
+    return () => {
+      exportAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (frames.length === 0) {
@@ -278,6 +294,46 @@ export function WarMapPlayback({
     if (frames.length < 2) return;
     if (currentIndex >= frames.length - 1) setIndex(0);
     setPlaying(true);
+  };
+
+  const handleExportGif = async () => {
+    if (exporting) {
+      exportAbortRef.current?.abort();
+      return;
+    }
+    if (frames.length < 2) return;
+
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
+    setExporting(true);
+    setExportError(null);
+    setExportProgress({ done: 0, total: frames.length });
+
+    try {
+      const frameDelayMs = Math.max(40, Math.round(BASE_FRAME_MS / speed));
+      const blob = await exportWarMapGif({
+        warId,
+        frames,
+        palette,
+        frameDelayMs,
+        onProgress: (done, total) => setExportProgress({ done, total }),
+        signal: controller.signal,
+      });
+      const safeWarId = warId.replace(/[^a-zA-Z0-9_-]/g, "");
+      downloadBlob(blob, `warmap-${safeWarId || "history"}.gif`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        // User cancelled export.
+      } else {
+        setExportError(err instanceof Error ? err.message : "Failed to export GIF.");
+      }
+    } finally {
+      if (exportAbortRef.current === controller) {
+        exportAbortRef.current = null;
+        setExporting(false);
+        setExportProgress(null);
+      }
+    }
   };
 
   return (
@@ -499,17 +555,57 @@ export function WarMapPlayback({
           <span className="hidden font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase sm:inline">
             Scroll to zoom // drag to pan
           </span>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
-            title={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
-            className="ml-auto inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--text)] uppercase hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-          >
-            {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
-          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={!exporting && frames.length < 2}
+              onClick={handleExportGif}
+              aria-label={exporting ? "Cancel GIF export" : "Export war map animation as GIF"}
+              title={
+                exporting
+                  ? "Cancel GIF export"
+                  : `Export war map animation as GIF at ${speed}x speed`
+              }
+              className={cn(
+                "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] uppercase disabled:cursor-not-allowed disabled:opacity-40",
+                exporting
+                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
+              )}
+            >
+              {exporting ? (
+                <>
+                  <X className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">
+                    {exportProgress
+                      ? `Cancel ${Math.round((exportProgress.done / Math.max(1, exportProgress.total)) * 100)}%`
+                      : "Cancel"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export GIF</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
+              title={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--text)] uppercase hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+            >
+              {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
+            </button>
+          </div>
         </div>
+        {exportError ? (
+          <div className="border-t border-[var(--border)] pt-2 font-mono text-[10px] font-bold tracking-[0.04em] text-[#ef4444] uppercase">
+            Export failed: {exportError}
+          </div>
+        ) : null}
       </div>
     </div>
   );
