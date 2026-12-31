@@ -39,8 +39,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const PLAYBACK_TERRITORY = buildTerritoryGeometry(PLAYBACK_BATTLEFIELDS);
-const BASE_FRAME_MS = 850;
-const SPEED_OPTIONS = [0.5, 1, 2, 4, 8, 16];
+const BASE_FRAME_MS = 283;
+const SPEED_OPTIONS = [0.5, 1, 2, 4];
 
 interface WarMapPlaybackProps {
   warId: string;
