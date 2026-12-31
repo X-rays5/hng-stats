@@ -127,20 +127,8 @@ fn redirect_policy() -> reqwest::redirect::Policy {
             return attempt.error("redirect missing host");
         };
         let normalized = crate::net::normalize_host(host);
-        let previous_host = attempt
-            .previous()
-            .first()
-            .and_then(|u| u.host_str())
-            .map(crate::net::normalize_host)
-            .unwrap_or_default();
-        let previous_local = previous_host == "localhost"
-            || previous_host.ends_with(".localhost")
-            || previous_host.ends_with(".local");
-        let previous_loopback = crate::net::parse_host_ip(&previous_host)
-            .is_some_and(|previous| previous.is_loopback())
-            || crate::net::is_loopback_host(&previous_host);
         if let Some(ip) = crate::net::parse_host_ip(&normalized) {
-            if !crate::net::is_public_ip(ip) && !previous_loopback {
+            if !crate::net::is_public_ip(ip) {
                 return attempt.error("redirect to non-public address");
             }
         } else if normalized == "localhost"
@@ -148,23 +136,12 @@ fn redirect_policy() -> reqwest::redirect::Policy {
             || normalized.ends_with(".local")
             || normalized.ends_with(".internal")
             || normalized.ends_with(".home.arpa")
+            || matches!(
+                normalized.as_str(),
+                "localhost.localdomain" | "ip6-localhost" | "ip6-loopback"
+            )
         {
-            if !previous_local {
-                return attempt.error("redirect to internal host");
-            }
-        } else {
-            let port = url.port_or_known_default().unwrap_or(443);
-            match crate::net::resolve_host_ips_blocking(&normalized, port, Duration::from_secs(2)) {
-                Ok(ips) => {
-                    if ips.iter().any(|ip| !crate::net::is_public_ip(*ip))
-                        && !previous_loopback
-                        && !previous_local
-                    {
-                        return attempt.error("redirect host resolves to non-public address");
-                    }
-                }
-                Err(_) => return attempt.error("redirect host could not be resolved"),
-            }
+            return attempt.error("redirect to internal host");
         }
         attempt.follow()
     })
@@ -175,6 +152,7 @@ async fn build_http_client() -> Result<reqwest::Client> {
         .user_agent("hng-stats/0.1")
         .connect_timeout(Duration::from_secs(6))
         .timeout(Duration::from_secs(15))
+        .dns_resolver(Arc::new(crate::net::PublicDnsResolver))
         .redirect(redirect_policy())
         .build()
         .context("failed to build HTTP client")

@@ -50,6 +50,8 @@ const MAX_RANGE_HOURS: f64 = (MAX_RANGE_DAYS * 24) as f64;
 const MAX_RANGE_MS: i64 = MAX_RANGE_DAYS * 24 * 3600 * 1000;
 const MAX_FUTURE_MS: i64 = 24 * 3600 * 1000;
 const HISTORY_CACHE_TTL: u64 = 90;
+const HISTORY_LIMIT_PER_MINUTE: u64 = 60;
+const HISTORY_CACHEABLE_HOURS: &[i64] = &[1, 6, 12, 24, 48, 72, 168, 720, 2160, 4320, 8760];
 const PUSH_SUBSCRIBE_LIMIT_PER_MINUTE: u64 = 60;
 const PUSH_SUBSCRIBE_CLIENT_LIMIT_PER_MINUTE: u64 = 30;
 const PUSH_SUBSCRIBE_GLOBAL_LIMIT_PER_MINUTE: u64 = 120;
@@ -73,26 +75,40 @@ fn parse_ip_header(raw: &str) -> Option<String> {
     raw.trim().parse::<IpAddr>().ok().map(|ip| ip.to_string())
 }
 
+fn is_trusted_proxy_ip(ip: IpAddr) -> bool {
+    !crate::net::is_public_ip(ip)
+}
+
 fn client_address_from_parts(parts: &Parts) -> String {
-    if let Some(value) = parts
-        .headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-    {
-        if let Some(ip) = value.split(',').find_map(parse_ip_header) {
+    let peer_ip = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| addr.ip());
+    let trust_proxy_headers = peer_ip.is_some_and(is_trusted_proxy_ip);
+    if trust_proxy_headers {
+        // Use the rightmost valid entry in X-Forwarded-For because the reverse
+        // proxy appends the real client IP on the right; leftmost entries are
+        // attacker-controlled.
+        if let Some(value) = parts
+            .headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok())
+        {
+            if let Some(ip) = value.rsplit(',').find_map(parse_ip_header) {
+                return ip;
+            }
+        }
+        if let Some(ip) = parts
+            .headers
+            .get("x-real-ip")
+            .and_then(|value| value.to_str().ok())
+            .and_then(parse_ip_header)
+        {
             return ip;
         }
     }
-    if let Some(ip) = parts
-        .headers
-        .get("x-real-ip")
-        .and_then(|value| value.to_str().ok())
-        .and_then(parse_ip_header)
-    {
-        return ip;
-    }
-    if let Some(ConnectInfo(addr)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
-        return addr.ip().to_string();
+    if let Some(ip) = peer_ip {
+        return ip.to_string();
     }
     "unknown".to_string()
 }
@@ -192,9 +208,16 @@ fn parse_time_range(
     if range_ms <= 0 || range_ms > MAX_RANGE_MS {
         return Err(invalid_range());
     }
-    // Only cache whole-hour spans. Arbitrary fractional hours would otherwise
-    // create an unbounded number of distinct Valkey cache keys.
-    let cache_key = ((hours - hours.round()).abs() < 1e-9).then(|| range_ms.to_string());
+    // Only cache canonical preset hour ranges. Arbitrary fractional or custom
+    // hour values would otherwise create unbounded Valkey cache keys.
+    let rounded = hours.round();
+    let cache_key = if (hours - rounded).abs() < 1e-9
+        && HISTORY_CACHEABLE_HOURS.contains(&(rounded as i64))
+    {
+        Some(range_ms.to_string())
+    } else {
+        None
+    };
     Ok((now.saturating_sub(range_ms), now, cache_key))
 }
 
@@ -407,8 +430,29 @@ async fn latest(State(state): State<AppState>) -> Response {
 
 async fn history(
     State(state): State<AppState>,
+    ClientAddress(client): ClientAddress,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
+    if !state.cache.url().is_empty() {
+        let client_digest = Sha256::digest(client.as_bytes());
+        let limit_key = format!(
+            "hng-stats:history:rl:{}",
+            URL_SAFE_NO_PAD.encode(client_digest)
+        );
+        match state
+            .cache
+            .rate_limit_allow(&limit_key, 60, HISTORY_LIMIT_PER_MINUTE)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many history requests");
+            }
+            Err(err) => {
+                warn!(error = %err, "History rate limiter unavailable; continuing");
+            }
+        }
+    }
     let (from, to, hours_opt) = match parse_time_range(&params) {
         Ok(range) => range,
         Err(response) => return response,
@@ -943,6 +987,13 @@ async fn refresh(State(state): State<AppState>, headers: HeaderMap) -> Response 
 }
 
 async fn events(State(state): State<AppState>, ClientAddress(client): ClientAddress) -> Response {
+    let Some(client_guard) = SsePerClientGuard::try_acquire(
+        state.sse_by_client.clone(),
+        client,
+        SSE_MAX_CLIENTS_PER_CLIENT,
+    ) else {
+        return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many event subscribers");
+    };
     let permit = match state.sse_slots.clone().try_acquire_owned() {
         Ok(permit) => permit,
         Err(_) => {
@@ -951,13 +1002,6 @@ async fn events(State(state): State<AppState>, ClientAddress(client): ClientAddr
                 "Too many event subscribers",
             );
         }
-    };
-    let Some(client_guard) = SsePerClientGuard::try_acquire(
-        state.sse_by_client.clone(),
-        client,
-        SSE_MAX_CLIENTS_PER_CLIENT,
-    ) else {
-        return json_error(StatusCode::TOO_MANY_REQUESTS, "Too many event subscribers");
     };
     let rx = state.events.subscribe();
     let shutdown = state.shutdown.clone();
@@ -1118,12 +1162,54 @@ mod tests {
     }
 
     #[test]
-    fn fractional_hours_are_not_cached() {
+    fn fractional_and_non_preset_hours_are_not_cached() {
         let one = parse_time_range(&params(&[("hours", "1")])).unwrap();
+        let day = parse_time_range(&params(&[("hours", "24")])).unwrap();
+        let custom_whole = parse_time_range(&params(&[("hours", "17")])).unwrap();
         let one_and_half = parse_time_range(&params(&[("hours", "1.5")])).unwrap();
         assert_eq!(one.2, Some("3600000".to_string()));
+        assert_eq!(day.2, Some("86400000".to_string()));
+        assert_eq!(custom_whole.2, None);
         assert_eq!(one_and_half.2, None);
         assert_eq!(one_and_half.0 + 5_400_000, one_and_half.1);
+    }
+
+    #[test]
+    fn client_address_ignores_spoofed_headers_from_public_peer() {
+        let req = Request::builder()
+            .uri("/api/events")
+            .header("x-forwarded-for", "1.2.3.4")
+            .header("x-real-ip", "5.6.7.8")
+            .extension(ConnectInfo(SocketAddr::from(([8, 8, 8, 8], 12345))))
+            .body(())
+            .unwrap();
+        let (parts, _) = req.into_parts();
+        assert_eq!(client_address_from_parts(&parts), "8.8.8.8");
+    }
+
+    #[test]
+    fn client_address_uses_rightmost_xff_from_trusted_proxy() {
+        let req = Request::builder()
+            .uri("/api/events")
+            .header("x-forwarded-for", "1.2.3.4, 203.0.113.9")
+            .header("x-real-ip", "5.6.7.8")
+            .extension(ConnectInfo(SocketAddr::from(([172, 18, 0, 5], 12345))))
+            .body(())
+            .unwrap();
+        let (parts, _) = req.into_parts();
+        assert_eq!(client_address_from_parts(&parts), "203.0.113.9");
+    }
+
+    #[test]
+    fn client_address_uses_x_real_ip_from_trusted_proxy_without_xff() {
+        let req = Request::builder()
+            .uri("/api/events")
+            .header("x-real-ip", "203.0.113.10")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 12345))))
+            .body(())
+            .unwrap();
+        let (parts, _) = req.into_parts();
+        assert_eq!(client_address_from_parts(&parts), "203.0.113.10");
     }
 
     #[test]

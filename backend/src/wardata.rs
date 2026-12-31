@@ -528,8 +528,12 @@ async fn fetch_bytes(client: &reqwest::Client, url: &str, max_bytes: usize) -> R
             bail!("response from {url} exceeds {max_bytes} bytes");
         }
     }
-    let mut bytes =
-        Vec::with_capacity(response.content_length().unwrap_or(0).min(max_bytes as u64) as usize);
+    let initial_cap = response
+        .content_length()
+        .unwrap_or(0)
+        .min(max_bytes as u64)
+        .min(64 * 1024) as usize;
+    let mut bytes = Vec::with_capacity(initial_cap);
     let read = tokio::time::timeout(FETCH_TIMEOUT, async {
         while let Some(chunk) = response
             .chunk()

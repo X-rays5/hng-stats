@@ -30,6 +30,7 @@ use crate::state::AppState;
 const PUSH_PAGE_SIZE: i64 = 1_000;
 const PUSH_MAX_PER_ENDPOINT: i64 = 64;
 const PUSH_MAX_PER_KEY_BATTLEFIELD: i64 = 4;
+const PUSH_MAX_PER_KEY_TOTAL: i64 = 64;
 const PUSH_MAX_TOTAL: i64 = 50_000;
 const PUSH_RECORD_SIZE: u32 = 4096;
 const PUSH_ENDPOINT_MAX_LEN: usize = 2048;
@@ -358,6 +359,18 @@ pub async fn upsert_subscription(
         .await
         .map_err(|e| anyhow!("push subscription key lookup failed: {e}"))?;
         if same_key.count >= PUSH_MAX_PER_KEY_BATTLEFIELD {
+            bail!("Too many subscriptions for this push key");
+        }
+        let same_key_total: CountRow = diesel::sql_query(
+            "SELECT COUNT(*)::bigint AS count FROM push_subscriptions
+             WHERE p256dh = $1 AND auth = $2",
+        )
+        .bind::<Text, _>(p256dh)
+        .bind::<Text, _>(auth)
+        .get_result(&mut conn)
+        .await
+        .map_err(|e| anyhow!("push subscription total key lookup failed: {e}"))?;
+        if same_key_total.count >= PUSH_MAX_PER_KEY_TOTAL {
             bail!("Too many subscriptions for this push key");
         }
         let total: CountRow =

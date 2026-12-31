@@ -1,6 +1,7 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use anyhow::{Context, Result, anyhow, bail};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{Duration, Instant, timeout, timeout_at};
@@ -174,30 +175,52 @@ pub async fn lookup_host_ips(
     }
 }
 
-/// Resolve a host to all IP addresses using a bounded background thread so it
-/// can be called from synchronous contexts such as reqwest redirect policies.
-pub fn resolve_host_ips_blocking(
-    host: &str,
-    port: u16,
-    timeout_duration: Duration,
-) -> std::result::Result<Vec<IpAddr>, String> {
-    let normalized = normalize_host(host);
-    if let Some(ip) = parse_host_ip(&normalized) {
-        return Ok(vec![ip]);
-    }
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let result = (normalized.as_str(), port)
-            .to_socket_addrs()
-            .map(|addrs| addrs.map(|addr| addr.ip()).collect::<Vec<_>>())
-            .map_err(|err| err.to_string());
-        let _ = tx.send(result);
-    });
-    match rx.recv_timeout(timeout_duration) {
-        Ok(Ok(ips)) if !ips.is_empty() => Ok(ips),
-        Ok(Ok(_)) => Err("DNS lookup returned no addresses".to_string()),
-        Ok(Err(err)) => Err(format!("DNS lookup failed: {err}")),
-        Err(_) => Err("DNS lookup timed out".to_string()),
+/// Async `reqwest::dns::Resolve` implementation that enforces public-only IP
+/// resolution at actual connection time, eliminating both TOCTOU DNS rebinding
+/// between redirect validation and connect and unbounded DNS lookup threads.
+#[derive(Debug, Default)]
+pub struct PublicDnsResolver;
+
+impl Resolve for PublicDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = normalize_host(name.as_str());
+        Box::pin(async move {
+            if host.is_empty()
+                || host == "localhost"
+                || host.ends_with(".localhost")
+                || host.ends_with(".local")
+                || host.ends_with(".internal")
+                || host.ends_with(".home.arpa")
+                || matches!(
+                    host.as_str(),
+                    "localhost.localdomain" | "ip6-localhost" | "ip6-loopback"
+                )
+            {
+                return Err(Box::<dyn std::error::Error + Send + Sync>::from(
+                    "refusing to resolve internal hostname",
+                ));
+            }
+            if let Some(ip) = parse_host_ip(&host) {
+                if !is_public_ip(ip) {
+                    return Err(Box::<dyn std::error::Error + Send + Sync>::from(
+                        "refusing to connect to non-public address",
+                    ));
+                }
+                let addrs: Addrs = Box::new(std::iter::once(SocketAddr::new(ip, 0)));
+                return Ok(addrs);
+            }
+            let ips = lookup_host_ips(&host, 0, Duration::from_secs(5))
+                .await
+                .map_err(Box::<dyn std::error::Error + Send + Sync>::from)?;
+            if let Some(bad) = ips.iter().find(|ip| !is_public_ip(**ip)) {
+                return Err(Box::<dyn std::error::Error + Send + Sync>::from(format!(
+                    "host resolves to non-public address {bad}"
+                )));
+            }
+            let addrs: Addrs =
+                Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
+            Ok(addrs)
+        })
     }
 }
 
