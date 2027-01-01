@@ -137,7 +137,7 @@ impl PushClient {
         let subject = subject
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .unwrap_or("mailto:admin@sunrise.scheenen.dev")
+            .unwrap_or("mailto:admin@localhost")
             .to_string();
         // Re-validate the stored endpoint at send time as defense in depth.
         let http = match reqwest::Client::builder()

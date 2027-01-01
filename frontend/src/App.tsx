@@ -43,8 +43,6 @@ const StatusView = lazy(() =>
 
 const VIEWS: View[] = ["overview", "war", "advisor", "armory", "activity", "currency", "servers"];
 
-const SITE_URL = "https://sunrise.scheenen.dev";
-
 type MetaKey = View | ArmorySection;
 
 const VIEW_META: Record<MetaKey, { title: string; description: string }> = {
@@ -251,14 +249,17 @@ export default function App() {
     const metaKey: MetaKey = view === "armory" ? armorySection : view;
     const meta = VIEW_META[metaKey];
     const path = canonicalPathForView(view, armorySection);
-    const url = `${SITE_URL}${path === "/" ? "/" : path}`;
+    const origin = window.location.origin;
+    const url = `${origin}${path === "/" ? "/" : path}`;
     document.title = meta.title;
     setMetaContent("meta-description", meta.description);
     setMetaContent("og-title", meta.title);
     setMetaContent("og-description", meta.description);
     setMetaContent("og-url", url);
+    setMetaContent("og-image", `${origin}/icons/icon-512.png`);
     setMetaContent("twitter-title", meta.title);
     setMetaContent("twitter-description", meta.description);
+    setMetaContent("twitter-image", `${origin}/icons/icon-512.png`);
     const canonical = document.getElementById("canonical-link");
     if (canonical) canonical.setAttribute("href", url);
     if (view === "armory") {

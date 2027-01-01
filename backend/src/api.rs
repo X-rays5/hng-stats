@@ -1,6 +1,6 @@
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Query, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -234,6 +234,132 @@ async fn query_slot(state: &AppState) -> Result<tokio::sync::OwnedSemaphorePermi
         .clone()
         .try_acquire_owned()
         .map_err(|_| json_error(StatusCode::TOO_MANY_REQUESTS, "Too many requests"))
+}
+
+fn request_origin(headers: &HeaderMap, uri: &Uri) -> String {
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 255
+                && value.chars().all(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_')
+                })
+        })
+        .map(str::to_string)
+        .or_else(|| uri.authority().map(|authority| authority.to_string()))
+        .unwrap_or_else(|| "localhost".to_string());
+    let proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| matches!(*value, "http" | "https"))
+        .or_else(|| {
+            headers
+                .get("x-forwarded-scheme")
+                .and_then(|value| value.to_str().ok())
+                .map(str::trim)
+                .filter(|value| matches!(*value, "http" | "https"))
+        })
+        .or_else(|| {
+            uri.scheme_str()
+                .filter(|value| matches!(*value, "http" | "https"))
+        })
+        .unwrap_or("http");
+    format!("{proto}://{host}")
+}
+
+async fn robots_txt(headers: HeaderMap, uri: Uri) -> Response {
+    let origin = request_origin(&headers, &uri);
+    let body =
+        format!("User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: {origin}/sitemap.xml\n");
+    (
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+async fn sitemap_xml(headers: HeaderMap, uri: Uri) -> Response {
+    let origin = request_origin(&headers, &uri);
+    let today = chrono::Utc::now().format("%Y-%m-%d");
+    let paths = [
+        "/",
+        "/war/overview",
+        "/war/map",
+        "/war/trends",
+        "/war/history",
+        "/war/logistics",
+        "/advisor/board",
+        "/advisor/commitments",
+        "/advisor/manual",
+        "/assault-teams",
+        "/weapons",
+        "/vehicles",
+        "/activity",
+        "/currency",
+        "/servers",
+    ];
+    let mut body = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+    );
+    for path in paths {
+        body.push_str(&format!(
+            "  <url>\n    <loc>{origin}{path}</loc>\n    <lastmod>{today}</lastmod>\n  </url>\n"
+        ));
+    }
+    body.push_str("</urlset>\n");
+    (
+        [
+            (header::CONTENT_TYPE, "application/xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+async fn ard_json(headers: HeaderMap, uri: Uri) -> Response {
+    let origin = request_origin(&headers, &uri);
+    let host = origin.split("://").nth(1).unwrap_or("localhost");
+    let body = json!({
+        "specVersion": "0.91",
+        "entries": [
+            {
+                "identifier": format!("urn:air:{host}:hng-stats:web"),
+                "displayName": "HNG // Stats",
+                "type": "application/agent-skills+md",
+                "url": format!("{origin}/llms.txt"),
+                "description": "Live Heroes & Generals war telemetry dashboard, interactive war map, war history, assault-team catalogue, weapons and vehicles catalogues, and assault deployment advisor.",
+                "capabilities": ["WarStats", "WarMap", "AssaultTeamsCatalogue", "WeaponsCatalogue", "VehiclesCatalogue", "DeploymentAdvisor"],
+                "representativeQueries": [
+                    "Show live Heroes & Generals war stats and faction standings",
+                    "Open the interactive Heroes & Generals war map",
+                    "Show Heroes & Generals assault team vision, stats, and resupply costs",
+                    "Compare Heroes & Generals weapon damage, DPS, TTK, and ammo stats",
+                    "Show Heroes & Generals vehicle hit points, speed, mounted weapons, and repair costs",
+                    "Which assault battles should I deploy my ATs to?",
+                    "Show recent war history and victory point trends",
+                    "Check live server status and players online"
+                ]
+            }
+        ]
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
 }
 
 async fn health() -> Json<Value> {
@@ -1131,6 +1257,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/config", get(runtime_config))
         .route("/api/wardata", get(wardata_asset))
         .route("/api/armory", get(armory_asset))
+        .route("/robots.txt", get(robots_txt))
+        .route("/sitemap.xml", get(sitemap_xml))
+        .route("/.well-known/ard.json", get(ard_json))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
