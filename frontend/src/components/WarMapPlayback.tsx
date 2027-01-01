@@ -36,7 +36,13 @@ import {
   zoomViewBy,
   type MapView,
 } from "@/lib/warMapViewport";
-import { downloadBlob, exportWarMapGif } from "@/lib/warMapExport";
+import {
+  downloadBlob,
+  exportWarMapGif,
+  exportWarMapVideo,
+  GIF_EXPORT_SIZE,
+  VIDEO_EXPORT_SIZE,
+} from "@/lib/warMapExport";
 import { cn } from "@/lib/utils";
 
 const PLAYBACK_TERRITORY = buildTerritoryGeometry(PLAYBACK_BATTLEFIELDS);
@@ -71,7 +77,7 @@ export function WarMapPlayback({
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [exporting, setExporting] = useState(false);
+  const [exportMode, setExportMode] = useState<"gif" | "video" | null>(null);
   const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [aspect, setAspect] = useState(1);
@@ -139,7 +145,7 @@ export function WarMapPlayback({
   useEffect(() => {
     exportAbortRef.current?.abort();
     exportAbortRef.current = null;
-    setExporting(false);
+    setExportMode(null);
     setExportProgress(null);
     setExportError(null);
     setIndex(0);
@@ -296,41 +302,61 @@ export function WarMapPlayback({
     setPlaying(true);
   };
 
-  const handleExportGif = async () => {
-    if (exporting) {
+  const exporting = exportMode !== null;
+
+  const handleExport = async (mode: "gif" | "video") => {
+    if (exportMode === mode) {
       exportAbortRef.current?.abort();
       return;
     }
-    if (frames.length < 2) return;
+    if (exportMode !== null || frames.length < 2) return;
 
     const controller = new AbortController();
     exportAbortRef.current = controller;
-    setExporting(true);
+    setExportMode(mode);
     setExportError(null);
     setExportProgress({ done: 0, total: frames.length });
 
     try {
       const frameDelayMs = Math.max(40, Math.round(BASE_FRAME_MS / speed));
-      const blob = await exportWarMapGif({
-        warId,
-        frames,
-        palette,
-        frameDelayMs,
-        onProgress: (done, total) => setExportProgress({ done, total }),
-        signal: controller.signal,
-      });
-      const safeWarId = warId.replace(/[^a-zA-Z0-9_-]/g, "");
-      downloadBlob(blob, `warmap-${safeWarId || "history"}.gif`);
+      const safeWarId = warId.replace(/[^a-zA-Z0-9_-]/g, "") || "history";
+      if (mode === "gif") {
+        const blob = await exportWarMapGif({
+          warId,
+          frames,
+          palette,
+          frameDelayMs,
+          size: GIF_EXPORT_SIZE,
+          onProgress: (done, total) => setExportProgress({ done, total }),
+          signal: controller.signal,
+        });
+        downloadBlob(blob, `warmap-${safeWarId}.gif`);
+      } else {
+        const result = await exportWarMapVideo({
+          warId,
+          frames,
+          palette,
+          frameDelayMs,
+          size: VIDEO_EXPORT_SIZE,
+          onProgress: (done, total) => setExportProgress({ done, total }),
+          signal: controller.signal,
+        });
+        downloadBlob(result.blob, `warmap-${safeWarId}.${result.ext}`);
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         // User cancelled export.
       } else {
-        setExportError(err instanceof Error ? err.message : "Failed to export GIF.");
+        setExportError(
+          err instanceof Error
+            ? err.message
+            : `Failed to export ${mode === "gif" ? "GIF" : "video"}.`,
+        );
       }
     } finally {
       if (exportAbortRef.current === controller) {
         exportAbortRef.current = null;
-        setExporting(false);
+        setExportMode(null);
         setExportProgress(null);
       }
     }
@@ -558,22 +584,22 @@ export function WarMapPlayback({
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <button
               type="button"
-              disabled={!exporting && frames.length < 2}
-              onClick={handleExportGif}
-              aria-label={exporting ? "Cancel GIF export" : "Export war map animation as GIF"}
+              disabled={frames.length < 2 || (exporting && exportMode !== "gif")}
+              onClick={() => handleExport("gif")}
+              aria-label={exportMode === "gif" ? "Cancel GIF export" : "Export war map animation as 1080p GIF"}
               title={
-                exporting
+                exportMode === "gif"
                   ? "Cancel GIF export"
-                  : `Export war map animation as GIF at ${speed}x speed`
+                  : `Export war map animation as 1080p GIF at ${speed}x speed`
               }
               className={cn(
                 "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] uppercase disabled:cursor-not-allowed disabled:opacity-40",
-                exporting
+                exportMode === "gif"
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
               )}
             >
-              {exporting ? (
+              {exportMode === "gif" ? (
                 <>
                   <X className="h-3.5 w-3.5" />
                   <span className="tabular-nums">
@@ -585,7 +611,40 @@ export function WarMapPlayback({
               ) : (
                 <>
                   <Download className="h-3.5 w-3.5" />
-                  <span>Export GIF</span>
+                  <span>GIF</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={frames.length < 2 || (exporting && exportMode !== "video")}
+              onClick={() => handleExport("video")}
+              aria-label={exportMode === "video" ? "Cancel video export" : "Export war map animation as 4K MP4 video"}
+              title={
+                exportMode === "video"
+                  ? "Cancel video export"
+                  : `Export war map animation as 4K MP4 video at ${speed}x speed`
+              }
+              className={cn(
+                "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] uppercase disabled:cursor-not-allowed disabled:opacity-40",
+                exportMode === "video"
+                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
+              )}
+            >
+              {exportMode === "video" ? (
+                <>
+                  <X className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">
+                    {exportProgress
+                      ? `Cancel ${Math.round((exportProgress.done / Math.max(1, exportProgress.total)) * 100)}%`
+                      : "Cancel"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>MP4</span>
                 </>
               )}
             </button>

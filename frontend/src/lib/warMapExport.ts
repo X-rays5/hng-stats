@@ -18,7 +18,8 @@ import {
   factionColor,
 } from "@/lib/warMap";
 
-const DEFAULT_EXPORT_SIZE = 1080;
+export const GIF_EXPORT_SIZE = 1080;
+export const VIDEO_EXPORT_SIZE = 2160;
 const FINAL_FRAME_HOLD_MS = 1800;
 const MONO_FONT = '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -30,6 +31,11 @@ export interface ExportWarMapGifOptions {
   size?: number;
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
+}
+
+export interface ExportWarMapVideoResult {
+  blob: Blob;
+  ext: "mp4" | "webm";
 }
 
 interface ThemeColors {
@@ -120,39 +126,63 @@ function yieldToMain(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function createYielder(intervalMs = 16) {
+  let lastYield = performance.now();
+  return async () => {
+    const now = performance.now();
+    if (now - lastYield >= intervalMs) {
+      await yieldToMain();
+      lastYield = performance.now();
+    }
+  };
+}
+
+function createPrerenderedCanvas(img: HTMLImageElement, size: number): HTMLCanvasElement {
+  const offscreen = document.createElement("canvas");
+  offscreen.width = size;
+  offscreen.height = size;
+  const offCtx = offscreen.getContext("2d");
+  if (offCtx) {
+    offCtx.imageSmoothingEnabled = true;
+    offCtx.imageSmoothingQuality = "high";
+    offCtx.drawImage(img, 0, 0, size, size);
+  }
+  return offscreen;
+}
+
 function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) {
     throw new DOMException("Export cancelled", "AbortError");
   }
 }
 
-export async function exportWarMapGif({
-  frames,
-  palette,
-  frameDelayMs,
-  size = DEFAULT_EXPORT_SIZE,
-  onProgress,
-  signal,
-}: ExportWarMapGifOptions): Promise<Blob> {
-  if (frames.length === 0) {
-    throw new Error("No war map frames available to export.");
-  }
+interface WarMapCanvasRenderer {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  size: number;
+  renderFrame: (frame: WarMapHistoryFrame, index: number, total: number) => void;
+}
+
+async function createWarMapRenderer(
+  palette: Palette,
+  size: number,
+  willReadFrequently: boolean,
+  signal?: AbortSignal,
+): Promise<WarMapCanvasRenderer> {
+  const [backgroundImg, waterImg] = await Promise.all([
+    loadImage("/warmap-background.webp"),
+    loadImage("/warmap-water.webp"),
+  ]);
 
   throwIfAborted(signal);
 
-  const [{ GIFEncoder, quantize, applyPalette }, backgroundImg, waterImg] =
-    await Promise.all([
-      import("gifenc"),
-      loadImage("/warmap-background.webp"),
-      loadImage("/warmap-water.webp"),
-    ]);
-
-  throwIfAborted(signal);
+  const backgroundCanvas = createPrerenderedCanvas(backgroundImg, size);
+  const waterCanvas = createPrerenderedCanvas(waterImg, size);
 
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const ctx = canvas.getContext("2d", { willReadFrequently });
   if (!ctx) {
     throw new Error("Canvas 2D context is unavailable.");
   }
@@ -166,13 +196,7 @@ export async function exportWarMapGif({
   const markerScale = 1;
   const badgeMargin = Math.round(size * 0.018);
 
-  const gif = GIFEncoder();
-  const total = frames.length;
-
-  for (let i = 0; i < total; i++) {
-    throwIfAborted(signal);
-
-    const frame = frames[i];
+  const renderFrame = (frame: WarMapHistoryFrame, i: number, total: number) => {
     const frameMap = frame.warMap;
     const ownerByBattlefield = buildOwnerByBattlefield(undefined, frameMap);
     const skirmishRows = buildSkirmishRows(frameMap?.skirmishes, PLAYBACK_BATTLEFIELDS);
@@ -195,8 +219,8 @@ export async function exportWarMapGif({
 
     ctx.scale(scale, scale);
 
-    // Base map image
-    ctx.drawImage(backgroundImg, 0, 0, MAP_SIZE, MAP_SIZE);
+    // Base map image (pre-scaled once at export resolution)
+    ctx.drawImage(backgroundCanvas, 0, 0, MAP_SIZE, MAP_SIZE);
 
     // Territory Voronoi overlay
     ctx.save();
@@ -212,8 +236,8 @@ export async function exportWarMapGif({
     }
     ctx.restore();
 
-    // Water overlay
-    ctx.drawImage(waterImg, 0, 0, MAP_SIZE, MAP_SIZE);
+    // Water overlay (pre-scaled once at export resolution)
+    ctx.drawImage(waterCanvas, 0, 0, MAP_SIZE, MAP_SIZE);
 
     // Connections layer
     for (const connection of connectionPaths) {
@@ -453,8 +477,174 @@ export async function exportWarMapGif({
       theme,
       size,
     );
+  };
 
-    const { data } = ctx.getImageData(0, 0, size, size);
+  return { canvas, ctx, size, renderFrame };
+}
+
+async function encodeGifWithWorkers(
+  renderer: WarMapCanvasRenderer,
+  frames: WarMapHistoryFrame[],
+  frameDelayMs: number,
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const { GIFEncoder } = await import("gifenc");
+  const total = frames.length;
+  const size = renderer.size;
+  const gif = GIFEncoder();
+
+  const concurrency = Math.max(
+    1,
+    Math.min(4, (typeof navigator !== "undefined" ? navigator.hardwareConcurrency : 2) || 2, total),
+  );
+
+  type EncodedFrame = {
+    palette: number[][];
+    indexed: Uint8Array;
+  };
+
+  const workers: Worker[] = [];
+  const idleWorkers: Worker[] = [];
+  const completed = new Map<number, EncodedFrame>();
+  let nextToRender = 0;
+  let nextToWrite = 0;
+  let doneCount = 0;
+  let failed: unknown = null;
+  let resolveAll!: () => void;
+  let rejectAll!: (err: unknown) => void;
+
+  const finished = new Promise<void>((resolve, reject) => {
+    resolveAll = resolve;
+    rejectAll = reject;
+  });
+
+  const cleanup = () => {
+    for (const worker of workers) {
+      worker.terminate();
+    }
+    workers.length = 0;
+    idleWorkers.length = 0;
+    signal?.removeEventListener("abort", onAbort);
+  };
+
+  const fail = (err: unknown) => {
+    if (failed !== null) return;
+    failed = err;
+    cleanup();
+    rejectAll(err);
+  };
+
+  const onAbort = () => {
+    fail(new DOMException("Export cancelled", "AbortError"));
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  const flushOrdered = () => {
+    while (completed.has(nextToWrite)) {
+      const encoded = completed.get(nextToWrite)!;
+      completed.delete(nextToWrite);
+      const delay =
+        nextToWrite === total - 1 ? Math.max(frameDelayMs, FINAL_FRAME_HOLD_MS) : frameDelayMs;
+      gif.writeFrame(encoded.indexed, size, size, {
+        palette: encoded.palette,
+        delay,
+        repeat: nextToWrite === 0 ? 0 : undefined,
+      });
+      nextToWrite++;
+    }
+  };
+
+  const dispatchNext = () => {
+    if (failed !== null) return;
+    while (idleWorkers.length > 0 && nextToRender < total) {
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      const worker = idleWorkers.pop()!;
+      const frameIndex = nextToRender++;
+      renderer.renderFrame(frames[frameIndex], frameIndex, total);
+      const imageData = renderer.ctx.getImageData(0, 0, size, size);
+      const buffer = imageData.data.buffer as ArrayBuffer;
+      worker.postMessage({ frameIndex, buffer }, [buffer]);
+    }
+  };
+
+  for (let w = 0; w < concurrency; w++) {
+    const worker = new Worker(new URL("./warMapGifWorker.ts", import.meta.url), {
+      type: "module",
+    });
+    worker.onmessage = (
+      event: MessageEvent<{ frameIndex: number; palette: number[][]; indexed: ArrayBuffer }>,
+    ) => {
+      if (failed !== null) return;
+      const { frameIndex, palette: framePalette, indexed } = event.data;
+      completed.set(frameIndex, {
+        palette: framePalette,
+        indexed: new Uint8Array(indexed),
+      });
+      idleWorkers.push(worker);
+      flushOrdered();
+      doneCount++;
+      onProgress?.(doneCount, total);
+      if (nextToWrite === total) {
+        cleanup();
+        resolveAll();
+        return;
+      }
+      dispatchNext();
+    };
+    worker.onerror = (event) => {
+      fail(new Error(event.message || "GIF worker failed."));
+    };
+    workers.push(worker);
+    idleWorkers.push(worker);
+  }
+
+  dispatchNext();
+  await finished;
+
+  gif.finish();
+  const bytes = gif.bytes();
+  return new Blob(
+    [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+    { type: "image/gif" },
+  );
+}
+
+export async function exportWarMapGif({
+  frames,
+  palette,
+  frameDelayMs,
+  size = GIF_EXPORT_SIZE,
+  onProgress,
+  signal,
+}: ExportWarMapGifOptions): Promise<Blob> {
+  if (frames.length === 0) {
+    throw new Error("No war map frames available to export.");
+  }
+
+  throwIfAborted(signal);
+
+  const renderer = await createWarMapRenderer(palette, size, true, signal);
+  throwIfAborted(signal);
+
+  if (typeof Worker !== "undefined") {
+    return encodeGifWithWorkers(renderer, frames, frameDelayMs, onProgress, signal);
+  }
+
+  const { GIFEncoder, quantize, applyPalette } = await import("gifenc");
+  const gif = GIFEncoder();
+  const total = frames.length;
+  const maybeYield = createYielder();
+
+  for (let i = 0; i < total; i++) {
+    throwIfAborted(signal);
+
+    renderer.renderFrame(frames[i], i, total);
+
+    const { data } = renderer.ctx.getImageData(0, 0, size, size);
     const framePalette = quantize(data, 256, { format: "rgb565" });
     const indexed = applyPalette(data, framePalette, "rgb565");
     const delay = i === total - 1 ? Math.max(frameDelayMs, FINAL_FRAME_HOLD_MS) : frameDelayMs;
@@ -467,9 +657,8 @@ export async function exportWarMapGif({
 
     onProgress?.(i + 1, total);
 
-    // Yield periodically so the UI updates and cancel remains responsive.
     if (i < total - 1) {
-      await yieldToMain();
+      await maybeYield();
     }
   }
 
@@ -478,6 +667,170 @@ export async function exportWarMapGif({
   return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
     type: "image/gif",
   });
+}
+
+async function exportWarMapVideoMediaRecorder(
+  renderer: WarMapCanvasRenderer,
+  frames: WarMapHistoryFrame[],
+  frameDelayMs: number,
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<ExportWarMapVideoResult> {
+  if (typeof MediaRecorder === "undefined" || typeof renderer.canvas.captureStream !== "function") {
+    throw new Error("Video export is not supported in this browser.");
+  }
+  const candidates: Array<{ mimeType: string; ext: "mp4" | "webm" }> = [
+    { mimeType: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+    { mimeType: "video/mp4", ext: "mp4" },
+    { mimeType: "video/webm;codecs=vp9", ext: "webm" },
+    { mimeType: "video/webm;codecs=vp8", ext: "webm" },
+    { mimeType: "video/webm", ext: "webm" },
+  ];
+  const selected = candidates.find((c) => MediaRecorder.isTypeSupported(c.mimeType));
+  if (!selected) {
+    throw new Error("No supported video codec available in this browser.");
+  }
+
+  const stream = renderer.canvas.captureStream(0);
+  const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
+  const recorder = new MediaRecorder(stream, {
+    mimeType: selected.mimeType,
+    videoBitsPerSecond: 20_000_000,
+  });
+
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size > 0) chunks.push(event.data);
+  };
+  const stopped = new Promise<Blob>((resolve, reject) => {
+    recorder.onerror = () => reject(new Error("Video recording failed."));
+    recorder.onstop = () => resolve(new Blob(chunks, { type: selected.mimeType }));
+  });
+
+  const total = frames.length;
+  recorder.start();
+  try {
+    for (let i = 0; i < total; i++) {
+      throwIfAborted(signal);
+      renderer.renderFrame(frames[i], i, total);
+      track?.requestFrame?.();
+      onProgress?.(i + 1, total);
+      const delay = i === total - 1 ? Math.max(frameDelayMs, FINAL_FRAME_HOLD_MS) : frameDelayMs;
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }, delay);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException("Export cancelled", "AbortError"));
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    }
+  } finally {
+    if (recorder.state !== "inactive") {
+      recorder.stop();
+    }
+    stream.getTracks().forEach((t) => t.stop());
+  }
+
+  const blob = await stopped;
+  throwIfAborted(signal);
+  return { blob, ext: selected.ext };
+}
+
+export async function exportWarMapVideo({
+  frames,
+  palette,
+  frameDelayMs,
+  size = VIDEO_EXPORT_SIZE,
+  onProgress,
+  signal,
+}: ExportWarMapGifOptions): Promise<ExportWarMapVideoResult> {
+  if (frames.length === 0) {
+    throw new Error("No war map frames available to export.");
+  }
+
+  throwIfAborted(signal);
+
+  const [renderer, mediabunny] = await Promise.all([
+    createWarMapRenderer(palette, size, false, signal),
+    import("mediabunny"),
+  ]);
+
+  throwIfAborted(signal);
+
+  const {
+    Output,
+    Mp4OutputFormat,
+    BufferTarget,
+    CanvasSource,
+    QUALITY_HIGH,
+    canEncodeVideo,
+  } = mediabunny;
+
+  const canEncodeAvc = await canEncodeVideo("avc", {
+    width: size,
+    height: size,
+    bitrate: QUALITY_HIGH,
+  }).catch(() => false);
+
+  if (!canEncodeAvc) {
+    return exportWarMapVideoMediaRecorder(renderer, frames, frameDelayMs, onProgress, signal);
+  }
+
+  const target = new BufferTarget();
+  const output = new Output({
+    format: new Mp4OutputFormat({ fastStart: "in-memory" }),
+    target,
+  });
+
+  const videoSource = new CanvasSource(renderer.canvas, {
+    codec: "avc",
+    bitrate: QUALITY_HIGH,
+  });
+  output.addVideoTrack(videoSource);
+
+  await output.start();
+
+  const total = frames.length;
+  const maybeYield = createYielder();
+  let timestampSec = 0;
+
+  try {
+    for (let i = 0; i < total; i++) {
+      throwIfAborted(signal);
+
+      renderer.renderFrame(frames[i], i, total);
+      const delayMs = i === total - 1 ? Math.max(frameDelayMs, FINAL_FRAME_HOLD_MS) : frameDelayMs;
+      const durationSec = Math.max(0.001, delayMs / 1000);
+
+      await videoSource.add(timestampSec, durationSec, { keyFrame: i % 30 === 0 });
+      timestampSec += durationSec;
+
+      onProgress?.(i + 1, total);
+
+      if (i < total - 1) {
+        await maybeYield();
+      }
+    }
+
+    videoSource.close();
+    await output.finalize();
+  } catch (err) {
+    await output.cancel().catch(() => {});
+    throw err;
+  }
+
+  throwIfAborted(signal);
+  if (!target.buffer) {
+    throw new Error("Video encoding produced an empty file.");
+  }
+  return {
+    blob: new Blob([target.buffer], { type: "video/mp4" }),
+    ext: "mp4",
+  };
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
