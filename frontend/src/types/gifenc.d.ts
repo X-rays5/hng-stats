@@ -25,12 +25,7 @@ declare module "gifenc" {
     finish(): void;
     bytes(): Uint8Array;
     bytesView(): Uint8Array;
-    writeFrame(
-      index: Uint8Array,
-      width: number,
-      height: number,
-      opts?: WriteFrameOptions,
-    ): void;
+    writeFrame(index: Uint8Array, width: number, height: number, opts?: WriteFrameOptions): void;
   }
 
   export function GIFEncoder(opt?: {

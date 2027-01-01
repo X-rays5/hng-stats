@@ -101,8 +101,8 @@ export function CurrencyView({
       <Alert>
         <span className="font-black">ONLINE PLAYERS ONLY</span>
         <span className="ml-2 font-medium normal-case tracking-normal">
-          Monitor balances cover currently online players, not all accounts. A
-          single high-balance online account can skew the average.
+          Monitor balances cover currently online players, not all accounts. A single high-balance
+          online account can skew the average.
         </span>
       </Alert>
 

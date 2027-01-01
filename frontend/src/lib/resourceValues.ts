@@ -14,9 +14,7 @@ export function getResourceWarfundValues(): Record<string, number> {
   const values: Record<string, number> = {};
   for (const team of teams) {
     for (const resource of team.resources ?? []) {
-      const rate = resource.personnel
-        ? team.soldierResupplyRate
-        : team.vehicleResupplyRate;
+      const rate = resource.personnel ? team.soldierResupplyRate : team.vehicleResupplyRate;
       const warfunds = rate?.warfunds ?? 0;
       if (Number.isFinite(warfunds) && warfunds > 0) {
         values[String(resource.categoryId)] = warfunds;

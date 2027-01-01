@@ -223,15 +223,11 @@ function enemyDestroyedShare(kind: "battle" | "skirmish", actionGame?: WarMapAct
   return STARTING_ENEMY_DESTROYED_SHARE;
 }
 
-function maxExpectedBountyPool(
-  kind: "battle" | "skirmish",
-  actionGame?: WarMapActionGame,
-): number {
+function maxExpectedBountyPool(kind: "battle" | "skirmish", actionGame?: WarMapActionGame): number {
   if (kind === "skirmish") return SKIRMISH_MAX_BOUNTY_POOL;
   if (actionGame) {
     return (
-      RUNNING_BASE_BOUNTY_POOL +
-      RUNNING_PLAYER_BOUNTY_POOL * Math.min(1, actionGame.players / 36)
+      RUNNING_BASE_BOUNTY_POOL + RUNNING_PLAYER_BOUNTY_POOL * Math.min(1, actionGame.players / 36)
     );
   }
   return STARTING_MAX_BOUNTY_POOL;
@@ -508,8 +504,7 @@ export function defaultUnitTypeForRole(role: AdvisorRole): AdvisorUnitType {
 
 export function resolveUnitType(role: AdvisorRole, unitTypeId: string): AdvisorUnitType {
   return (
-    UNIT_TYPES_BY_ROLE[role].find((unit) => unit.id === unitTypeId) ??
-    defaultUnitTypeForRole(role)
+    UNIT_TYPES_BY_ROLE[role].find((unit) => unit.id === unitTypeId) ?? defaultUnitTypeForRole(role)
   );
 }
 
@@ -527,7 +522,11 @@ const PARATROOPER_UNIT_TYPE_IDS = new Set(["paratroopers", "pathfinders"]);
  * are separate pools even though both sit under the Air role in the UI.
  */
 export function poolClassForUnitType(unitTypeId: string): AdvisorPoolClass {
-  if (unitTypeId === "recon" || unitTypeId === "motorized_recon" || unitTypeId === "mechanized_recon") {
+  if (
+    unitTypeId === "recon" ||
+    unitTypeId === "motorized_recon" ||
+    unitTypeId === "mechanized_recon"
+  ) {
     return "recon";
   }
   if (
@@ -902,11 +901,7 @@ const ARMOR_TEMPLATES = new Set([
   "heavy_tank_destroyer",
 ]);
 
-const PILOT_TEMPLATES = new Set([
-  "fighter_squadron",
-  "heavy_fighter_squadron",
-  "fighter_recon",
-]);
+const PILOT_TEMPLATES = new Set(["fighter_squadron", "heavy_fighter_squadron", "fighter_recon"]);
 
 const PARATROOPER_TEMPLATES = new Set([
   "paratroopers",
@@ -968,8 +963,7 @@ function compositionTemplateEntryFor(
     ([, template]) => template.name.trim().toLowerCase() === unitTypeId,
   );
   return (
-    entries.find(([, template]) => template.factionTemplateId === factionTemplateId) ??
-    entries[0]
+    entries.find(([, template]) => template.factionTemplateId === factionTemplateId) ?? entries[0]
   );
 }
 
@@ -991,8 +985,7 @@ export function unitEconomicsFor(unitTypeId: string, factionTemplateId: number):
     return { fullResupplyCost: 0, participationBonus: 0, victoryBonus: 0 };
   }
   const fullResupplyCost = template.resources.reduce(
-    (sum, resource) =>
-      sum + resource.count * resourceWarfundValue(resource.categoryId),
+    (sum, resource) => sum + resource.count * resourceWarfundValue(resource.categoryId),
     0,
   );
   return {
@@ -1107,7 +1100,9 @@ function buildSideLedger(side: WarMapFactionResources, weightFor: CounterWeightF
       const branch = TEMPLATE_POOL_CLASS.get(team.commandNodeTemplateId) ?? null;
       return {
         commandNodeTemplateId: team.commandNodeTemplateId,
-        name: TEMPLATE_NAMES.get(team.commandNodeTemplateId) ?? `Template ${team.commandNodeTemplateId}`,
+        name:
+          TEMPLATE_NAMES.get(team.commandNodeTemplateId) ??
+          `Template ${team.commandNodeTemplateId}`,
         branch,
         count: team.count,
       };
@@ -1137,7 +1132,9 @@ function buildSideLedger(side: WarMapFactionResources, weightFor: CounterWeightF
         weightedWarfundValue: totalWarfundValue * counterWeight,
       };
     })
-    .sort((a, b) => b.weightedWarfundValue - a.weightedWarfundValue || a.label.localeCompare(b.label));
+    .sort(
+      (a, b) => b.weightedWarfundValue - a.weightedWarfundValue || a.label.localeCompare(b.label),
+    );
 
   const bucketTotals = emptyBucketTotals();
   let totalResourceCount = 0;
@@ -1151,11 +1148,15 @@ function buildSideLedger(side: WarMapFactionResources, weightFor: CounterWeightF
     counterWeightedValue += row.weightedWarfundValue;
   }
 
-  const branchTotal = (Object.values(branchCounts) as number[]).reduce((sum, value) => sum + value, 0);
+  const branchTotal = (Object.values(branchCounts) as number[]).reduce(
+    (sum, value) => sum + value,
+    0,
+  );
 
   return {
     factionTemplateId: side.factionTemplateId,
-    assaultTeamCount: side.assaultTeamCount ?? assaultTeams.reduce((sum, team) => sum + team.count, 0),
+    assaultTeamCount:
+      side.assaultTeamCount ?? assaultTeams.reduce((sum, team) => sum + team.count, 0),
     assaultTeams,
     branchCounts,
     totalBranchATs: branchTotal,
@@ -1167,10 +1168,7 @@ function buildSideLedger(side: WarMapFactionResources, weightFor: CounterWeightF
   };
 }
 
-function mergeEnemyLedgers(
-  ledgers: SideLedger[],
-  weightFor: CounterWeightFn,
-): SideLedger {
+function mergeEnemyLedgers(ledgers: SideLedger[], weightFor: CounterWeightFn): SideLedger {
   if (ledgers.length === 1) return ledgers[0];
   const resourceMap = new Map<string, ResourceLedgerRow>();
   const teamMap = new Map<number, AssaultTeamLedgerRow>();
@@ -1223,9 +1221,14 @@ function mergeEnemyLedgers(
   return {
     factionTemplateId: 0,
     assaultTeamCount,
-    assaultTeams: [...teamMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    assaultTeams: [...teamMap.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+    ),
     branchCounts,
-    totalBranchATs: (Object.values(branchCounts) as number[]).reduce((sum, value) => sum + value, 0),
+    totalBranchATs: (Object.values(branchCounts) as number[]).reduce(
+      (sum, value) => sum + value,
+      0,
+    ),
     resources,
     totalResourceCount,
     totalWarfundValue,
@@ -1322,7 +1325,10 @@ function buildAdvisorBattleLines(
     const recommended = friendlyAttackOptions.filter((line) => {
       if (line === best) return true;
       const share = 1 / (line.friendlyPool + 1);
-      return line.friendlyPool <= best.friendlyPool + 1 || share >= bestShare * RECOMMENDED_LINE_SHARE_RATIO;
+      return (
+        line.friendlyPool <= best.friendlyPool + 1 ||
+        share >= bestShare * RECOMMENDED_LINE_SHARE_RATIO
+      );
     });
     for (const line of recommended.slice(0, MAX_RECOMMENDED_LINES)) {
       line.isRecommended = true;
@@ -1507,11 +1513,13 @@ function buildReachabilityContext(
     return { live, factionTemplateId, battlefields, lineOwners, reachable, activeBattles };
   }
 
-  const war = snapshot?.wars?.find((candidate) =>
-    candidate.factions.some((faction) => faction.factionTemplateId === factionTemplateId),
-  ) ?? snapshot?.wars?.[0];
+  const war =
+    snapshot?.wars?.find((candidate) =>
+      candidate.factions.some((faction) => faction.factionTemplateId === factionTemplateId),
+    ) ?? snapshot?.wars?.[0];
   const ownedMajorCities =
-    war?.factions.find((faction) => faction.factionTemplateId === factionTemplateId)?.ownedMajorCities ?? [];
+    war?.factions.find((faction) => faction.factionTemplateId === factionTemplateId)
+      ?.ownedMajorCities ?? [];
   let roots = ownedMajorCities
     .map((id) => String(id))
     .filter((id) => battlefields.get(id) === factionTemplateId);
@@ -1589,10 +1597,14 @@ function buildSectionInfo(warMap: Snapshot["warMap"] | null | undefined): {
   activeBattles: Set<string>;
   actionGames: Map<string, WarMapActionGame>;
 } {
-  const liveIds = new Set((warMap?.battlefields ?? []).map((battlefield) => battlefield.battlefieldId));
+  const liveIds = new Set(
+    (warMap?.battlefields ?? []).map((battlefield) => battlefield.battlefieldId),
+  );
   let battlefields = PLAYBACK_BATTLEFIELDS;
   if (liveIds.size > 0) {
-    const live = [...BATTLEFIELDS_BY_ID.values()].filter((battlefield) => liveIds.has(battlefield.id));
+    const live = [...BATTLEFIELDS_BY_ID.values()].filter((battlefield) =>
+      liveIds.has(battlefield.id),
+    );
     if (live.length >= 3) battlefields = live;
   }
   return {
@@ -1691,14 +1703,14 @@ export function buildAdvisorCandidates(
   let excludedUnreachable = 0;
 
   const currentWarId = snapshot?.wars?.[0]?.id ?? "live";
-  const war = snapshot?.wars?.find((candidate) =>
-    candidate.factions.some((faction) => faction.factionTemplateId === factionTemplateId),
-  ) ?? snapshot?.wars?.[0];
+  const war =
+    snapshot?.wars?.find((candidate) =>
+      candidate.factions.some((faction) => faction.factionTemplateId === factionTemplateId),
+    ) ?? snapshot?.wars?.[0];
   const factionStats = war?.factions.find(
     (faction) => faction.factionTemplateId === factionTemplateId,
   );
-  const factionDecidedBattles =
-    (factionStats?.battlesWon ?? 0) + (factionStats?.battlesLost ?? 0);
+  const factionDecidedBattles = (factionStats?.battlesWon ?? 0) + (factionStats?.battlesLost ?? 0);
   const factionWinRate =
     factionDecidedBattles > 0
       ? clamp((factionStats?.battlesWon ?? 0) / factionDecidedBattles, 0.05, 0.95)
@@ -1852,8 +1864,7 @@ export function buildAdvisorCandidates(
       actionGame,
       1,
     );
-    const expectedResupplyCost =
-      baseEconomics.fullResupplyCost * (estimatedUsePct / 100);
+    const expectedResupplyCost = baseEconomics.fullResupplyCost * (estimatedUsePct / 100);
     const averageCounterWeight =
       enemy.totalWarfundValue > 0
         ? enemy.counterWeightedValue / enemy.totalWarfundValue
@@ -1874,23 +1885,17 @@ export function buildAdvisorCandidates(
       MIN_MATCHUP_FACTOR,
       MAX_MATCHUP_FACTOR,
     );
-    const airborneRiskFactor =
-      poolClass === "paratrooper" ? AIRBORNE_RISK_FACTOR : 1;
+    const airborneRiskFactor = poolClass === "paratrooper" ? AIRBORNE_RISK_FACTOR : 1;
     const referenceReturnMultiplier =
       INFANTRY_FULL_USE_BASE_RETURN *
       (CLASS_KD_BASE_WEIGHT + CLASS_KD_WEIGHT * CLASS_EXPECTED_KD[poolClass]) *
       airborneRiskFactor;
     const referenceFlatBase =
-      baseEconomics.participationBonus +
-      REFERENCE_WIN_PROBABILITY * baseEconomics.victoryBonus;
-    const baseTargetGross =
-      baseEconomics.fullResupplyCost * referenceReturnMultiplier;
+      baseEconomics.participationBonus + REFERENCE_WIN_PROBABILITY * baseEconomics.victoryBonus;
+    const baseTargetGross = baseEconomics.fullResupplyCost * referenceReturnMultiplier;
     const bountyRatioAtFullUse =
       baseEconomics.fullResupplyCost > 0
-        ? Math.max(
-            0,
-            (baseTargetGross - referenceFlatBase) / baseEconomics.fullResupplyCost,
-          )
+        ? Math.max(0, (baseTargetGross - referenceFlatBase) / baseEconomics.fullResupplyCost)
         : 0;
     const kdBountyFactor = bountyRatioAtFullUse * matchupFactor;
     const kdBountyParity = expectedResupplyCost * kdBountyFactor;
@@ -1909,12 +1914,9 @@ export function buildAdvisorCandidates(
       (baseEconomics.participationBonus + winProbability * baseEconomics.victoryBonus);
     const expectedBounty = veteranMultiplier * warfundIndex;
     const expectedNetMoraleLoss =
-      MORALE_NET_LOSS_ON_WIN * winProbability +
-      MORALE_NET_LOSS_ON_LOSS * (1 - winProbability);
-    const moraleRecoveryMinutesOnWin =
-      MORALE_NET_LOSS_ON_WIN / MORALE_REGEN_PER_MINUTE;
-    const moraleRecoveryMinutesOnLoss =
-      MORALE_NET_LOSS_ON_LOSS / MORALE_REGEN_PER_MINUTE;
+      MORALE_NET_LOSS_ON_WIN * winProbability + MORALE_NET_LOSS_ON_LOSS * (1 - winProbability);
+    const moraleRecoveryMinutesOnWin = MORALE_NET_LOSS_ON_WIN / MORALE_REGEN_PER_MINUTE;
+    const moraleRecoveryMinutesOnLoss = MORALE_NET_LOSS_ON_LOSS / MORALE_REGEN_PER_MINUTE;
     const moraleRecoveryMinutes = expectedNetMoraleLoss / MORALE_REGEN_PER_MINUTE;
     const moraleScorePenalty =
       1 - MORALE_SCORE_PENALTY_SCALE * (expectedNetMoraleLoss / MORALE_NET_LOSS_ON_LOSS);
@@ -1952,17 +1954,14 @@ export function buildAdvisorCandidates(
       breakEvenBountyWin: Math.max(
         0,
         baseEconomics.fullResupplyCost -
-          veteranMultiplier *
-            (baseEconomics.participationBonus + baseEconomics.victoryBonus),
+          veteranMultiplier * (baseEconomics.participationBonus + baseEconomics.victoryBonus),
       ),
       flatCoversFullResupply:
         participationFactor >= 1 &&
-        veteranMultiplier * baseEconomics.participationBonus >=
-          baseEconomics.fullResupplyCost,
+        veteranMultiplier * baseEconomics.participationBonus >= baseEconomics.fullResupplyCost,
       winCoversFullResupply:
         participationFactor >= 1 &&
-        veteranMultiplier *
-          (baseEconomics.participationBonus + baseEconomics.victoryBonus) >=
+        veteranMultiplier * (baseEconomics.participationBonus + baseEconomics.victoryBonus) >=
           baseEconomics.fullResupplyCost,
       moraleCostOnEntry: MORALE_ENTRY_COST,
       moraleNetLossOnWin: MORALE_NET_LOSS_ON_WIN,
@@ -2040,9 +2039,10 @@ export function buildAdvisorCandidates(
       const actionGame = actionGames.get(battle.battlefieldId);
       const isActive = activeBattles.has(battle.battlefieldId);
       const battlefieldOwner = reachability.battlefields.get(battle.battlefieldId);
-      const isDefender = reachability.live && battlefieldOwner !== undefined
-        ? battlefieldOwner === factionTemplateId
-        : true;
+      const isDefender =
+        reachability.live && battlefieldOwner !== undefined
+          ? battlefieldOwner === factionTemplateId
+          : true;
       buildCandidate({
         id: candidateId,
         kind: "battle",
@@ -2122,7 +2122,8 @@ export function buildAdvisorCandidates(
 
     const enemyArmorShare =
       candidate.enemy.totalWarfundValue > 0
-        ? (candidate.enemy.bucketTotals.armor.warfundValue / candidate.enemy.totalWarfundValue) * 100
+        ? (candidate.enemy.bucketTotals.armor.warfundValue / candidate.enemy.totalWarfundValue) *
+          100
         : 0;
     const enemyAirShare =
       candidate.enemy.totalWarfundValue > 0
@@ -2171,9 +2172,8 @@ export function buildAdvisorCandidates(
 
   const bestPick = candidates[0] ?? null;
   const bestShare =
-    [...candidates].sort(
-      (a, b) => b.sharePct - a.sharePct || b.warfundIndex - a.warfundIndex,
-    )[0] ?? null;
+    [...candidates].sort((a, b) => b.sharePct - a.sharePct || b.warfundIndex - a.warfundIndex)[0] ??
+    null;
 
   return {
     factionTemplateId,
@@ -2314,8 +2314,7 @@ export function buildAllocationPlan(
   const target = Math.max(0, Math.floor(Number.isFinite(totalAts) ? totalAts : 0));
   const pool = candidates.filter(
     (candidate) =>
-      candidate.economics.expectedFlatBonus > 0 ||
-      candidate.economics.kdBountyParity > 0,
+      candidate.economics.expectedFlatBonus > 0 || candidate.economics.kdBountyParity > 0,
   );
   const isNonEmergencyRunning = (candidate: AdvisorCandidate) =>
     candidate.kind === "battle" &&
@@ -2369,17 +2368,15 @@ export function buildAllocationPlan(
       const poolBefore = candidate.rolePool;
       const poolAfter = poolBefore + count;
       const metrics = groupMetrics(candidate, count);
-      const expectedRoiPct =
-        metrics.cost > 0 ? (metrics.net / metrics.cost) * 100 : null;
-      const linesToUse = candidate.recommendedLines.length > 0
-        ? candidate.recommendedLines.map(
-            (line) => `LINE ${line.abbr} ← ${line.neighborName}`,
-          )
-        : candidate.kind === "skirmish"
-          ? ["SUPPLY LINE"]
-          : candidate.side === "defender"
-            ? ["DEFENSE POOL"]
-            : [];
+      const expectedRoiPct = metrics.cost > 0 ? (metrics.net / metrics.cost) * 100 : null;
+      const linesToUse =
+        candidate.recommendedLines.length > 0
+          ? candidate.recommendedLines.map((line) => `LINE ${line.abbr} ← ${line.neighborName}`)
+          : candidate.kind === "skirmish"
+            ? ["SUPPLY LINE"]
+            : candidate.side === "defender"
+              ? ["DEFENSE POOL"]
+              : [];
       return {
         candidateId: candidate.id,
         title: candidate.title,
@@ -2472,7 +2469,9 @@ function friendlyResourcesForCandidate(
   let sides: WarMapFactionResources[] | undefined;
   if (candidateId.startsWith("battle:")) {
     const battlefieldId = candidateId.slice("battle:".length);
-    sides = warMap.battleResources?.find((battle) => battle.battlefieldId === battlefieldId)?.resources;
+    sides = warMap.battleResources?.find(
+      (battle) => battle.battlefieldId === battlefieldId,
+    )?.resources;
   } else if (candidateId.startsWith("skirmish:")) {
     const rowId = candidateId.slice("skirmish:".length);
     for (const skirmish of warMap.skirmishes ?? []) {
@@ -2491,10 +2490,7 @@ function friendlyResourcesForCandidate(
   return sides?.find((side) => side.factionTemplateId === factionTemplateId) ?? null;
 }
 
-function countFriendlyUnitType(
-  side: WarMapFactionResources | null,
-  unitTypeId: string,
-): number {
+function countFriendlyUnitType(side: WarMapFactionResources | null, unitTypeId: string): number {
   if (!side) return 0;
   let total = 0;
   for (const team of side.assaultTeams ?? []) {
@@ -2506,7 +2502,10 @@ function countFriendlyUnitType(
   return total;
 }
 
-function countFriendlyPool(side: WarMapFactionResources | null, poolClass: AdvisorPoolClass): number {
+function countFriendlyPool(
+  side: WarMapFactionResources | null,
+  poolClass: AdvisorPoolClass,
+): number {
   if (!side) return 0;
   let total = 0;
   for (const team of side.assaultTeams ?? []) {

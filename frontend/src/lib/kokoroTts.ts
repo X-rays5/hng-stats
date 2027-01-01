@@ -265,11 +265,7 @@ export async function playKokoroSpeech(
       // without makeup gain. tanh keeps peaks below full scale while raising
       // perceived loudness substantially at higher volume settings.
       const drive = safeVolume * 3.2;
-      const processed = ctx.createBuffer(
-        buffer.numberOfChannels,
-        buffer.length,
-        buffer.sampleRate,
-      );
+      const processed = ctx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
       for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
         const input = buffer.getChannelData(channel);
         const output = processed.getChannelData(channel);

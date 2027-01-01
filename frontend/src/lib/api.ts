@@ -462,7 +462,10 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   }
   if (!res.ok) {
     const msg =
-      body && typeof body === "object" && "error" in body && typeof (body as { error: unknown }).error === "string"
+      body &&
+      typeof body === "object" &&
+      "error" in body &&
+      typeof (body as { error: unknown }).error === "string"
         ? (body as { error: string }).error
         : `HTTP ${res.status}`;
     throw new Error(msg);
@@ -499,11 +502,15 @@ export function fetchPushConfig(signal?: AbortSignal): Promise<PushConfig> {
   return getJson<PushConfig>("/api/push/config", signal);
 }
 
-export function subscribePush(payload: PushSubscribePayload): Promise<{ ok: boolean; state: string }> {
+export function subscribePush(
+  payload: PushSubscribePayload,
+): Promise<{ ok: boolean; state: string }> {
   return sendJson<{ ok: boolean; state: string }>("/api/push/subscribe", "POST", payload);
 }
 
-export function unsubscribePush(payload: PushUnsubscribePayload): Promise<{ ok: boolean; deleted: number }> {
+export function unsubscribePush(
+  payload: PushUnsubscribePayload,
+): Promise<{ ok: boolean; deleted: number }> {
   return sendJson<{ ok: boolean; deleted: number }>("/api/push/subscribe", "DELETE", payload);
 }
 

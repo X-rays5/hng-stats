@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { Bell, BellRing, Maximize2, Minimize2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
@@ -25,16 +34,8 @@ import {
   WarMapSvgDefs,
 } from "@/components/WarMapLayers";
 import type { Palette } from "@/lib/colors";
-import {
-  isArSoon,
-  projectAutoResolver,
-  type AutoResolverProjection,
-} from "@/lib/autoResolver";
-import {
-  evaluateBattleFun,
-  funSideSummary,
-  type BattleFunStatus,
-} from "@/lib/funBattle";
+import { isArSoon, projectAutoResolver, type AutoResolverProjection } from "@/lib/autoResolver";
+import { evaluateBattleFun, funSideSummary, type BattleFunStatus } from "@/lib/funBattle";
 import { formatNumber } from "@/lib/format";
 import type { Snapshot, WarMapActionGame, WarMapFactionResources } from "@/lib/api";
 import { buildTerritoryGeometry } from "@/lib/territoryGeometry";
@@ -100,8 +101,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     setArSoonOnly(next);
     if (next) setUnfunOnly(false);
   };
-  const { filter: factionFilter, setFilter: setFactionFilter, templateId: selectedFactionTemplateId } =
-    useWarMapFilter();
+  const {
+    filter: factionFilter,
+    setFilter: setFactionFilter,
+    templateId: selectedFactionTemplateId,
+  } = useWarMapFilter();
   const autoAlertFilterLabel =
     factionFilter === "all" ? null : WAR_MAP_FACTION_LABELS[factionFilter];
   const [mapWidth, setMapWidth] = useState(0);
@@ -151,10 +155,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   );
   const battlefieldsById = BATTLEFIELDS_BY_ID;
 
-  const ownerByBattlefield = useMemo(
-    () => buildOwnerByBattlefield(war, warMap),
-    [war, warMap],
-  );
+  const ownerByBattlefield = useMemo(() => buildOwnerByBattlefield(war, warMap), [war, warMap]);
 
   const allSkirmishRows = useMemo(
     () => buildSkirmishRows(warMap?.skirmishes, mapBattlefields),
@@ -200,10 +201,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   }, [allActionGames, battleResourcesById, ownerByBattlefield, selectedFactionTemplateId]);
 
   const arProjectionBySkirmishId = useMemo(
-    () =>
-      new Map(
-        allSkirmishRows.map((row) => [row.id, projectAutoResolver(row.resources)]),
-      ),
+    () => new Map(allSkirmishRows.map((row) => [row.id, projectAutoResolver(row.resources)])),
     [allSkirmishRows],
   );
 
@@ -221,10 +219,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       new Map<string, BattleFunStatus>(
         (warMap?.battleResources ?? [])
           .filter((battle) => !allActionGames.has(battle.battlefieldId))
-          .map((battle) => [
-            battle.battlefieldId,
-            evaluateBattleFun(battle.resources, "battle"),
-          ]),
+          .map((battle) => [battle.battlefieldId, evaluateBattleFun(battle.resources, "battle")]),
       ),
     [allActionGames, warMap],
   );
@@ -335,13 +330,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       if (targetIds.has(battlefieldId)) visible.add(battlefieldId);
     }
     return visible;
-  }, [
-    activeBattles,
-    arSoonBattlefieldIds,
-    arSoonOnly,
-    unfunBattlefieldIds,
-    unfunOnly,
-  ]);
+  }, [activeBattles, arSoonBattlefieldIds, arSoonOnly, unfunBattlefieldIds, unfunOnly]);
 
   // Running action games are excluded from fun/unfun/AR-soon calculations, so
   // none of them are shown while one of those filters is active.
@@ -486,7 +475,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
           const battlefield = battlefieldsById.get(game.battlefieldId);
           return battlefield ? { battlefield, game } : null;
         })
-        .filter((row): row is { battlefield: StaticBattlefield; game: WarMapActionGame } => row !== null)
+        .filter(
+          (row): row is { battlefield: StaticBattlefield; game: WarMapActionGame } => row !== null,
+        )
         .sort((a, b) => a.battlefield.name.localeCompare(b.battlefield.name)),
     [visibleActionGames, battlefieldsById],
   );
@@ -516,7 +507,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   const liveRailStyle = {
     "--rail-min": `${railMin(liveActionRows.length + runningSkirmishRows.length, 68)}px`,
   } as CSSProperties;
-  const startingRailStyle = { "--rail-min": `${railMin(startingBattleRows.length, 132)}px` } as CSSProperties;
+  const startingRailStyle = {
+    "--rail-min": `${railMin(startingBattleRows.length, 132)}px`,
+  } as CSSProperties;
   const skirmishRailStyle = {
     "--rail-min": `${railMin(visibleSkirmishRows.length, 82)}px`,
   } as CSSProperties;
@@ -618,11 +611,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   };
 
   const focusOn = (x: number, y: number, size = 760) => {
-    const nextWidth = clamp(
-      size * Math.max(1, aspect),
-      minWidthFor(aspect),
-      fitWidthFor(aspect),
-    );
+    const nextWidth = clamp(size * Math.max(1, aspect), minWidthFor(aspect), fitWidthFor(aspect));
     const nextHeight = nextWidth / aspect;
     animateViewTo(
       clampView({
@@ -684,10 +673,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     }
     const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
     const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-    const nearest = pickNearestBattlefield(
-      view.x + px * view.width,
-      view.y + py * view.height,
-    );
+    const nearest = pickNearestBattlefield(view.x + px * view.width, view.y + py * view.height);
     setHoveredId(nearest?.id ?? null);
   };
 
@@ -708,10 +694,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       if (rect.width > 0 && rect.height > 0) {
         const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
         const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
-        const nearest = pickNearestBattlefield(
-          view.x + px * view.width,
-          view.y + py * view.height,
-        );
+        const nearest = pickNearestBattlefield(view.x + px * view.width, view.y + py * view.height);
         if (nearest && visibleActiveBattles.has(nearest.id)) {
           setSelectedSkirmishId(null);
           setSelectedBattleId(nearest.id);
@@ -721,7 +704,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   };
 
   const hoveredBattlefield = hoveredId ? battlefieldsById.get(hoveredId) : undefined;
-  const hoveredOwner = hoveredBattlefield ? (ownerByBattlefield.get(hoveredBattlefield.id) ?? 0) : 0;
+  const hoveredOwner = hoveredBattlefield
+    ? (ownerByBattlefield.get(hoveredBattlefield.id) ?? 0)
+    : 0;
   const hoveredInBattle = hoveredBattlefield
     ? visibleActiveBattles.has(hoveredBattlefield.id)
     : false;
@@ -768,9 +753,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
   ): ReactNode => {
     if (!projection?.hasData) return null;
     const ranked = [...projection.sides].sort(
-      (a, b) =>
-        b.warfundTotal - a.warfundTotal ||
-        a.factionTemplateId - b.factionTemplateId,
+      (a, b) => b.warfundTotal - a.warfundTotal || a.factionTemplateId - b.factionTemplateId,
     );
     const winner = projection.winnerFactionTemplateId ?? 0;
     return (
@@ -810,10 +793,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
     );
   };
 
-  const renderFunStatus = (
-    fun: BattleFunStatus | undefined,
-    compact = false,
-  ): ReactNode => {
+  const renderFunStatus = (fun: BattleFunStatus | undefined, compact = false): ReactNode => {
     if (!fun) return null;
     return (
       <div
@@ -894,7 +874,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
         fullscreen && "flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg)]",
       )}
     >
-      <Card className={cn("overflow-hidden", fullscreen && "flex min-h-0 flex-1 flex-col border-0 shadow-none")}>
+      <Card
+        className={cn(
+          "overflow-hidden",
+          fullscreen && "flex min-h-0 flex-1 flex-col border-0 shadow-none",
+        )}
+      >
         <CardHeader className="flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -970,7 +955,12 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
             </button>
           </div>
         </CardHeader>
-        <CardContent className={cn("p-0", fullscreen && "flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden")}>
+        <CardContent
+          className={cn(
+            "p-0",
+            fullscreen && "flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden",
+          )}
+        >
           <div className="shrink-0 border-b-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-3 sm:px-5">
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
@@ -995,10 +985,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5 border border-[var(--starting)]/40 bg-[var(--starting-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--starting)] uppercase">
-                    Starting <span className="font-black tabular-nums">{formatNumber(startingBattleRows.length)}</span>
+                    Starting{" "}
+                    <span className="font-black tabular-nums">
+                      {formatNumber(startingBattleRows.length)}
+                    </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5 border border-[var(--skirmish)]/40 bg-[var(--skirmish-tint)] px-2 py-1 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--skirmish)] uppercase">
-                    Skirmishes <span className="font-black tabular-nums">{formatNumber(visibleSkirmishRows.length)}</span>
+                    Skirmishes{" "}
+                    <span className="font-black tabular-nums">
+                      {formatNumber(visibleSkirmishRows.length)}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -1083,7 +1079,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
               fullscreen && "min-h-0 flex-1 xl:grid-rows-[minmax(0,1fr)]",
             )}
           >
-            <div ref={mapStageRef} className={cn("flex min-w-0 flex-col", fullscreen && "min-h-0 overflow-hidden")}>
+            <div
+              ref={mapStageRef}
+              className={cn("flex min-w-0 flex-col", fullscreen && "min-h-0 overflow-hidden")}
+            >
               <div
                 ref={mapRef}
                 className={cn(
@@ -1096,7 +1095,11 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   preserveAspectRatio="none"
                   className={cn(
                     fullscreen ? "block h-full w-full" : "block aspect-square w-full",
-                    dragging ? "cursor-grabbing" : hoveredBattlefield ? "cursor-pointer" : "cursor-grab",
+                    dragging
+                      ? "cursor-grabbing"
+                      : hoveredBattlefield
+                        ? "cursor-pointer"
+                        : "cursor-grab",
                   )}
                   role="img"
                   aria-label="Heroes and Generals war map with zoom, pan, faction territory, capitals, and active action games"
@@ -1299,10 +1302,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                           hoveredInBattle ? "text-[var(--starting)]" : "text-[var(--text-muted)]",
                         )}
                       >
-                        {hoveredInBattle ? "Battle starting // no players on action server" : "No battle starting"}
+                        {hoveredInBattle
+                          ? "Battle starting // no players on action server"
+                          : "No battle starting"}
                       </div>
                     )}
-                    {hoveredBattlefield && hoveredInBattle && CAPITAL_IDS.has(hoveredBattlefield.id) ? (
+                    {hoveredBattlefield &&
+                    hoveredInBattle &&
+                    CAPITAL_IDS.has(hoveredBattlefield.id) ? (
                       <div className="mt-1.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--skirmish)] uppercase">
                         Capital battle
                       </div>
@@ -1462,10 +1469,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
 
             <div className="relative min-h-0">
               <div className="flex flex-col xl:absolute xl:inset-0">
-                <div className="warmap-rail-section flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]" style={liveRailStyle}>
+                <div
+                  className="warmap-rail-section flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]"
+                  style={liveRailStyle}
+                >
                   <div className={panelHeaderClass}>
                     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-black tracking-[0.06em] text-[var(--text)] uppercase">
-                      <span className="inline-block h-2 w-2 rounded-full bg-[var(--live)]" aria-hidden="true" />
+                      <span
+                        className="inline-block h-2 w-2 rounded-full bg-[var(--live)]"
+                        aria-hidden="true"
+                      />
                       Battles running
                     </span>
                     <span className="brut-tag-live">
@@ -1489,10 +1502,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                             <button
                               key={`live-row-${battlefield.id}`}
                               type="button"
-                              aria-current={selectedBattleId === battlefield.id ? "true" : undefined}
+                              aria-current={
+                                selectedBattleId === battlefield.id ? "true" : undefined
+                              }
                               onMouseEnter={() => setHoveredId(battlefield.id)}
                               onMouseLeave={() =>
-                                setHoveredId((current) => (current === battlefield.id ? null : current))
+                                setHoveredId((current) =>
+                                  current === battlefield.id ? null : current,
+                                )
                               }
                               onClick={() => {
                                 focusOn(battlefield.x, battlefield.y);
@@ -1515,7 +1532,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                     {battlefield.name}
                                   </span>
                                   {CAPITAL_IDS.has(battlefield.id) ? (
-                                    <span className="brut-tag-skirmish shrink-0" title="Capital battle">
+                                    <span
+                                      className="brut-tag-skirmish shrink-0"
+                                      title="Capital battle"
+                                    >
                                       Capital
                                     </span>
                                   ) : null}
@@ -1567,13 +1587,18 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                   <span className="truncate text-[12px] font-semibold text-[var(--text)]">
                                     {skirmish.from.name} - {skirmish.to.name}
                                   </span>
-                                  <span className="brut-tag-skirmish shrink-0" title="Supply line skirmish">
+                                  <span
+                                    className="brut-tag-skirmish shrink-0"
+                                    title="Supply line skirmish"
+                                  >
                                     Skirmish
                                   </span>
                                 </span>
                                 {resources.length > 0 ? (
                                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 font-mono text-[10px] font-bold tracking-[0.03em] text-[var(--text-muted)] uppercase">
-                                    <span className="text-[var(--text-secondary)]">Skirmish ATs:</span>
+                                    <span className="text-[var(--text-secondary)]">
+                                      Skirmish ATs:
+                                    </span>
                                     {renderResources(resources)}
                                   </span>
                                 ) : null}
@@ -1590,10 +1615,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </div>
                 </div>
 
-                <div className="warmap-rail-section flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]" style={startingRailStyle}>
+                <div
+                  className="warmap-rail-section flex min-h-0 flex-col border-b-2 border-[var(--border-hard)]"
+                  style={startingRailStyle}
+                >
                   <div className={panelHeaderClass}>
                     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-black tracking-[0.06em] text-[var(--text)] uppercase">
-                      <span className="inline-block h-2 w-2 rotate-45 bg-[var(--starting)]" aria-hidden="true" />
+                      <span
+                        className="inline-block h-2 w-2 rotate-45 bg-[var(--starting)]"
+                        aria-hidden="true"
+                      />
                       Battles starting
                     </span>
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -1601,7 +1632,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         <button
                           type="button"
                           aria-pressed={arSoonOnly}
-                          aria-label={arSoonOnly ? "Show all battles" : "Show only AR soon engagements"}
+                          aria-label={
+                            arSoonOnly ? "Show all battles" : "Show only AR soon engagements"
+                          }
                           title={
                             arSoonOnly
                               ? "AR SOON filter is ON. Click to show all battles."
@@ -1631,13 +1664,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                           onClick={toggleUnfunOnly}
                           className={cn(
                             "brut-tag-unfun cursor-pointer transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
-                            unfunOnly && "ring-2 ring-[var(--unfun)] ring-offset-2 ring-offset-[var(--surface-muted)]",
+                            unfunOnly &&
+                              "ring-2 ring-[var(--unfun)] ring-offset-2 ring-offset-[var(--surface-muted)]",
                           )}
                         >
                           {formatNumber(unfunStartingCount)} unfun
                         </button>
                       ) : null}
-                      <span className="brut-tag-muted">{formatNumber(startingBattleRows.length)} total</span>
+                      <span className="brut-tag-muted">
+                        {formatNumber(startingBattleRows.length)} total
+                      </span>
                     </span>
                   </div>
                   <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
@@ -1660,10 +1696,14 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                             <button
                               key={`active-row-${battlefield.id}`}
                               type="button"
-                              aria-current={selectedBattleId === battlefield.id ? "true" : undefined}
+                              aria-current={
+                                selectedBattleId === battlefield.id ? "true" : undefined
+                              }
                               onMouseEnter={() => setHoveredId(battlefield.id)}
                               onMouseLeave={() =>
-                                setHoveredId((current) => (current === battlefield.id ? null : current))
+                                setHoveredId((current) =>
+                                  current === battlefield.id ? null : current,
+                                )
                               }
                               onClick={() => {
                                 focusOn(battlefield.x, battlefield.y);
@@ -1683,7 +1723,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                     {battlefield.name}
                                   </span>
                                   {CAPITAL_IDS.has(battlefield.id) ? (
-                                    <span className="brut-tag-skirmish shrink-0" title="Capital battle">
+                                    <span
+                                      className="brut-tag-skirmish shrink-0"
+                                      title="Capital battle"
+                                    >
                                       Capital
                                     </span>
                                   ) : null}
@@ -1707,7 +1750,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                     {renderResources(resources)}
                                   </span>
                                 ) : null}
-                                {fun ? <span className="pl-[18px]">{renderFunStatus(fun, true)}</span> : null}
+                                {fun ? (
+                                  <span className="pl-[18px]">{renderFunStatus(fun, true)}</span>
+                                ) : null}
                                 {ar?.hasData ? (
                                   <span className="pl-[18px]">{renderArProjection(ar, true)}</span>
                                 ) : null}
@@ -1720,10 +1765,18 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                   </div>
                 </div>
 
-                <div className="warmap-rail-section flex min-h-0 flex-col" style={skirmishRailStyle}>
+                <div
+                  className="warmap-rail-section flex min-h-0 flex-col"
+                  style={skirmishRailStyle}
+                >
                   <div className={panelHeaderClass}>
                     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-black tracking-[0.06em] text-[var(--text)] uppercase">
-                      <span className="text-[13px] leading-none font-black text-[var(--skirmish)]" aria-hidden="true">✕</span>
+                      <span
+                        className="text-[13px] leading-none font-black text-[var(--skirmish)]"
+                        aria-hidden="true"
+                      >
+                        ✕
+                      </span>
                       Skirmishes
                     </span>
                     <span className="flex flex-wrap items-center gap-1.5">
@@ -1731,7 +1784,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                         <button
                           type="button"
                           aria-pressed={arSoonOnly}
-                          aria-label={arSoonOnly ? "Show all battles" : "Show only AR soon engagements"}
+                          aria-label={
+                            arSoonOnly ? "Show all battles" : "Show only AR soon engagements"
+                          }
                           title={
                             arSoonOnly
                               ? "AR SOON filter is ON. Click to show all battles."
@@ -1761,13 +1816,16 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                           onClick={toggleUnfunOnly}
                           className={cn(
                             "brut-tag-unfun cursor-pointer transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
-                            unfunOnly && "ring-2 ring-[var(--unfun)] ring-offset-2 ring-offset-[var(--surface-muted)]",
+                            unfunOnly &&
+                              "ring-2 ring-[var(--unfun)] ring-offset-2 ring-offset-[var(--surface-muted)]",
                           )}
                         >
                           {formatNumber(unfunSkirmishCount)} unfun
                         </button>
                       ) : null}
-                      <span className="brut-tag-muted">{formatNumber(visibleSkirmishRows.length)} total</span>
+                      <span className="brut-tag-muted">
+                        {formatNumber(visibleSkirmishRows.length)} total
+                      </span>
                     </span>
                   </div>
                   <div className="max-h-[260px] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
@@ -1801,7 +1859,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                               <button
                                 key={`skirmish-row-${skirmish.id}`}
                                 type="button"
-                                aria-current={selectedSkirmishId === skirmish.id ? "true" : undefined}
+                                aria-current={
+                                  selectedSkirmishId === skirmish.id ? "true" : undefined
+                                }
                                 onMouseEnter={() => setHoveredId(skirmish.from.id)}
                                 onMouseLeave={() =>
                                   setHoveredId((current) =>
@@ -1837,7 +1897,10 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                       </Tag>
                                     ) : null}
                                     {fun ? (
-                                      <Tag className="shrink-0" tone={fun.anyUnfun ? "unfun" : "fun"}>
+                                      <Tag
+                                        className="shrink-0"
+                                        tone={fun.anyUnfun ? "unfun" : "fun"}
+                                      >
                                         {fun.anyUnfun ? "Unfun" : "Fun"}
                                       </Tag>
                                     ) : null}
@@ -1850,7 +1913,9 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                                       />
                                     ) : null}
                                   </span>
-                                  {fun ? <span className="pl-5">{renderFunStatus(fun, true)}</span> : null}
+                                  {fun ? (
+                                    <span className="pl-5">{renderFunStatus(fun, true)}</span>
+                                  ) : null}
                                   {ar?.hasData ? (
                                     <span className="pl-5">{renderArProjection(ar, true)}</span>
                                   ) : null}

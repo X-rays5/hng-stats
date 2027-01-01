@@ -57,8 +57,11 @@ function colorForFaction(palette: Palette, factionTemplateId: number): string {
   return faction ? factionColor(palette, faction.key) : palette.neutral;
 }
 
-function defaultMetrics(weapon: ArmoryWeapon, index: ReturnType<typeof buildArmoryIndex>): WeaponMetrics {
-  const ammo = weapon.defaultAmmoId ? index.ammoById.get(weapon.defaultAmmoId) ?? null : null;
+function defaultMetrics(
+  weapon: ArmoryWeapon,
+  index: ReturnType<typeof buildArmoryIndex>,
+): WeaponMetrics {
+  const ammo = weapon.defaultAmmoId ? (index.ammoById.get(weapon.defaultAmmoId) ?? null) : null;
   return computeWeaponMetrics(weapon, ammo, {}, index);
 }
 
@@ -84,15 +87,7 @@ function modifierEffectSummary(modifier: ArmoryModifier): string {
   return pieces.length > 0 ? pieces.join(" · ") : "No stat multiplier change";
 }
 
-function MetricCell({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}) {
+function MetricCell({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="min-w-0 bg-[var(--surface-muted)] px-3 py-2.5" title={hint}>
       <div className="font-mono text-[9px] leading-tight font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
@@ -128,7 +123,15 @@ function isWeaponMatch(weapon: ArmoryWeapon, query: string): boolean {
     .includes(query);
 }
 
-function WeaponsContent({ payload, palette, embedded = false }: { payload: ArmoryPayload; palette: Palette; embedded?: boolean }) {
+function WeaponsContent({
+  payload,
+  palette,
+  embedded = false,
+}: {
+  payload: ArmoryPayload;
+  palette: Palette;
+  embedded?: boolean;
+}) {
   const catalogue = payload.weapons;
   const index = useMemo(() => buildArmoryIndex(payload), [payload]);
   const [search, setSearch] = useState("");
@@ -207,8 +210,7 @@ function WeaponsContent({ payload, palette, embedded = false }: { payload: Armor
         return (left.buyPrice?.credits ?? 0) - (right.buyPrice?.credits ?? 0);
       }
       return (
-        (categoryOrder.get(left.categoryId) ?? 99) -
-          (categoryOrder.get(right.categoryId) ?? 99) ||
+        (categoryOrder.get(left.categoryId) ?? 99) - (categoryOrder.get(right.categoryId) ?? 99) ||
         left.displayName.localeCompare(right.displayName)
       );
     });
@@ -223,7 +225,7 @@ function WeaponsContent({ payload, palette, embedded = false }: { payload: Armor
     sortMode,
   ]);
 
-  const ammo = ammoId ? index.ammoById.get(ammoId) ?? null : null;
+  const ammo = ammoId ? (index.ammoById.get(ammoId) ?? null) : null;
   const metrics = useMemo(
     () =>
       selectedWeapon
@@ -449,7 +451,11 @@ function WeaponsContent({ payload, palette, embedded = false }: { payload: Armor
 
         <div className="min-w-0 space-y-4">
           <Card className="min-w-0 overflow-hidden">
-            <div className="h-1.5 w-full" style={{ backgroundColor: selectedFactionColor }} aria-hidden="true" />
+            <div
+              className="h-1.5 w-full"
+              style={{ backgroundColor: selectedFactionColor }}
+              aria-hidden="true"
+            />
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -466,9 +472,7 @@ function WeaponsContent({ payload, palette, embedded = false }: { payload: Armor
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="brut-tag-muted">{selectedWeapon.category}</span>
                   <span className="brut-tag-muted">{selectedWeapon.slot}</span>
-                  <span className="brut-tag-muted">
-                    {selectedWeapon.factionTag || "Neutral"}
-                  </span>
+                  <span className="brut-tag-muted">{selectedWeapon.factionTag || "Neutral"}</span>
                 </div>
               </div>
               <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
@@ -641,188 +645,197 @@ function WeaponsContent({ payload, palette, embedded = false }: { payload: Armor
                   />
 
                   <div className="grid grid-cols-2 gap-px border-2 border-[var(--border-hard)] bg-[var(--border-hard)] sm:grid-cols-4">
-                <MetricCell
-                  label="Damage (near)"
-                  value={formatArmoryStat(metrics.damage, 0)}
-                  hint={`Raw ${formatArmoryNumber(metrics.rawDamage, 3)}`}
-                />
-                <MetricCell
-                  label="Damage (far)"
-                  value={formatArmoryStat(metrics.damageFar, 0)}
-                  hint={`Raw ${formatArmoryNumber(metrics.rawDamageFar, 3)}`}
-                />
-                <MetricCell
-                  label="Damage / magazine"
-                  value={formatArmoryStat(metrics.damagePerMagazine, 0)}
-                />
-                <MetricCell
-                  label="Damage / magazine (far)"
-                  value={formatArmoryStat(metrics.damagePerMagazineFar, 0)}
-                />
-                <MetricCell label="DPS (near)" value={formatArmoryStat(metrics.dps, 1)} />
-                <MetricCell label="DPS (far)" value={formatArmoryStat(metrics.dpsFar, 1)} />
-                <MetricCell label="Rate of fire" value={`${formatArmoryStat(metrics.rpm, 1)} RPM`} />
-                <MetricCell
-                  label="Shot interval"
-                  value={`${formatArmoryStat(fireIntervalMs(metrics), 0)} ms`}
-                />
-                <MetricCell
-                  label="Hits to kill"
-                  value={String(metrics.hitsToKill || "-")}
-                  hint="100 HP target // selected hit location + Heavy Set"
-                />
-                <MetricCell
-                  label="Hits to kill (far)"
-                  value={String(metrics.hitsToKillFar || "-")}
-                  hint="100 HP target // selected hit location + Heavy Set"
-                />
-                <MetricCell
-                  label="Time to kill"
-                  value={metrics.ttkMs > 0 ? `${formatArmoryStat(metrics.ttkMs, 0)} ms` : "-"}
-                />
-                <MetricCell
-                  label="Time to kill (far)"
-                  value={metrics.ttkFarMs > 0 ? `${formatArmoryStat(metrics.ttkFarMs, 0)} ms` : "-"}
-                />
-                <MetricCell
-                  label="Projectile velocity"
-                  value={`${formatArmoryStat(metrics.velocity, 1)} m/s`}
-                />
-                <MetricCell
-                  label="Bullet drop @ 100 m"
-                  value={formatDropDistance(bulletDropAt(metrics.velocity, 100).dropMeters)}
-                  hint="Horizontal aim, 13 m/s² gravity, no drag"
-                />
-                <MetricCell
-                  label="Range near"
-                  value={`${formatArmoryStat(metrics.rangeNear, 1)} m`}
-                />
-                <MetricCell
-                  label="Range far"
-                  value={`${formatArmoryStat(metrics.rangeFar, 1)} m`}
-                />
-                <MetricCell
-                  label="Range max"
-                  value={`${formatArmoryStat(metrics.rangeMax, 0)} m`}
-                />
-                <MetricCell label="Magazine" value={formatArmoryStat(metrics.magSize, 0)} />
-                <MetricCell
-                  label="Reload"
-                  value={`${formatArmoryStat(metrics.reloadTime, 2)} s`}
-                />
-                <MetricCell
-                  label="Equip / swap"
-                  value={`${formatArmoryStat(metrics.equipTime, 2)} s`}
-                />
-                <MetricCell
-                  label="Cone of fire"
-                  value={
-                    badgeSettings.coneOfFireEnabled
-                      ? `${formatArmoryStat(metrics.coneFire, 3)} deg`
-                      : `0 deg (${formatArmoryStat(metrics.coneFireNominal, 3)} deg raw)`
-                  }
-                  hint={
-                    badgeSettings.coneOfFireEnabled
-                      ? "Cone of fire enabled in calculations"
-                      : "Cone of fire disabled in-game; toggle in Target & badges"
-                  }
-                />
-                <MetricCell
-                  label="Spread @ 100 m"
-                  value={`±${formatArmoryStat(coneSpreadRadius(metrics.coneFire, 100), 2)} m`}
-                  hint="Half-cone radius using effective cone of fire"
-                />
-                <MetricCell
-                  label="Cone bloom / shot"
-                  value={formatArmoryNumber(metrics.coneBloom, 2)}
-                />
-                <MetricCell
-                  label="Turn penalty"
-                  value={formatArmoryNumber(metrics.turnPenalty, 2)}
-                />
-                <MetricCell
-                  label="Sway stand / crouch / prone"
-                  value={`${formatArmoryNumber(metrics.swayStand, 2)} / ${formatArmoryNumber(metrics.swayCrouch, 2)} / ${formatArmoryNumber(metrics.swayProne, 2)}`}
-                />
-                <MetricCell
-                  label="Sway speed / fatigue"
-                  value={`${formatArmoryNumber(metrics.swaySpeed, 2)} / ${formatArmoryNumber(metrics.swayFatigue, 2)}`}
-                  hint={`Cone recovery ${formatArmoryNumber(metrics.coneRecovery, 2)}`}
-                />
-                <MetricCell
-                  label="Recoil up / right"
-                  value={`${formatArmoryNumber(metrics.recoilUp, 3)} / ${formatArmoryNumber(metrics.recoilRight, 3)}`}
-                  hint={`Signed right ${formatArmoryNumber(metrics.recoilRightSigned, 3)}`}
-                />
-                <MetricCell
-                  label="Recoil variance"
-                  value={formatArmoryNumber(metrics.recoilVariance, 3)}
-                />
-                <MetricCell label="Fire modes" value={metrics.fireModes} />
-                <MetricCell
-                  label="Armor damage (near)"
-                  value={`${formatArmoryStat(metrics.armorDamageMin, 1)} - ${formatArmoryStat(metrics.armorDamageMax, 1)}`}
-                />
-                <MetricCell
-                  label="Armor damage (far)"
-                  value={`${formatArmoryStat(metrics.armorDamageMinFar, 1)} - ${formatArmoryStat(metrics.armorDamageMaxFar, 1)}`}
-                />
-                <MetricCell
-                  label="Armor DPS"
-                  value={formatArmoryStat(metrics.armorDps, 1)}
-                  hint="Average armor damage per second including reload"
-                />
-                <MetricCell
-                  label="Armor penetration (near)"
-                  value={`${formatArmoryNumber(metrics.penNearMin, 2)} - ${formatArmoryNumber(metrics.penNearMax, 2)} mm`}
-                />
-                <MetricCell
-                  label="Armor penetration (far)"
-                  value={`${formatArmoryNumber(metrics.penFarMin, 2)} - ${formatArmoryNumber(metrics.penFarMax, 2)} mm`}
-                />
-                <MetricCell
-                  label="Penetration range"
-                  value={`${formatArmoryStat(metrics.penNearRange, 0)} - ${formatArmoryStat(metrics.penFarRange, 0)} m`}
-                />
-                <MetricCell
-                  label="Pen / ricochet angle"
-                  value={`${formatArmoryStat(metrics.penAngle, 0)}° / ${formatArmoryStat(metrics.ricochetAngle, 0)}°`}
-                />
-                <MetricCell
-                  label="Cost / shot"
-                  value={`${formatArmoryNumber(metrics.costPerShotCredits, 3)} Cr / ${formatArmoryNumber(metrics.costPerShotGold, 4)} G`}
-                  hint="Weapon + ammo + selected mod wear"
-                />
-                <MetricCell
-                  label="Cost / magazine"
-                  value={`${formatArmoryNumber(metrics.costPerMagazineCredits, 2)} Cr / ${formatArmoryNumber(metrics.costPerMagazineGold, 4)} G`}
-                />
-                <MetricCell
-                  label="Cost to buy loadout"
-                  value={`${formatArmoryStat(metrics.totalBuyCredits, 0)} Cr / ${formatArmoryStat(metrics.totalBuyGold, 0)} G`}
-                  hint="Weapon + non-default ammo + selected mods"
-                />
-                <MetricCell
-                  label="Field maintenance"
-                  value={formatMaintenanceDuration(metrics.fieldMaintenanceSeconds)}
-                  hint="Deploy pool cost / 4 per death; mods and ammo included"
-                />
-                <MetricCell
-                  label="Equipment points"
-                  value={String(selectedWeapon.stats.equipmentPointsCost)}
-                />
-                {metrics.explosionDamage > 0 ? (
-                  <MetricCell
-                    label="Explosion"
-                    value={`${formatArmoryStat(metrics.explosionDamage, 1)} dmg / ${formatArmoryStat(metrics.explosionRadius, 2)} m${metrics.explosionKillRadius > 0 ? ` / kill ${formatArmoryStat(metrics.explosionKillRadius, 2)} m` : ""}`}
-                  />
-                ) : null}
+                    <MetricCell
+                      label="Damage (near)"
+                      value={formatArmoryStat(metrics.damage, 0)}
+                      hint={`Raw ${formatArmoryNumber(metrics.rawDamage, 3)}`}
+                    />
+                    <MetricCell
+                      label="Damage (far)"
+                      value={formatArmoryStat(metrics.damageFar, 0)}
+                      hint={`Raw ${formatArmoryNumber(metrics.rawDamageFar, 3)}`}
+                    />
+                    <MetricCell
+                      label="Damage / magazine"
+                      value={formatArmoryStat(metrics.damagePerMagazine, 0)}
+                    />
+                    <MetricCell
+                      label="Damage / magazine (far)"
+                      value={formatArmoryStat(metrics.damagePerMagazineFar, 0)}
+                    />
+                    <MetricCell label="DPS (near)" value={formatArmoryStat(metrics.dps, 1)} />
+                    <MetricCell label="DPS (far)" value={formatArmoryStat(metrics.dpsFar, 1)} />
+                    <MetricCell
+                      label="Rate of fire"
+                      value={`${formatArmoryStat(metrics.rpm, 1)} RPM`}
+                    />
+                    <MetricCell
+                      label="Shot interval"
+                      value={`${formatArmoryStat(fireIntervalMs(metrics), 0)} ms`}
+                    />
+                    <MetricCell
+                      label="Hits to kill"
+                      value={String(metrics.hitsToKill || "-")}
+                      hint="100 HP target // selected hit location + Heavy Set"
+                    />
+                    <MetricCell
+                      label="Hits to kill (far)"
+                      value={String(metrics.hitsToKillFar || "-")}
+                      hint="100 HP target // selected hit location + Heavy Set"
+                    />
+                    <MetricCell
+                      label="Time to kill"
+                      value={metrics.ttkMs > 0 ? `${formatArmoryStat(metrics.ttkMs, 0)} ms` : "-"}
+                    />
+                    <MetricCell
+                      label="Time to kill (far)"
+                      value={
+                        metrics.ttkFarMs > 0 ? `${formatArmoryStat(metrics.ttkFarMs, 0)} ms` : "-"
+                      }
+                    />
+                    <MetricCell
+                      label="Projectile velocity"
+                      value={`${formatArmoryStat(metrics.velocity, 1)} m/s`}
+                    />
+                    <MetricCell
+                      label="Bullet drop @ 100 m"
+                      value={formatDropDistance(bulletDropAt(metrics.velocity, 100).dropMeters)}
+                      hint="Horizontal aim, 13 m/s² gravity, no drag"
+                    />
+                    <MetricCell
+                      label="Range near"
+                      value={`${formatArmoryStat(metrics.rangeNear, 1)} m`}
+                    />
+                    <MetricCell
+                      label="Range far"
+                      value={`${formatArmoryStat(metrics.rangeFar, 1)} m`}
+                    />
+                    <MetricCell
+                      label="Range max"
+                      value={`${formatArmoryStat(metrics.rangeMax, 0)} m`}
+                    />
+                    <MetricCell label="Magazine" value={formatArmoryStat(metrics.magSize, 0)} />
+                    <MetricCell
+                      label="Reload"
+                      value={`${formatArmoryStat(metrics.reloadTime, 2)} s`}
+                    />
+                    <MetricCell
+                      label="Equip / swap"
+                      value={`${formatArmoryStat(metrics.equipTime, 2)} s`}
+                    />
+                    <MetricCell
+                      label="Cone of fire"
+                      value={
+                        badgeSettings.coneOfFireEnabled
+                          ? `${formatArmoryStat(metrics.coneFire, 3)} deg`
+                          : `0 deg (${formatArmoryStat(metrics.coneFireNominal, 3)} deg raw)`
+                      }
+                      hint={
+                        badgeSettings.coneOfFireEnabled
+                          ? "Cone of fire enabled in calculations"
+                          : "Cone of fire disabled in-game; toggle in Target & badges"
+                      }
+                    />
+                    <MetricCell
+                      label="Spread @ 100 m"
+                      value={`±${formatArmoryStat(coneSpreadRadius(metrics.coneFire, 100), 2)} m`}
+                      hint="Half-cone radius using effective cone of fire"
+                    />
+                    <MetricCell
+                      label="Cone bloom / shot"
+                      value={formatArmoryNumber(metrics.coneBloom, 2)}
+                    />
+                    <MetricCell
+                      label="Turn penalty"
+                      value={formatArmoryNumber(metrics.turnPenalty, 2)}
+                    />
+                    <MetricCell
+                      label="Sway stand / crouch / prone"
+                      value={`${formatArmoryNumber(metrics.swayStand, 2)} / ${formatArmoryNumber(metrics.swayCrouch, 2)} / ${formatArmoryNumber(metrics.swayProne, 2)}`}
+                    />
+                    <MetricCell
+                      label="Sway speed / fatigue"
+                      value={`${formatArmoryNumber(metrics.swaySpeed, 2)} / ${formatArmoryNumber(metrics.swayFatigue, 2)}`}
+                      hint={`Cone recovery ${formatArmoryNumber(metrics.coneRecovery, 2)}`}
+                    />
+                    <MetricCell
+                      label="Recoil up / right"
+                      value={`${formatArmoryNumber(metrics.recoilUp, 3)} / ${formatArmoryNumber(metrics.recoilRight, 3)}`}
+                      hint={`Signed right ${formatArmoryNumber(metrics.recoilRightSigned, 3)}`}
+                    />
+                    <MetricCell
+                      label="Recoil variance"
+                      value={formatArmoryNumber(metrics.recoilVariance, 3)}
+                    />
+                    <MetricCell label="Fire modes" value={metrics.fireModes} />
+                    <MetricCell
+                      label="Armor damage (near)"
+                      value={`${formatArmoryStat(metrics.armorDamageMin, 1)} - ${formatArmoryStat(metrics.armorDamageMax, 1)}`}
+                    />
+                    <MetricCell
+                      label="Armor damage (far)"
+                      value={`${formatArmoryStat(metrics.armorDamageMinFar, 1)} - ${formatArmoryStat(metrics.armorDamageMaxFar, 1)}`}
+                    />
+                    <MetricCell
+                      label="Armor DPS"
+                      value={formatArmoryStat(metrics.armorDps, 1)}
+                      hint="Average armor damage per second including reload"
+                    />
+                    <MetricCell
+                      label="Armor penetration (near)"
+                      value={`${formatArmoryNumber(metrics.penNearMin, 2)} - ${formatArmoryNumber(metrics.penNearMax, 2)} mm`}
+                    />
+                    <MetricCell
+                      label="Armor penetration (far)"
+                      value={`${formatArmoryNumber(metrics.penFarMin, 2)} - ${formatArmoryNumber(metrics.penFarMax, 2)} mm`}
+                    />
+                    <MetricCell
+                      label="Penetration range"
+                      value={`${formatArmoryStat(metrics.penNearRange, 0)} - ${formatArmoryStat(metrics.penFarRange, 0)} m`}
+                    />
+                    <MetricCell
+                      label="Pen / ricochet angle"
+                      value={`${formatArmoryStat(metrics.penAngle, 0)}° / ${formatArmoryStat(metrics.ricochetAngle, 0)}°`}
+                    />
+                    <MetricCell
+                      label="Cost / shot"
+                      value={`${formatArmoryNumber(metrics.costPerShotCredits, 3)} Cr / ${formatArmoryNumber(metrics.costPerShotGold, 4)} G`}
+                      hint="Weapon + ammo + selected mod wear"
+                    />
+                    <MetricCell
+                      label="Cost / magazine"
+                      value={`${formatArmoryNumber(metrics.costPerMagazineCredits, 2)} Cr / ${formatArmoryNumber(metrics.costPerMagazineGold, 4)} G`}
+                    />
+                    <MetricCell
+                      label="Cost to buy loadout"
+                      value={`${formatArmoryStat(metrics.totalBuyCredits, 0)} Cr / ${formatArmoryStat(metrics.totalBuyGold, 0)} G`}
+                      hint="Weapon + non-default ammo + selected mods"
+                    />
+                    <MetricCell
+                      label="Field maintenance"
+                      value={formatMaintenanceDuration(metrics.fieldMaintenanceSeconds)}
+                      hint="Deploy pool cost / 4 per death; mods and ammo included"
+                    />
+                    <MetricCell
+                      label="Equipment points"
+                      value={String(selectedWeapon.stats.equipmentPointsCost)}
+                    />
+                    {metrics.explosionDamage > 0 ? (
+                      <MetricCell
+                        label="Explosion"
+                        value={`${formatArmoryStat(metrics.explosionDamage, 1)} dmg / ${formatArmoryStat(metrics.explosionRadius, 2)} m${metrics.explosionKillRadius > 0 ? ` / kill ${formatArmoryStat(metrics.explosionKillRadius, 2)} m` : ""}`}
+                      />
+                    ) : null}
                   </div>
 
                   <WeaponFalloffCharts points={falloff} palette={palette} />
 
                   <div className="grid gap-3 lg:grid-cols-2">
-                    <RecoilPatternChart weapon={selectedWeapon} metrics={metrics} palette={palette} />
+                    <RecoilPatternChart
+                      weapon={selectedWeapon}
+                      metrics={metrics}
+                      palette={palette}
+                    />
                     <BulletDropChart
                       velocity={metrics.velocity}
                       rangeFar={metrics.rangeFar}
@@ -873,89 +886,95 @@ function WeaponsContent({ payload, palette, embedded = false }: { payload: Armor
           </Card>
 
           {!passiveGear && ammoOptions.length > 1 ? (
-          <Card className="min-w-0">
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle>Compatible ammunition</CardTitle>
-                <span className="brut-tag-muted">{ammoOptions.length} rounds</span>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <TableWrap>
-                <Table>
-                  <THead>
-                    <TR>
-                      <TH>Ammo</TH>
-                      <TH>Damage</TH>
-                      <TH>Damage far</TH>
-                      <TH>Velocity</TH>
-                      <TH>Range near / far / max</TH>
-                      <TH>Armor dmg near</TH>
-                      <TH>Armor dmg far</TH>
-                      <TH>Buy</TH>
-                    </TR>
-                  </THead>
-                  <TBody>
-                    {ammoOptions.map((option) => {
-                      const active = option.id === ammo?.id;
-                      return (
-                        <TR
-                          key={option.id}
-                          className={cn(active ? "bg-[var(--surface-muted)]" : undefined)}
-                        >
-                          <TD>
-                            <button
-                              type="button"
-                              onClick={() => setAmmoId(option.id)}
-                              className={cn(
-                                "cursor-pointer text-left font-mono text-[10px] font-black uppercase underline-offset-2 hover:underline",
-                                active ? "text-[var(--accent)]" : "text-[var(--text)]",
+            <Card className="min-w-0">
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle>Compatible ammunition</CardTitle>
+                  <span className="brut-tag-muted">{ammoOptions.length} rounds</span>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0">
+                <TableWrap>
+                  <Table>
+                    <THead>
+                      <TR>
+                        <TH>Ammo</TH>
+                        <TH>Damage</TH>
+                        <TH>Damage far</TH>
+                        <TH>Velocity</TH>
+                        <TH>Range near / far / max</TH>
+                        <TH>Armor dmg near</TH>
+                        <TH>Armor dmg far</TH>
+                        <TH>Buy</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {ammoOptions.map((option) => {
+                        const active = option.id === ammo?.id;
+                        return (
+                          <TR
+                            key={option.id}
+                            className={cn(active ? "bg-[var(--surface-muted)]" : undefined)}
+                          >
+                            <TD>
+                              <button
+                                type="button"
+                                onClick={() => setAmmoId(option.id)}
+                                className={cn(
+                                  "cursor-pointer text-left font-mono text-[10px] font-black uppercase underline-offset-2 hover:underline",
+                                  active ? "text-[var(--accent)]" : "text-[var(--text)]",
+                                )}
+                              >
+                                {option.displayName}
+                              </button>
+                              {option.id === selectedWeapon.defaultAmmoId ? (
+                                <span className="ml-1 font-mono text-[9px] text-[var(--text-muted)]">
+                                  default
+                                </span>
+                              ) : null}
+                            </TD>
+                            <TD className="font-mono tabular-nums">
+                              {formatArmoryNumber(option.damage, 1)}
+                            </TD>
+                            <TD className="font-mono tabular-nums">
+                              {formatArmoryNumber(option.damageFar, 1)}
+                            </TD>
+                            <TD className="font-mono tabular-nums">
+                              {formatArmoryStat(option.speed, 1)} m/s
+                            </TD>
+                            <TD className="font-mono tabular-nums">
+                              {formatArmoryStat(option.rangeNear, 1)} /{" "}
+                              {formatArmoryStat(option.rangeFar, 1)} /{" "}
+                              {formatArmoryStat(option.rangeMax, 0)} m
+                            </TD>
+                            <TD className="font-mono tabular-nums">
+                              {formatArmoryNumber(option.armorMinDamage, 1)} -{" "}
+                              {formatArmoryNumber(option.armorMaxDamage, 1)}
+                            </TD>
+                            <TD className="font-mono tabular-nums">
+                              {formatArmoryNumber(
+                                option.armorMinDamage * option.armorDamageFarPercent,
+                                1,
+                              )}{" "}
+                              -{" "}
+                              {formatArmoryNumber(
+                                option.armorMaxDamage * option.armorDamageFarPercent,
+                                1,
                               )}
-                            >
-                              {option.displayName}
-                            </button>
-                            {option.id === selectedWeapon.defaultAmmoId ? (
-                              <span className="ml-1 font-mono text-[9px] text-[var(--text-muted)]">
-                                default
-                              </span>
-                            ) : null}
-                          </TD>
-                          <TD className="font-mono tabular-nums">
-                            {formatArmoryNumber(option.damage, 1)}
-                          </TD>
-                          <TD className="font-mono tabular-nums">
-                            {formatArmoryNumber(option.damageFar, 1)}
-                          </TD>
-                          <TD className="font-mono tabular-nums">
-                            {formatArmoryStat(option.speed, 1)} m/s
-                          </TD>
-                          <TD className="font-mono tabular-nums">
-                            {formatArmoryStat(option.rangeNear, 1)} /{" "}
-                            {formatArmoryStat(option.rangeFar, 1)} /{" "}
-                            {formatArmoryStat(option.rangeMax, 0)} m
-                          </TD>
-                          <TD className="font-mono tabular-nums">
-                            {formatArmoryNumber(option.armorMinDamage, 1)} -{" "}
-                            {formatArmoryNumber(option.armorMaxDamage, 1)}
-                          </TD>
-                          <TD className="font-mono tabular-nums">
-                            {formatArmoryNumber(option.armorMinDamage * option.armorDamageFarPercent, 1)}{" "}
-                            -{" "}
-                            {formatArmoryNumber(option.armorMaxDamage * option.armorDamageFarPercent, 1)}
-                          </TD>
-                          <TD className="font-mono text-[10px] tabular-nums">
-                            {formatArmoryPrice(option.buyPrice, "credits")}
-                            <br />
-                            {formatArmoryPrice(option.buyPrice, "gold")}
-                          </TD>
-                        </TR>
-                      );
-                    })}
-                  </TBody>
-                </Table>
-              </TableWrap>
-            </CardContent>
-          </Card>
+                            </TD>
+                            <TD className="font-mono text-[10px] tabular-nums">
+                              {formatArmoryPrice(option.buyPrice, "credits")}
+                              <br />
+                              {formatArmoryPrice(option.buyPrice, "gold")}
+                            </TD>
+                          </TR>
+                        );
+                      })}
+                    </TBody>
+                  </Table>
+                </TableWrap>
+              </CardContent>
+            </Card>
           ) : null}
 
           <details className="border-2 border-[var(--border)] bg-[var(--surface-muted)]">

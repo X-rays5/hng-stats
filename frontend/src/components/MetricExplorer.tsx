@@ -64,7 +64,7 @@ function summaryValueFor(metric: ExplorerMetric, row: HistoryRow | undefined): n
     mode === "sum"
       ? metric.series.map((series) => series.key)
       : mode === "sumKeys"
-        ? summary?.keys ?? []
+        ? (summary?.keys ?? [])
         : [summary?.key ?? metric.series[0]?.key ?? ""];
   let total = 0;
   let found = false;
@@ -83,7 +83,9 @@ function summarySuffixFor(metric: ExplorerMetric): string {
   if (summary?.suffix) return summary.suffix;
   if ((summary?.mode ?? "series") !== "series") return "";
   const key = summary?.key ?? metric.series[0]?.key;
-  return metric.series.find((series) => series.key === key)?.suffix ?? metric.series[0]?.suffix ?? "";
+  return (
+    metric.series.find((series) => series.key === key)?.suffix ?? metric.series[0]?.suffix ?? ""
+  );
 }
 
 /**
@@ -188,61 +190,61 @@ export const MetricExplorer = memo(function MetricExplorer({
                     <span>Metric</span>
                     <span>Latest</span>
                   </div>
-                {visibleMetrics.map((metric, index) => {
-                  const active = metric.id === activeMetric?.id;
-                  const value = summaryValueFor(metric, latestRow);
-                  const valueSuffix = summarySuffixFor(metric);
-                  return (
-                    <button
-                      key={metric.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setActiveId(metric.id)}
-                      className={cn(
-                        "group flex w-full cursor-pointer items-center gap-2.5 border-2 px-2.5 py-2.5 text-left transition-[background-color,border-color,color,transform,box-shadow] duration-200 ease-out",
-                        active
-                          ? "border-[var(--border-hard)] bg-[var(--accent)] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)]"
-                          : "border-transparent text-[var(--text)] hover:translate-x-0.5 hover:border-[var(--border)] hover:bg-[var(--surface)]",
-                      )}
-                    >
-                      <span
+                  {visibleMetrics.map((metric, index) => {
+                    const active = metric.id === activeMetric?.id;
+                    const value = summaryValueFor(metric, latestRow);
+                    const valueSuffix = summarySuffixFor(metric);
+                    return (
+                      <button
+                        key={metric.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setActiveId(metric.id)}
                         className={cn(
-                          "w-5 shrink-0 font-mono text-[10px] font-black tabular-nums",
-                          active ? "opacity-70" : "text-[var(--text-muted)]",
+                          "group flex w-full cursor-pointer items-center gap-2.5 border-2 px-2.5 py-2.5 text-left transition-[background-color,border-color,color,transform,box-shadow] duration-200 ease-out",
+                          active
+                            ? "border-[var(--border-hard)] bg-[var(--accent)] text-[var(--accent-fg)] shadow-[2px_2px_0_var(--shadow-hard)]"
+                            : "border-transparent text-[var(--text)] hover:translate-x-0.5 hover:border-[var(--border)] hover:bg-[var(--surface)]",
                         )}
                       >
-                        {metric.tag ?? String(index + 1).padStart(2, "0")}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-mono text-[10px] leading-tight font-black tracking-[0.03em] uppercase">
-                          {metric.label}
-                        </span>
-                        {metric.description ? (
-                          <span
-                            className={cn(
-                              "mt-1 block text-[10px] leading-snug",
-                              active ? "opacity-80" : "text-[var(--text-muted)]",
-                            )}
-                          >
-                            {metric.description}
-                          </span>
-                        ) : null}
-                      </span>
-                      {value !== null ? (
                         <span
-                          title={metric.summary?.label ?? "Latest"}
                           className={cn(
-                            "shrink-0 font-mono text-[10px] font-bold tabular-nums",
-                            active ? "opacity-90" : "text-[var(--text-secondary)]",
+                            "w-5 shrink-0 font-mono text-[10px] font-black tabular-nums",
+                            active ? "opacity-70" : "text-[var(--text-muted)]",
                           )}
                         >
-                          {formatAverage(value)}
-                          {valueSuffix}
+                          {metric.tag ?? String(index + 1).padStart(2, "0")}
                         </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-mono text-[10px] leading-tight font-black tracking-[0.03em] uppercase">
+                            {metric.label}
+                          </span>
+                          {metric.description ? (
+                            <span
+                              className={cn(
+                                "mt-1 block text-[10px] leading-snug",
+                                active ? "opacity-80" : "text-[var(--text-muted)]",
+                              )}
+                            >
+                              {metric.description}
+                            </span>
+                          ) : null}
+                        </span>
+                        {value !== null ? (
+                          <span
+                            title={metric.summary?.label ?? "Latest"}
+                            className={cn(
+                              "shrink-0 font-mono text-[10px] font-bold tabular-nums",
+                              active ? "opacity-90" : "text-[var(--text-secondary)]",
+                            )}
+                          >
+                            {formatAverage(value)}
+                            {valueSuffix}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
                 </>
               )}
             </div>
@@ -300,7 +302,10 @@ export const MetricExplorer = memo(function MetricExplorer({
 
                 <div key={activeMetric.id} className="hng-chart-swap mt-4">
                   {loading ? (
-                    <Skeleton className="w-full border-0 bg-[var(--surface-muted)]" style={{ height }} />
+                    <Skeleton
+                      className="w-full border-0 bg-[var(--surface-muted)]"
+                      style={{ height }}
+                    />
                   ) : (
                     <TimeSeriesChart
                       rows={rows}

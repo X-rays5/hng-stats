@@ -63,8 +63,7 @@ export function projectAutoResolver(
   }
 
   const ranked = [...sides].sort(
-    (a, b) =>
-      b.warfundTotal - a.warfundTotal || a.factionTemplateId - b.factionTemplateId,
+    (a, b) => b.warfundTotal - a.warfundTotal || a.factionTemplateId - b.factionTemplateId,
   );
   const winner = ranked[0];
   const runnerUp = ranked[1];
@@ -77,7 +76,12 @@ export function projectAutoResolver(
     sides,
     totalWarfunds,
     winnerFactionTemplateId: hasData && !tie && winner ? winner.factionTemplateId : null,
-    margin: hasData && winner && runnerUp ? Math.abs(winner.warfundTotal - runnerUp.warfundTotal) : hasData && winner ? winner.warfundTotal : 0,
+    margin:
+      hasData && winner && runnerUp
+        ? Math.abs(winner.warfundTotal - runnerUp.warfundTotal)
+        : hasData && winner
+          ? winner.warfundTotal
+          : 0,
     tie,
     hasData,
   };
@@ -85,7 +89,12 @@ export function projectAutoResolver(
 
 export function autoResolverDeadlineMs(timing: AutoResolverTiming): number | null {
   const activation = timing.activationTimeMs;
-  if (activation !== null && activation !== undefined && Number.isFinite(activation) && activation > 0) {
+  if (
+    activation !== null &&
+    activation !== undefined &&
+    Number.isFinite(activation) &&
+    activation > 0
+  ) {
     return activation + FUN_AR_DELAY_MS;
   }
   const start = timing.startTimeMs;

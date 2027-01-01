@@ -38,10 +38,7 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
   // finished war is selected; SSE snapshot events still refresh open data.
   const selectedWarId = isOpen ? activeWarId : null;
   const pollHistory = selectedWarId !== null && selectedWarId === currentWarId;
-  const warHistoryQuery = useWarHistory(
-    selectedWarId,
-    pollHistory ? DEFAULT_REFETCH_MS : false,
-  );
+  const warHistoryQuery = useWarHistory(selectedWarId, pollHistory ? DEFAULT_REFETCH_MS : false);
   const warHistory = warHistoryQuery.data;
   const warMapHistoryQuery = useWarMapHistory(
     selectedWarId,
@@ -56,7 +53,12 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
 
   useEffect(() => {
     if (warsError) {
-      notify({ key: "wars-list", title: "WAR HISTORY ERROR", message: warsError, variant: "error" });
+      notify({
+        key: "wars-list",
+        title: "WAR HISTORY ERROR",
+        message: warsError,
+        variant: "error",
+      });
     } else {
       dismiss("wars-list");
     }
@@ -75,11 +77,46 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
         seriesDef(factionField(f.key, suffix), f.label, factionColor(palette, f.key), false, unit),
       );
     return [
-      { id: "victory", tag: "H01", label: "Victory Points", description: "Victory points by faction across this war.", series: series("VictoryPoints"), summary: { mode: "sum", label: "Latest total victory points" } },
-      { id: "battlefields", tag: "H02", label: "Battlefields Controlled", description: "Battlefields held by faction across this war.", series: series("Battlefields"), summary: { mode: "sum", label: "Latest total battlefields" } },
-      { id: "signups", tag: "H03", label: "Faction War Signups", description: "War signups by faction across this war.", series: series("WarPlayers"), summary: { mode: "sum", label: "Latest total signups" } },
-      { id: "casualties", tag: "H04", label: "Faction Total Casualties", description: "Total casualties by faction across this war.", series: series("Casualties"), summary: { mode: "sum", label: "Latest total casualties" } },
-      { id: "command", tag: "H05", label: "Command Points Deployed", description: "Command points deployed by faction across this war.", series: series("CpTotal"), summary: { mode: "sum", label: "Latest command points" } },
+      {
+        id: "victory",
+        tag: "H01",
+        label: "Victory Points",
+        description: "Victory points by faction across this war.",
+        series: series("VictoryPoints"),
+        summary: { mode: "sum", label: "Latest total victory points" },
+      },
+      {
+        id: "battlefields",
+        tag: "H02",
+        label: "Battlefields Controlled",
+        description: "Battlefields held by faction across this war.",
+        series: series("Battlefields"),
+        summary: { mode: "sum", label: "Latest total battlefields" },
+      },
+      {
+        id: "signups",
+        tag: "H03",
+        label: "Faction War Signups",
+        description: "War signups by faction across this war.",
+        series: series("WarPlayers"),
+        summary: { mode: "sum", label: "Latest total signups" },
+      },
+      {
+        id: "casualties",
+        tag: "H04",
+        label: "Faction Total Casualties",
+        description: "Total casualties by faction across this war.",
+        series: series("Casualties"),
+        summary: { mode: "sum", label: "Latest total casualties" },
+      },
+      {
+        id: "command",
+        tag: "H05",
+        label: "Command Points Deployed",
+        description: "Command points deployed by faction across this war.",
+        series: series("CpTotal"),
+        summary: { mode: "sum", label: "Latest command points" },
+      },
     ];
   }, [palette]);
 
@@ -152,7 +189,9 @@ export function WarHistoryPanel({ currentWarId, palette }: WarHistoryPanelProps)
                         ) : warHistoryError && !warHistory ? (
                           <Alert variant="warning">
                             <span className="font-black">WAR EVOLUTION UNAVAILABLE</span>
-                            <span className="ml-2 font-medium normal-case tracking-normal">{warHistoryError}</span>
+                            <span className="ml-2 font-medium normal-case tracking-normal">
+                              {warHistoryError}
+                            </span>
                           </Alert>
                         ) : (
                           <MetricExplorer
@@ -250,7 +289,10 @@ function WarHistoryRow({
             {isExpanded ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
             ) : (
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                aria-hidden="true"
+              />
             )}
             <span>{war.warName || war.warId}</span>
           </button>
@@ -258,7 +300,9 @@ function WarHistoryRow({
         <TD className="font-mono text-[12px] text-[var(--text-secondary)]">{war.wartime || "-"}</TD>
         <TD className="font-mono text-[12px] tabular-nums">{formatDateTime(war.firstSeen)}</TD>
         <TD className="font-mono text-[12px] tabular-nums">{formatDateTime(war.lastSeen)}</TD>
-        <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(war.sampleCount)}</TD>
+        <TD className="text-right font-mono text-[12px] tabular-nums">
+          {formatNumber(war.sampleCount)}
+        </TD>
         <TD>
           <span className={isCurrent ? "brut-tag" : "brut-tag-muted"}>
             {isCurrent ? "Current" : "Historic"}

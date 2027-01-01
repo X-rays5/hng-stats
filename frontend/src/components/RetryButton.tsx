@@ -2,13 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Small bordered retry button for inline error states. */
-export function RetryButton({
-  onClick,
-  className,
-}: {
-  onClick: () => void;
-  className?: string;
-}) {
+export function RetryButton({ onClick, className }: { onClick: () => void; className?: string }) {
   return (
     <button
       type="button"

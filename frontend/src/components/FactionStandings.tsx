@@ -21,7 +21,8 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
   const topVp = Math.max(1, ...rows.map((row) => row.stats?.victoryPoints ?? 0));
   const leader = rows[0]?.stats;
   const target = war?.pointsNeededForVictory ?? null;
-  const leaderPct = leader && target && target > 0 ? Math.min(100, (leader.victoryPoints / target) * 100) : null;
+  const leaderPct =
+    leader && target && target > 0 ? Math.min(100, (leader.victoryPoints / target) * 100) : null;
 
   return (
     <Card className={cn("flex min-w-0 flex-col", className)}>
@@ -54,7 +55,9 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
                         <span className="font-sans text-[22px] leading-none font-black tracking-[-0.04em] text-[var(--text)] tabular-nums">
                           <AnimatedValue value={formatNumber(vp)} />
                         </span>
-                        <span className="font-mono text-[10px] font-bold text-[var(--text-muted)] uppercase">VP</span>
+                        <span className="font-mono text-[10px] font-bold text-[var(--text-muted)] uppercase">
+                          VP
+                        </span>
                       </span>
                     </div>
                     <div className="mt-2 h-2 w-full border border-[var(--border-hard)] bg-[var(--surface-muted)]">
@@ -82,7 +85,9 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
                   <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-secondary)] uppercase">
                     <span>Victory race</span>
                     <span className="tabular-nums">
-                      <AnimatedValue value={`${formatNumber(leader.victoryPoints)} / ${formatNumber(target)} VP`} />
+                      <AnimatedValue
+                        value={`${formatNumber(leader.victoryPoints)} / ${formatNumber(target)} VP`}
+                      />
                     </span>
                   </div>
                   <div className="mt-2 h-1.5 w-full bg-[var(--surface-muted)]">
@@ -92,7 +97,9 @@ export function FactionStandings({ war, palette, className }: FactionStandingsPr
                     />
                   </div>
                   <div className="mt-2 font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
-                    <AnimatedValue value={`${formatNumber(Math.max(0, target - leader.victoryPoints))} VP needed to win`} />
+                    <AnimatedValue
+                      value={`${formatNumber(Math.max(0, target - leader.victoryPoints))} VP needed to win`}
+                    />
                   </div>
                 </>
               ) : (

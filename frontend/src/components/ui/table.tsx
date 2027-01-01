@@ -15,14 +15,16 @@ const Table = React.forwardRef<HTMLTableElement, React.TableHTMLAttributes<HTMLT
 );
 Table.displayName = "Table";
 
-const THead = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => <thead ref={ref} className={className} {...props} />,
-);
+const THead = React.forwardRef<
+  HTMLTableSectionElement,
+  React.HTMLAttributes<HTMLTableSectionElement>
+>(({ className, ...props }, ref) => <thead ref={ref} className={className} {...props} />);
 THead.displayName = "THead";
 
-const TBody = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => <tbody ref={ref} className={className} {...props} />,
-);
+const TBody = React.forwardRef<
+  HTMLTableSectionElement,
+  React.HTMLAttributes<HTMLTableSectionElement>
+>(({ className, ...props }, ref) => <tbody ref={ref} className={className} {...props} />);
 TBody.displayName = "TBody";
 
 const TR = React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTMLTableRowElement>>(
@@ -32,9 +34,11 @@ TR.displayName = "TR";
 
 type CellProps = React.TdHTMLAttributes<HTMLTableCellElement>;
 
-const TH = React.forwardRef<HTMLTableCellElement, CellProps>(({ className, scope = "col", ...props }, ref) => (
-  <th ref={ref} scope={scope} className={cn(className)} {...props} />
-));
+const TH = React.forwardRef<HTMLTableCellElement, CellProps>(
+  ({ className, scope = "col", ...props }, ref) => (
+    <th ref={ref} scope={scope} className={cn(className)} {...props} />
+  ),
+);
 TH.displayName = "TH";
 
 const TD = React.forwardRef<HTMLTableCellElement, CellProps>(({ className, ...props }, ref) => (
@@ -43,13 +47,7 @@ const TD = React.forwardRef<HTMLTableCellElement, CellProps>(({ className, ...pr
 TD.displayName = "TD";
 
 /** Full-width empty / message row for data tables. */
-function TableMessage({
-  colSpan,
-  children,
-}: {
-  colSpan: number;
-  children: React.ReactNode;
-}) {
+function TableMessage({ colSpan, children }: { colSpan: number; children: React.ReactNode }) {
   return (
     <tr>
       <td

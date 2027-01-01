@@ -19,7 +19,11 @@ export function formatLatency(ms: number | null | undefined): string {
 
 export function formatClock(ts: number | null | undefined): string {
   if (!ts) return "—";
-  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return new Date(ts).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 }
 
 export function formatDateTime(ts: number | null | undefined): string {
@@ -65,7 +69,12 @@ export function formatAxisTime(ts: number, spanMs: number): string {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
   if (spanMs <= 3 * 24 * 3600 * 1000) {
-    return d.toLocaleString([], { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString([], {
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
   return d.toLocaleDateString([], { month: "short", day: "2-digit" });
 }

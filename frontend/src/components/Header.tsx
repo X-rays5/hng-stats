@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Activity,
   Coins,
@@ -24,14 +17,7 @@ import type { Theme } from "@/lib/colors";
 import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export type View =
-  | "overview"
-  | "war"
-  | "advisor"
-  | "armory"
-  | "activity"
-  | "currency"
-  | "servers";
+export type View = "overview" | "war" | "advisor" | "armory" | "activity" | "currency" | "servers";
 
 interface HeaderProps {
   view: View;
@@ -200,7 +186,10 @@ export function Header({
                       : "text-[var(--text-secondary)] hover:bg-[var(--surface)] hover:text-[var(--text)]",
                   )}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-105" aria-hidden="true" />
+                  <Icon
+                    className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-105"
+                    aria-hidden="true"
+                  />
                   {item.label}
                 </a>
               );
@@ -211,7 +200,11 @@ export function Header({
         <div className="order-2 ml-auto flex items-center gap-2 lg:order-3">
           <div
             className="inline-flex h-10 items-center gap-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase"
-            title={lastUpdated ? `Last refreshed ${new Date(lastUpdated).toLocaleTimeString()}` : "Waiting for data"}
+            title={
+              lastUpdated
+                ? `Last refreshed ${new Date(lastUpdated).toLocaleTimeString()}`
+                : "Waiting for data"
+            }
           >
             <span
               aria-hidden="true"

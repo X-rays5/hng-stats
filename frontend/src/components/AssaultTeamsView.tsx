@@ -68,10 +68,7 @@ function formatSpeed(value: number): string {
 }
 
 function formatDecimal(value: number, digits = 4): string {
-  return value
-    .toFixed(digits)
-    .replace(/0+$/, "")
-    .replace(/\.$/, "");
+  return value.toFixed(digits).replace(/0+$/, "").replace(/\.$/, "");
 }
 
 function formatCost(value: number | null | undefined): string {
@@ -92,10 +89,7 @@ function formatSharedStat(values: Array<number | null | undefined>): string {
 }
 
 function maxResupplyWarfund(group: AssaultTeamGroup): number {
-  return Math.max(
-    0,
-    ...group.variants.map((variant) => variant.resupplyPrice?.warfunds ?? 0),
-  );
+  return Math.max(0, ...group.variants.map((variant) => variant.resupplyPrice?.warfunds ?? 0));
 }
 
 function rawFieldEntries(fields: WardataRawFields): Array<[string, string | number | null]> {
@@ -182,8 +176,7 @@ function buildGroups(catalogue: WardataAssaultTeams): {
   }
   for (const group of groups) {
     group.upgradeToKeys.sort(
-      (left, right) =>
-        (groupsByKey.get(left)?.order ?? 0) - (groupsByKey.get(right)?.order ?? 0),
+      (left, right) => (groupsByKey.get(left)?.order ?? 0) - (groupsByKey.get(right)?.order ?? 0),
     );
   }
   groups.sort(
@@ -296,8 +289,7 @@ function PricingRatesDisclosure({ variants }: { variants: WardataAssaultTeam[] }
               key={variant.id}
               className="font-mono text-[10px] leading-relaxed tracking-[0.02em] text-[var(--text-secondary)]"
             >
-              <span className="font-black text-[var(--text)]">{variant.factionTag}:</span>{" "}
-              soldier{" "}
+              <span className="font-black text-[var(--text)]">{variant.factionTag}:</span> soldier{" "}
               {soldier
                 ? `${formatDecimal(soldier.gold)} Gold / ${formatNumber(soldier.warfunds)} WF`
                 : "-"}
@@ -329,8 +321,12 @@ function AssaultTeamCard({
   const children = group.upgradeToKeys
     .map((key) => groupsByKey.get(key))
     .filter((child): child is AssaultTeamGroup => Boolean(child));
-  const attackRadius = rep.attackRadius ?? group.variants.find((v) => v.attackRadius !== null)?.attackRadius ?? null;
-  const transportRadius = rep.transportRadius ?? group.variants.find((v) => v.transportRadius !== null)?.transportRadius ?? null;
+  const attackRadius =
+    rep.attackRadius ?? group.variants.find((v) => v.attackRadius !== null)?.attackRadius ?? null;
+  const transportRadius =
+    rep.transportRadius ??
+    group.variants.find((v) => v.transportRadius !== null)?.transportRadius ??
+    null;
   const personnel = rep.characters.reduce((sum, character) => sum + character.count, 0);
   const stats: Array<{ label: string; value: string }> = [
     { label: "Vision", value: formatNumber(rep.vision) },
@@ -341,9 +337,7 @@ function AssaultTeamCard({
     { label: "Vehicles (V)", value: formatNumber(rep.vehicleCount) },
     {
       label: "Resupply WF",
-      value: formatSharedStat(
-        group.variants.map((variant) => variant.resupplyPrice?.warfunds),
-      ),
+      value: formatSharedStat(group.variants.map((variant) => variant.resupplyPrice?.warfunds)),
     },
     {
       label: "Resupply Gold",
@@ -368,9 +362,7 @@ function AssaultTeamCard({
             <CardTitle className="text-[15px] sm:text-[17px]">{group.displayName}</CardTitle>
             <div className="mt-1 font-mono text-[10px] tracking-[0.04em] text-[var(--text-muted)]">
               {group.key} //{" "}
-              {group.variants
-                .map((variant) => `${variant.factionTag} #${variant.id}`)
-                .join(" / ")}
+              {group.variants.map((variant) => `${variant.factionTag} #${variant.id}`).join(" / ")}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -553,13 +545,7 @@ function AssaultTeamCard({
   );
 }
 
-function SupportNodeCard({
-  group,
-  palette,
-}: {
-  group: AssaultTeamGroup;
-  palette: Palette;
-}) {
+function SupportNodeCard({ group, palette }: { group: AssaultTeamGroup; palette: Palette }) {
   return (
     <Card className="min-w-0 overflow-hidden">
       <div className="flex h-1.5 w-full" aria-hidden="true">
@@ -577,9 +563,7 @@ function SupportNodeCard({
             <CardTitle>{group.displayName}</CardTitle>
             <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
               {group.key} //{" "}
-              {group.variants
-                .map((variant) => `${variant.factionTag} #${variant.id}`)
-                .join(" / ")}
+              {group.variants.map((variant) => `${variant.factionTag} #${variant.id}`).join(" / ")}
             </div>
           </div>
           <span className="brut-tag-muted">Support node</span>
@@ -609,10 +593,7 @@ export function AssaultTeamsView({ palette, embedded = false }: AssaultTeamsView
     (sum, group) => sum + group.variants.length,
     0,
   );
-  const supportVariantCount = supportGroups.reduce(
-    (sum, group) => sum + group.variants.length,
-    0,
-  );
+  const supportVariantCount = supportGroups.reduce((sum, group) => sum + group.variants.length, 0);
 
   const branchOptions = useMemo(() => {
     const present = new Set(deployableGroups.map((group) => group.branchName).filter(Boolean));
@@ -662,9 +643,7 @@ export function AssaultTeamsView({ palette, embedded = false }: AssaultTeamsView
           left.displayName.localeCompare(right.displayName)
         );
       }
-      return (
-        left.order - right.order || left.displayName.localeCompare(right.displayName)
-      );
+      return left.order - right.order || left.displayName.localeCompare(right.displayName);
     });
     return sorted;
   }, [branchFilter, deployableGroups, search, sortMode]);
@@ -682,10 +661,9 @@ export function AssaultTeamsView({ palette, embedded = false }: AssaultTeamsView
       <Alert>
         <span className="font-black">GAME FILES // WAR DATABASE + PRICING</span>
         <span className="ml-2 font-medium normal-case tracking-normal">
-          Stats, composition, vision, names, descriptions, and prices come directly from the
-          game's WarDatabase and Pricing tables plus the game text files. Buy and resupply
-          figures are the server's base Gold/Warfund prices before active discounts or faction
-          war-streak penalties.
+          Stats, composition, vision, names, descriptions, and prices come directly from the game's
+          WarDatabase and Pricing tables plus the game text files. Buy and resupply figures are the
+          server's base Gold/Warfund prices before active discounts or faction war-streak penalties.
         </span>
       </Alert>
 
@@ -824,12 +802,8 @@ export function AssaultTeamsView({ palette, embedded = false }: AssaultTeamsView
                   {catalogue.levels.map((level) => (
                     <TR key={level.id}>
                       <TD className="font-mono font-black">{level.level}</TD>
-                      <TD className="font-mono tabular-nums">
-                        {formatNumber(level.xpRequired)}
-                      </TD>
-                      <TD className="font-mono tabular-nums">
-                        {formatCost(level.buyPrice?.gold)}
-                      </TD>
+                      <TD className="font-mono tabular-nums">{formatNumber(level.xpRequired)}</TD>
+                      <TD className="font-mono tabular-nums">{formatCost(level.buyPrice?.gold)}</TD>
                       <TD className="font-mono tabular-nums">
                         {formatCost(level.buyPrice?.warfunds)}
                       </TD>

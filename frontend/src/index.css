@@ -138,8 +138,15 @@ body {
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px),
-    radial-gradient(ellipse 80% 46% at 50% -10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
-  background-size: 32px 32px, 32px 32px, 100% 100%;
+    radial-gradient(
+      ellipse 80% 46% at 50% -10%,
+      color-mix(in srgb, var(--accent) 10%, transparent),
+      transparent 70%
+    );
+  background-size:
+    32px 32px,
+    32px 32px,
+    100% 100%;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -234,7 +241,7 @@ body {
 }
 
 .hng-enter {
-  animation: hng-fade-up 0.30s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: hng-fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .hng-fade-in {
@@ -242,7 +249,7 @@ body {
 }
 
 .hng-stagger > * {
-  animation: hng-fade-up 0.30s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: hng-fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .hng-stagger > *:nth-child(2) {
@@ -265,7 +272,10 @@ body {
 }
 
 .hng-card {
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
 }
 
 .hng-skeleton {
@@ -618,7 +628,7 @@ tbody tr {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.10em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-secondary);
 }

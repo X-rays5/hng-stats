@@ -39,9 +39,7 @@ function classifySeries(rows: HistoryRow[], key: string): SeriesClassification {
 
   const sorted = [...values].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)];
-  const deviations = values
-    .map((value) => Math.abs(value - median))
-    .sort((a, b) => a - b);
+  const deviations = values.map((value) => Math.abs(value - median)).sort((a, b) => a - b);
   const mad = deviations[Math.floor(deviations.length / 2)];
   const spread = mad > 0 ? mad * 1.4826 : Math.max(Math.abs(median) * 0.02, 1);
   const upperFence = median + 8 * spread;

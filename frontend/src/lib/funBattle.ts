@@ -35,7 +35,21 @@ const ARMOR_CATEGORY_IDS = ["12", "7", "17", "8", "18"] as const;
 const PLANE_CATEGORY_IDS = ["21", "20", "3"] as const;
 // Any of these present means a skirmish is a standard skirmish map (18
 // tickets), not an infantry/para-only encounter (12 tickets).
-const SKIRMISH_STANDARD_CATEGORY_IDS = ["5", "6", "12", "7", "17", "8", "18", "16", "2", "20", "3", "21", "10"] as const;
+const SKIRMISH_STANDARD_CATEGORY_IDS = [
+  "5",
+  "6",
+  "12",
+  "7",
+  "17",
+  "8",
+  "18",
+  "16",
+  "2",
+  "20",
+  "3",
+  "21",
+  "10",
+] as const;
 
 export interface FactionFunStatus {
   factionTemplateId: number;
@@ -74,27 +88,16 @@ export function evaluateFactionFun(
   ticketsRequired: number,
   encounter: boolean,
 ): FactionFunStatus {
-  const ticketsInfantry = Math.floor(
-    resourceCount(side, "1") / INFANTRY_SPAWNS_PER_TICKET,
-  );
-  const ticketsParatroopers = Math.floor(
-    resourceCount(side, "4") / PARATROOPER_SPAWNS_PER_TICKET,
-  );
-  const ticketsRecon = Math.floor(
-    resourceCount(side, "6") / RECON_SPAWNS_PER_TICKET,
-  );
-  const tankCrewTickets = Math.floor(
-    resourceCount(side, "5") / CREW_SPAWNS_PER_TICKET,
-  );
+  const ticketsInfantry = Math.floor(resourceCount(side, "1") / INFANTRY_SPAWNS_PER_TICKET);
+  const ticketsParatroopers = Math.floor(resourceCount(side, "4") / PARATROOPER_SPAWNS_PER_TICKET);
+  const ticketsRecon = Math.floor(resourceCount(side, "6") / RECON_SPAWNS_PER_TICKET);
+  const tankCrewTickets = Math.floor(resourceCount(side, "5") / CREW_SPAWNS_PER_TICKET);
   const tankVehicleTickets = ARMOR_CATEGORY_IDS.reduce(
-    (sum, categoryId) =>
-      sum + Math.floor(resourceCount(side, categoryId) / TANK_SPAWNS_PER_TICKET),
+    (sum, categoryId) => sum + Math.floor(resourceCount(side, categoryId) / TANK_SPAWNS_PER_TICKET),
     0,
   );
   const ticketsTanks = Math.min(tankCrewTickets, tankVehicleTickets);
-  const pilotTickets = Math.floor(
-    resourceCount(side, "2") / PILOT_SPAWNS_PER_TICKET,
-  );
+  const pilotTickets = Math.floor(resourceCount(side, "2") / PILOT_SPAWNS_PER_TICKET);
   const planeVehicleTickets = PLANE_CATEGORY_IDS.reduce(
     (sum, categoryId) =>
       sum + Math.floor(resourceCount(side, categoryId) / PLANE_SPAWNS_PER_TICKET),
@@ -106,8 +109,7 @@ export function evaluateFactionFun(
     ? ticketsInfantry
     : ticketsInfantry + ticketsParatroopers + ticketsRecon + ticketsTanks + ticketsPlanes;
   const enoughTickets = ticketsTotal >= ticketsRequired;
-  const enoughInfPara =
-    ticketsInfantry + ticketsParatroopers >= ticketsRequired / 2;
+  const enoughInfPara = ticketsInfantry + ticketsParatroopers >= ticketsRequired / 2;
   const isFun = enoughInfPara && enoughTickets;
   const missingTickets = Math.max(0, ticketsRequired - ticketsTotal);
   const missingInfantry =
@@ -146,13 +148,7 @@ export function evaluateBattleFun(
   const sidesIn = resources ?? [];
   const encounter = kind === "skirmish" && !skirmishIsStandard(sidesIn);
   const ticketsRequired =
-    kind === "skirmish"
-      ? encounter
-        ? 12
-        : 18
-      : sidesIn.length >= 3
-        ? 12
-        : 18;
+    kind === "skirmish" ? (encounter ? 12 : 18) : sidesIn.length >= 3 ? 12 : 18;
   const sides = sidesIn.map((side) => evaluateFactionFun(side, ticketsRequired, encounter));
   return {
     kind,

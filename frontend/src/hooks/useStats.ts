@@ -136,8 +136,7 @@ function invalidateForStatsEvent(queryClient: QueryClient, kind: string) {
   void queryClient.invalidateQueries({ queryKey: ["status-trends"] }, INVALIDATE_OPTIONS);
   void queryClient.invalidateQueries({ queryKey: ["history"] }, INVALIDATE_OPTIONS);
   void queryClient.invalidateQueries({ queryKey: ["wars"] }, INVALIDATE_OPTIONS);
-  const currentWarId =
-    queryClient.getQueryData<Snapshot | null>(["latest"])?.wars?.[0]?.id ?? null;
+  const currentWarId = queryClient.getQueryData<Snapshot | null>(["latest"])?.wars?.[0]?.id ?? null;
   if (currentWarId) {
     void queryClient.invalidateQueries(
       { queryKey: ["war-history", currentWarId] },
@@ -221,10 +220,7 @@ export function useLiveEvents(queryClient: QueryClient): boolean {
 
     const scheduleReconnect = () => {
       if (disposed || reconnectTimer !== null) return;
-      const delay = Math.min(
-        SSE_RECONNECT_MAX_MS,
-        SSE_RECONNECT_BASE_MS * 2 ** reconnectAttempt,
-      );
+      const delay = Math.min(SSE_RECONNECT_MAX_MS, SSE_RECONNECT_BASE_MS * 2 ** reconnectAttempt);
       reconnectAttempt += 1;
       reconnectTimer = window.setTimeout(() => {
         reconnectTimer = null;

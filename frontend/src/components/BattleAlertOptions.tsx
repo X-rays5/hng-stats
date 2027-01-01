@@ -14,13 +14,8 @@ import { cn } from "@/lib/utils";
 const SPEECH_RATES = [0.75, 1, 1.25, 1.5];
 
 export function BattleAlertOptions() {
-  const {
-    permission,
-    alertSettings,
-    updateAlertSettings,
-    testAlertSound,
-    testAlertSpeech,
-  } = useBattleAlerts();
+  const { permission, alertSettings, updateAlertSettings, testAlertSound, testAlertSpeech } =
+    useBattleAlerts();
   const [open, setOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -122,9 +117,7 @@ export function BattleAlertOptions() {
               max={1}
               step={0.05}
               value={alertSettings.beepVolume}
-              onChange={(event) =>
-                updateAlertSettings({ beepVolume: Number(event.target.value) })
-              }
+              onChange={(event) => updateAlertSettings({ beepVolume: Number(event.target.value) })}
               aria-label="Beep volume"
               className="h-2 w-full cursor-pointer accent-[var(--accent)]"
             />
@@ -158,9 +151,7 @@ export function BattleAlertOptions() {
               <input
                 type="checkbox"
                 checked={alertSettings.notifyRunning}
-                onChange={(event) =>
-                  updateAlertSettings({ notifyRunning: event.target.checked })
-                }
+                onChange={(event) => updateAlertSettings({ notifyRunning: event.target.checked })}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
             </label>
@@ -169,9 +160,7 @@ export function BattleAlertOptions() {
               <input
                 type="checkbox"
                 checked={alertSettings.notifyEnding}
-                onChange={(event) =>
-                  updateAlertSettings({ notifyEnding: event.target.checked })
-                }
+                onChange={(event) => updateAlertSettings({ notifyEnding: event.target.checked })}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
             </label>
@@ -180,9 +169,7 @@ export function BattleAlertOptions() {
               <input
                 type="checkbox"
                 checked={alertSettings.notifyEnded}
-                onChange={(event) =>
-                  updateAlertSettings({ notifyEnded: event.target.checked })
-                }
+                onChange={(event) => updateAlertSettings({ notifyEnded: event.target.checked })}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
             </label>
@@ -211,9 +198,9 @@ export function BattleAlertOptions() {
               className="mt-2 border-l-2 border-[var(--accent)] bg-[var(--surface-muted)] px-2 py-1.5 font-mono text-[9px] leading-relaxed font-bold tracking-[0.03em] text-[var(--text-secondary)] uppercase"
             >
               {kokoroStatus.state === "loading"
-                ? kokoroStatus.message ?? "Loading Kokoro..."
+                ? (kokoroStatus.message ?? "Loading Kokoro...")
                 : kokoroStatus.state === "ready"
-                  ? kokoroStatus.message ?? "Kokoro ready"
+                  ? (kokoroStatus.message ?? "Kokoro ready")
                   : kokoroStatus.state === "error"
                     ? `Kokoro failed: ${kokoroStatus.message ?? "load error"} // browser voice fallback`
                     : "Kokoro model downloads on first use and is cached locally"}
@@ -288,8 +275,8 @@ export function BattleAlertOptions() {
             </button>
           </div>
           <p className="mt-3 font-mono text-[9px] leading-relaxed font-bold tracking-[0.03em] text-[var(--text-muted)] uppercase">
-            Beep and TTS run while this tab is open; background push still needs browser notifications.
-            Non-English city names are respelled for speech only when spoken.
+            Beep and TTS run while this tab is open; background push still needs browser
+            notifications. Non-English city names are respelled for speech only when spoken.
           </p>
         </div>
       ) : null}

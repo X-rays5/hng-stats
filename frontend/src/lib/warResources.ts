@@ -36,7 +36,9 @@ export function formatCommandNodeTemplateName(name: string): string {
   if (normalized.toLowerCase() === "hq") return "HQ";
   return normalized
     .split(/\s+/)
-    .map((part) => (part.length <= 2 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
+    .map((part) =>
+      part.length <= 2 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1),
+    )
     .join(" ");
 }
 

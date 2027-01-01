@@ -94,7 +94,11 @@ export async function putCachedSpeech(key: string, blob: Blob): Promise<void> {
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).put({ key, blob, createdAt: Date.now() } satisfies CachedAudioEntry);
+      tx.objectStore(STORE_NAME).put({
+        key,
+        blob,
+        createdAt: Date.now(),
+      } satisfies CachedAudioEntry);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();

@@ -11,7 +11,6 @@ import { PALETTES, type Theme } from "@/lib/colors";
 import {
   armoryPathForSection,
   armorySectionFromLocation,
-  isArmoryPath,
   isArmorySection,
   readStoredArmorySection,
   type ArmorySection,
@@ -20,23 +19,29 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { warSectionFromLocation, type WarSection } from "@/lib/warSection";
 
-const Dashboard = lazy(() => import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })));
-const WarView = lazy(() => import("@/components/WarView").then((module) => ({ default: module.WarView })));
-const AdvisorView = lazy(() => import("@/components/AdvisorView").then((module) => ({ default: module.AdvisorView })));
-const ArmoryView = lazy(() => import("@/components/ArmoryView").then((module) => ({ default: module.ArmoryView })));
-const ActivityView = lazy(() => import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })));
-const CurrencyView = lazy(() => import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })));
-const StatusView = lazy(() => import("@/components/StatusView").then((module) => ({ default: module.StatusView })));
+const Dashboard = lazy(() =>
+  import("@/components/Dashboard").then((module) => ({ default: module.Dashboard })),
+);
+const WarView = lazy(() =>
+  import("@/components/WarView").then((module) => ({ default: module.WarView })),
+);
+const AdvisorView = lazy(() =>
+  import("@/components/AdvisorView").then((module) => ({ default: module.AdvisorView })),
+);
+const ArmoryView = lazy(() =>
+  import("@/components/ArmoryView").then((module) => ({ default: module.ArmoryView })),
+);
+const ActivityView = lazy(() =>
+  import("@/components/ActivityView").then((module) => ({ default: module.ActivityView })),
+);
+const CurrencyView = lazy(() =>
+  import("@/components/CurrencyView").then((module) => ({ default: module.CurrencyView })),
+);
+const StatusView = lazy(() =>
+  import("@/components/StatusView").then((module) => ({ default: module.StatusView })),
+);
 
-const VIEWS: View[] = [
-  "overview",
-  "war",
-  "advisor",
-  "armory",
-  "activity",
-  "currency",
-  "servers",
-];
+const VIEWS: View[] = ["overview", "war", "advisor", "armory", "activity", "currency", "servers"];
 
 const SITE_URL = "https://sunrise.scheenen.dev";
 
@@ -109,7 +114,10 @@ function setMetaContent(id: string, value: string) {
 }
 
 function viewFromPath(pathname: string): View | null {
-  const segment = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase();
+  const segment = pathname
+    .replace(/^\/+|\/+$/g, "")
+    .split("/")[0]
+    ?.toLowerCase();
   if (segment === "armory" || (segment && isArmorySection(segment))) return "armory";
   return VIEWS.find((view) => view === segment) ?? null;
 }
@@ -177,7 +185,11 @@ export default function App() {
         ? currentPath === canonical || currentPath.startsWith(`${canonical}/`)
         : currentPath === canonical || currentPath.startsWith(`${canonical}/`);
     if (!matchesView) {
-      window.history.replaceState(null, "", canonical + window.location.search + window.location.hash);
+      window.history.replaceState(
+        null,
+        "",
+        canonical + window.location.search + window.location.hash,
+      );
     }
     try {
       localStorage.setItem("hng-stats-view", view);
@@ -297,7 +309,12 @@ export default function App() {
 
   useEffect(() => {
     if (historyError) {
-      notify({ key: "history-error", title: "HISTORY ERROR", message: historyError, variant: "error" });
+      notify({
+        key: "history-error",
+        title: "HISTORY ERROR",
+        message: historyError,
+        variant: "error",
+      });
     } else {
       dismiss("history-error");
     }
@@ -305,142 +322,143 @@ export default function App() {
 
   return (
     <BattleAlertsProvider latest={latestQuery.data}>
-    <div className="flex min-h-screen flex-col bg-transparent text-[var(--text)]">
-      <a
-        href="#main-content"
-        className="sr-only z-[200] border-2 border-[var(--border-hard)] bg-[var(--accent)] px-4 py-2 font-mono text-[12px] font-bold text-[var(--accent-fg)] uppercase focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-      >
-        Skip to content
-      </a>
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden" aria-hidden="true">
+      <div className="flex min-h-screen flex-col bg-transparent text-[var(--text)]">
+        <a
+          href="#main-content"
+          className="sr-only z-[200] border-2 border-[var(--border-hard)] bg-[var(--accent)] px-4 py-2 font-mono text-[12px] font-bold text-[var(--accent-fg)] uppercase focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        >
+          Skip to content
+        </a>
         <div
-          className={cn(
-            "hng-progress-bar h-full w-1/3 bg-[var(--accent)] transition-opacity duration-200",
-            isFetching ? "opacity-100" : "opacity-0",
-          )}
-        />
-      </div>
-      <Header
-        view={view}
-        onViewChange={changeView}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        lastUpdated={lastUpdated}
-        isFetching={isFetching}
-        onRefresh={refreshAll}
-        warName={warName}
-      />
-      <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-7">
-        <ErrorBoundary key={view}>
-          <Suspense
-            fallback={
-              <LoadingPanel label="LOADING VIEW" className="py-14" />
-            }
-          >
-            <div key={view} className="hng-view-enter">
-            {view === "overview" ? (
-              <Dashboard
-                latest={latestQuery.data}
-                latestError={errorMessage(latestQuery.error)}
-                latestLoading={latestQuery.isPending}
-                history={historyQuery.data}
-                historyLoading={historyQuery.isPending}
-                historyError={historyError}
-                range={range}
-                onRangeChange={setRange}
-                palette={palette}
-                onRetry={refreshAll}
-              />
-            ) : view === "war" ? (
-              <WarView
-                latest={latestQuery.data}
-                latestError={errorMessage(latestQuery.error)}
-                latestLoading={latestQuery.isPending}
-                history={historyQuery.data}
-                historyLoading={
-                  historyQuery.isPending || (!activeWarId && latestQuery.isPending)
-                }
-                historyError={historyError}
-                range={range}
-                onRangeChange={setRange}
-                palette={palette}
-                onRetry={refreshAll}
-                onSectionChange={setWarSection}
-              />
-            ) : view === "advisor" ? (
-              <AdvisorView
-                latest={latestQuery.data}
-                latestError={errorMessage(latestQuery.error)}
-                latestLoading={latestQuery.isPending}
-                palette={palette}
-              />
-            ) : view === "armory" ? (
-              <ArmoryView
-                palette={palette}
-                section={armorySection}
-                onSectionChange={setArmorySection}
-              />
-            ) : view === "activity" ? (
-              <ActivityView
-                latest={latestQuery.data}
-                latestError={errorMessage(latestQuery.error)}
-                latestLoading={latestQuery.isPending}
-                history={historyQuery.data}
-                historyLoading={historyQuery.isPending}
-                historyError={historyError}
-                range={range}
-                onRangeChange={setRange}
-                palette={palette}
-                onRetry={refreshAll}
-              />
-            ) : view === "currency" ? (
-              <CurrencyView
-                latest={latestQuery.data}
-                latestError={errorMessage(latestQuery.error)}
-                latestLoading={latestQuery.isPending}
-                history={historyQuery.data}
-                historyLoading={historyQuery.isPending}
-                historyError={historyError}
-                range={range}
-                onRangeChange={setRange}
-                palette={palette}
-                onRetry={refreshAll}
-              />
-            ) : (
-              <StatusView
-                status={statusQuery.data}
-                isLoading={statusQuery.isPending}
-                error={errorMessage(statusQuery.error)}
-                range={range}
-                onRangeChange={setRange}
-                palette={palette}
-                refetchInterval={pollInterval}
-                onRetry={refreshAll}
-              />
+          className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden"
+          aria-hidden="true"
+        >
+          <div
+            className={cn(
+              "hng-progress-bar h-full w-1/3 bg-[var(--accent)] transition-opacity duration-200",
+              isFetching ? "opacity-100" : "opacity-0",
             )}
-            </div>
-          </Suspense>
-        </ErrorBoundary>
-      </main>
-      <footer className="mt-2 border-t-2 border-[var(--border-hard)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 font-mono text-[10px] font-bold tracking-[0.09em] text-[var(--text-secondary)] uppercase sm:px-6">
-          <span className="inline-flex items-center gap-2">
-            <span className="inline-block h-2 w-2 bg-[var(--accent)]" aria-hidden="true" />
-            LIVE TELEMETRY // HEROES &amp; GENERALS
-          </span>
-          <span className="text-[var(--text-muted)]">NO IDENTIFYING PLAYER DATA STORED</span>
-          <a
-            href="https://github.com/X-rays5/hng-stats"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--accent)] hover:underline"
-          >
-            GITHUB // X-RAYS5/HNG-STATS
-          </a>
+          />
         </div>
-      </footer>
-    </div>
+        <Header
+          view={view}
+          onViewChange={changeView}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          lastUpdated={lastUpdated}
+          isFetching={isFetching}
+          onRefresh={refreshAll}
+          warName={warName}
+        />
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-7"
+        >
+          <ErrorBoundary key={view}>
+            <Suspense fallback={<LoadingPanel label="LOADING VIEW" className="py-14" />}>
+              <div key={view} className="hng-view-enter">
+                {view === "overview" ? (
+                  <Dashboard
+                    latest={latestQuery.data}
+                    latestError={errorMessage(latestQuery.error)}
+                    latestLoading={latestQuery.isPending}
+                    history={historyQuery.data}
+                    historyLoading={historyQuery.isPending}
+                    historyError={historyError}
+                    range={range}
+                    onRangeChange={setRange}
+                    palette={palette}
+                    onRetry={refreshAll}
+                  />
+                ) : view === "war" ? (
+                  <WarView
+                    latest={latestQuery.data}
+                    latestError={errorMessage(latestQuery.error)}
+                    latestLoading={latestQuery.isPending}
+                    history={historyQuery.data}
+                    historyLoading={
+                      historyQuery.isPending || (!activeWarId && latestQuery.isPending)
+                    }
+                    historyError={historyError}
+                    range={range}
+                    onRangeChange={setRange}
+                    palette={palette}
+                    onRetry={refreshAll}
+                    onSectionChange={setWarSection}
+                  />
+                ) : view === "advisor" ? (
+                  <AdvisorView
+                    latest={latestQuery.data}
+                    latestError={errorMessage(latestQuery.error)}
+                    latestLoading={latestQuery.isPending}
+                    palette={palette}
+                  />
+                ) : view === "armory" ? (
+                  <ArmoryView
+                    palette={palette}
+                    section={armorySection}
+                    onSectionChange={setArmorySection}
+                  />
+                ) : view === "activity" ? (
+                  <ActivityView
+                    latest={latestQuery.data}
+                    latestError={errorMessage(latestQuery.error)}
+                    latestLoading={latestQuery.isPending}
+                    history={historyQuery.data}
+                    historyLoading={historyQuery.isPending}
+                    historyError={historyError}
+                    range={range}
+                    onRangeChange={setRange}
+                    palette={palette}
+                    onRetry={refreshAll}
+                  />
+                ) : view === "currency" ? (
+                  <CurrencyView
+                    latest={latestQuery.data}
+                    latestError={errorMessage(latestQuery.error)}
+                    latestLoading={latestQuery.isPending}
+                    history={historyQuery.data}
+                    historyLoading={historyQuery.isPending}
+                    historyError={historyError}
+                    range={range}
+                    onRangeChange={setRange}
+                    palette={palette}
+                    onRetry={refreshAll}
+                  />
+                ) : (
+                  <StatusView
+                    status={statusQuery.data}
+                    isLoading={statusQuery.isPending}
+                    error={errorMessage(statusQuery.error)}
+                    range={range}
+                    onRangeChange={setRange}
+                    palette={palette}
+                    refetchInterval={pollInterval}
+                    onRetry={refreshAll}
+                  />
+                )}
+              </div>
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+        <footer className="mt-2 border-t-2 border-[var(--border-hard)] bg-[var(--surface)]">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 font-mono text-[10px] font-bold tracking-[0.09em] text-[var(--text-secondary)] uppercase sm:px-6">
+            <span className="inline-flex items-center gap-2">
+              <span className="inline-block h-2 w-2 bg-[var(--accent)]" aria-hidden="true" />
+              LIVE TELEMETRY // HEROES &amp; GENERALS
+            </span>
+            <span className="text-[var(--text-muted)]">NO IDENTIFYING PLAYER DATA STORED</span>
+            <a
+              href="https://github.com/X-rays5/hng-stats"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--accent)] hover:underline"
+            >
+              GITHUB // X-RAYS5/HNG-STATS
+            </a>
+          </div>
+        </footer>
+      </div>
     </BattleAlertsProvider>
   );
 }
-

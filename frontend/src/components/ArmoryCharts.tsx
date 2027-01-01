@@ -67,11 +67,7 @@ interface FalloffChartsProps {
   showTtk?: boolean;
 }
 
-export function WeaponFalloffCharts({
-  points,
-  palette,
-  showTtk = true,
-}: FalloffChartsProps) {
+export function WeaponFalloffCharts({ points, palette, showTtk = true }: FalloffChartsProps) {
   const tickStyle = useMemo(
     () => ({
       fill: palette.textMuted,

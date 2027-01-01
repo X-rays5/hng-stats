@@ -49,15 +49,7 @@ function colorForFaction(palette: Palette, factionTemplateId: number): string {
   return faction ? factionColor(palette, faction.key) : palette.neutral;
 }
 
-function MetricCell({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}) {
+function MetricCell({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="min-w-0 bg-[var(--surface-muted)] px-3 py-2.5" title={hint}>
       <div className="font-mono text-[9px] leading-tight font-bold tracking-[0.06em] text-[var(--text-muted)] uppercase">
@@ -91,7 +83,15 @@ interface VehicleWeaponEntry {
   roles: string[];
 }
 
-function VehiclesContent({ payload, palette, embedded = false }: { payload: ArmoryPayload; palette: Palette; embedded?: boolean }) {
+function VehiclesContent({
+  payload,
+  palette,
+  embedded = false,
+}: {
+  payload: ArmoryPayload;
+  palette: Palette;
+  embedded?: boolean;
+}) {
   const catalogue = payload.vehicles;
   const index = useMemo(() => buildArmoryIndex(payload), [payload]);
   const [search, setSearch] = useState("");
@@ -189,22 +189,14 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
         return (left.buyPrice?.credits ?? 0) - (right.buyPrice?.credits ?? 0);
       }
       return (
-        (categoryOrder.get(left.categoryId) ?? 99) -
-          (categoryOrder.get(right.categoryId) ?? 99) ||
+        (categoryOrder.get(left.categoryId) ?? 99) - (categoryOrder.get(right.categoryId) ?? 99) ||
         left.displayName.localeCompare(right.displayName)
       );
     });
     return sorted;
-  }, [
-    catalogue.vehicles,
-    categoryFilter,
-    categoryOrder,
-    factionFilter,
-    search,
-    sortMode,
-  ]);
+  }, [catalogue.vehicles, categoryFilter, categoryOrder, factionFilter, search, sortMode]);
 
-  const ammo = ammoId ? index.ammoById.get(ammoId) ?? null : null;
+  const ammo = ammoId ? (index.ammoById.get(ammoId) ?? null) : null;
   const ammoOptions = useMemo(
     () =>
       (selectedWeapon?.ammoIds ?? [])
@@ -214,9 +206,7 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
   );
   const metrics = useMemo(
     () =>
-      selectedWeapon
-        ? computeWeaponMetrics(selectedWeapon, ammo, {}, index, badgeSettings)
-        : null,
+      selectedWeapon ? computeWeaponMetrics(selectedWeapon, ammo, {}, index, badgeSettings) : null,
     [ammo, badgeSettings, index, selectedWeapon],
   );
   const falloff = useMemo(() => (metrics ? weaponFalloffCurve(metrics) : []), [metrics]);
@@ -407,7 +397,11 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
 
         <div className="min-w-0 space-y-4">
           <Card className="min-w-0 overflow-hidden">
-            <div className="h-1.5 w-full" style={{ backgroundColor: selectedFactionColor }} aria-hidden="true" />
+            <div
+              className="h-1.5 w-full"
+              style={{ backgroundColor: selectedFactionColor }}
+              aria-hidden="true"
+            />
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -420,14 +414,11 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="brut-tag-muted">{selectedVehicle.category}</span>
-                  <span className="brut-tag-muted">
-                    {selectedVehicle.factionTag || "Neutral"}
-                  </span>
+                  <span className="brut-tag-muted">{selectedVehicle.factionTag || "Neutral"}</span>
                 </div>
               </div>
               <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                {selectedVehicle.description ||
-                  "No localized description in the game text files."}
+                {selectedVehicle.description || "No localized description in the game text files."}
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -517,9 +508,7 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
                               : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--border-hard)] hover:text-[var(--text)]",
                           )}
                         >
-                          <span className="block font-black">
-                            {entry.weapon.displayName}
-                          </span>
+                          <span className="block font-black">{entry.weapon.displayName}</span>
                           <span className="mt-0.5 block text-[9px] text-[var(--text-muted)] uppercase">
                             {entry.roles.join(" / ")}
                           </span>
@@ -590,10 +579,7 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
                           label="Damage / magazine (far)"
                           value={formatArmoryStat(metrics.damagePerMagazineFar, 0)}
                         />
-                        <MetricCell
-                          label="DPS (near)"
-                          value={formatArmoryStat(metrics.dps, 1)}
-                        />
+                        <MetricCell label="DPS (near)" value={formatArmoryStat(metrics.dps, 1)} />
                         <MetricCell label="DPS (far)" value={formatArmoryStat(metrics.dpsFar, 1)} />
                         <MetricCell
                           label="Rate of fire"
@@ -689,7 +675,11 @@ function VehiclesContent({ payload, palette, embedded = false }: { payload: Armo
                       <WeaponFalloffCharts points={falloff} palette={palette} showTtk={false} />
 
                       <div className="grid gap-3 lg:grid-cols-2">
-                        <RecoilPatternChart weapon={selectedWeapon} metrics={metrics} palette={palette} />
+                        <RecoilPatternChart
+                          weapon={selectedWeapon}
+                          metrics={metrics}
+                          palette={palette}
+                        />
                         <BulletDropChart
                           velocity={metrics.velocity}
                           rangeFar={metrics.rangeFar}

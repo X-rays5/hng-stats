@@ -38,10 +38,7 @@ function escapeRegex(value: string): string {
 }
 
 const OVERRIDE_LOOKUP = new Map(
-  Object.entries(SPEECH_OVERRIDES).map(([display, spoken]) => [
-    display.toLowerCase(),
-    spoken,
-  ]),
+  Object.entries(SPEECH_OVERRIDES).map(([display, spoken]) => [display.toLowerCase(), spoken]),
 );
 const OVERRIDE_PATTERN = new RegExp(
   `(?<![\\p{L}\\p{N}])(${Object.keys(SPEECH_OVERRIDES)

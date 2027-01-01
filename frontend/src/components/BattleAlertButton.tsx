@@ -59,7 +59,8 @@ export function BattleAlertButton({
         watching
           ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-strong)]"
           : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
-        disabled && "cursor-not-allowed opacity-45 shadow-none hover:bg-[var(--surface)] hover:text-[var(--text)]",
+        disabled &&
+          "cursor-not-allowed opacity-45 shadow-none hover:bg-[var(--surface)] hover:text-[var(--text)]",
       )}
     >
       <Icon className="h-4 w-4" aria-hidden="true" />

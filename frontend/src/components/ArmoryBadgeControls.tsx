@@ -19,12 +19,7 @@ interface ArmoryBadgeControlsProps {
   onChange: (next: BadgeSettings) => void;
 }
 
-function tierOptionLabel(
-  tier: BadgeTier,
-  label: string,
-  values: number[],
-  suffix: string,
-): string {
+function tierOptionLabel(tier: BadgeTier, label: string, values: number[], suffix: string): string {
   if (tier === "none") return label;
   return `${label} (x${formatArmoryNumber(badgeTierValue(values, tier), 2)} ${suffix})`;
 }
@@ -93,9 +88,7 @@ export function ArmoryBadgeControls({
         <SectionTabs
           value={settings.hitLocation}
           options={hitLocationOptions}
-          onChange={(value) =>
-            onChange({ ...settings, hitLocation: value as HitLocationKey })
-          }
+          onChange={(value) => onChange({ ...settings, hitLocation: value as HitLocationKey })}
           ariaLabel="Enemy hit location"
         />
       </div>
@@ -103,9 +96,7 @@ export function ArmoryBadgeControls({
         <input
           type="checkbox"
           checked={settings.coneOfFireEnabled}
-          onChange={(event) =>
-            onChange({ ...settings, coneOfFireEnabled: event.target.checked })
-          }
+          onChange={(event) => onChange({ ...settings, coneOfFireEnabled: event.target.checked })}
           className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]"
         />
         Enable cone of fire in calculations

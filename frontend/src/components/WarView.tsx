@@ -4,7 +4,11 @@ import { Alert } from "@/components/ui/alert";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/table";
 import { DataErrorState } from "@/components/DataErrorState";
 import { LoadingPanel } from "@/components/LoadingPanel";
-import { MetricExplorer, type ExplorerGroup, type ExplorerMetric } from "@/components/MetricExplorer";
+import {
+  MetricExplorer,
+  type ExplorerGroup,
+  type ExplorerMetric,
+} from "@/components/MetricExplorer";
 import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
 import { SectionTabs } from "@/components/SectionTabs";
@@ -29,11 +33,7 @@ import {
   sharePct,
   sumNullable,
 } from "@/lib/stats";
-import {
-  WAR_SECTIONS,
-  warSectionFromLocation,
-  type WarSection,
-} from "@/lib/warSection";
+import { WAR_SECTIONS, warSectionFromLocation, type WarSection } from "@/lib/warSection";
 
 const WarMapPanel = lazy(() =>
   import("@/components/WarMapPanel").then((module) => ({ default: module.WarMapPanel })),
@@ -119,14 +119,21 @@ export function WarView({
     }
   };
 
-  const faction = (templateId: number) => war?.factions.find((f) => f.factionTemplateId === templateId);
-  const liveFactions = FACTIONS.map((f) => ({ meta: f, stats: faction(f.templateId), templateId: f.templateId }));
+  const faction = (templateId: number) =>
+    war?.factions.find((f) => f.factionTemplateId === templateId);
+  const liveFactions = FACTIONS.map((f) => ({
+    meta: f,
+    stats: faction(f.templateId),
+    templateId: f.templateId,
+  }));
   const leader = war?.factions.reduce<FactionStats | undefined>(
     (best, current) => (!best || current.victoryPoints > best.victoryPoints ? current : best),
     undefined,
   );
   const leaderShort =
-    FACTIONS.find((f) => f.templateId === leader?.factionTemplateId)?.short ?? leader?.factionTag ?? "-";
+    FACTIONS.find((f) => f.templateId === leader?.factionTemplateId)?.short ??
+    leader?.factionTag ??
+    "-";
   const warFactions = war?.factions ?? [];
   const totalCities = sumNullable(warFactions.map((f) => f.ownedMajorCities.length));
   const totalCasualties = sumNullable(
@@ -141,11 +148,7 @@ export function WarView({
   );
 
   const trendMetrics = useMemo<ExplorerMetric[]>(() => {
-    const factionSeries = (
-      suffix: string,
-      unit?: string,
-      shareSuffix?: string,
-    ): SeriesDef[] =>
+    const factionSeries = (suffix: string, unit?: string, shareSuffix?: string): SeriesDef[] =>
       FACTIONS.map((f) => ({
         ...seriesDef(
           factionField(f.key, suffix),
@@ -161,21 +164,141 @@ export function WarView({
       return seriesDef(`monitor${cap}Online`, f.label, factionColor(palette, f.key));
     });
     return [
-      { id: "online", tag: "01", group: "territory", label: "Faction Online", description: "Faction online counts from the game monitor.", series: monitorOnlineSeries, summary: { mode: "sum", label: "Latest total online" } },
-      { id: "signups", tag: "02", group: "territory", label: "Faction War Signups", description: "War signups and share by faction.", series: factionSeries("WarPlayers", undefined, "WarShare"), summary: { mode: "sum", label: "Latest total signups" } },
-      { id: "victory", tag: "03", group: "territory", label: "Faction Victory Points", description: "Victory points and share by faction.", series: factionSeries("VictoryPoints", undefined, "VpShare"), summary: { mode: "sum", label: "Latest total victory points" } },
-      { id: "battlefields", tag: "04", group: "territory", label: "Battlefields Controlled", description: "Battlefields held and share by faction.", series: factionSeries("Battlefields", undefined, "BfShare"), summary: { mode: "sum", label: "Latest total battlefields" } },
-      { id: "won", tag: "05", group: "battles", label: "Battles Won", description: "Battles won by faction.", series: factionSeries("BattlesWon"), summary: { mode: "sum", label: "Latest total battles won" } },
-      { id: "lost", tag: "06", group: "battles", label: "Battles Lost", description: "Battles lost by faction.", series: factionSeries("BattlesLost"), summary: { mode: "sum", label: "Latest total battles lost" } },
-      { id: "casualties", tag: "07", group: "losses", label: "Total Casualties", description: "All casualties by faction.", series: factionSeries("Casualties"), summary: { mode: "sum", label: "Latest total casualties" } },
-      { id: "infantry-lost", tag: "08", group: "losses", label: "Infantry Lost", description: "Infantry losses by faction.", series: factionSeries("InfantryLost"), summary: { mode: "sum", label: "Latest infantry losses" } },
-      { id: "vehicles-lost", tag: "09", group: "losses", label: "Vehicles Lost", description: "Vehicle losses by faction.", series: factionSeries("VehiclesLost"), summary: { mode: "sum", label: "Latest vehicle losses" } },
-      { id: "tanks-lost", tag: "10", group: "losses", label: "Tanks Lost", description: "Tank losses by faction.", series: factionSeries("TanksLost"), summary: { mode: "sum", label: "Latest tank losses" } },
-      { id: "planes-lost", tag: "11", group: "losses", label: "Planes Lost", description: "Aircraft losses by faction.", series: factionSeries("PlanesLost"), summary: { mode: "sum", label: "Latest plane losses" } },
-      { id: "cp-total", tag: "12", group: "command", label: "Command Points Deployed", description: "Total command points deployed by faction.", series: factionSeries("CpTotal"), summary: { mode: "sum", label: "Latest command points" } },
-      { id: "cp-infantry", tag: "13", group: "command", label: "Command Points: Infantry", description: "Infantry command points deployed.", series: factionSeries("CpInfantry"), summary: { mode: "sum", label: "Latest infantry command points" } },
-      { id: "cp-armor", tag: "14", group: "command", label: "Command Points: Armor", description: "Armor command points deployed.", series: factionSeries("CpArmor"), summary: { mode: "sum", label: "Latest armor command points" } },
-      { id: "cp-air", tag: "15", group: "command", label: "Command Points: Air", description: "Air command points deployed.", series: factionSeries("CpAir"), summary: { mode: "sum", label: "Latest air command points" } },
+      {
+        id: "online",
+        tag: "01",
+        group: "territory",
+        label: "Faction Online",
+        description: "Faction online counts from the game monitor.",
+        series: monitorOnlineSeries,
+        summary: { mode: "sum", label: "Latest total online" },
+      },
+      {
+        id: "signups",
+        tag: "02",
+        group: "territory",
+        label: "Faction War Signups",
+        description: "War signups and share by faction.",
+        series: factionSeries("WarPlayers", undefined, "WarShare"),
+        summary: { mode: "sum", label: "Latest total signups" },
+      },
+      {
+        id: "victory",
+        tag: "03",
+        group: "territory",
+        label: "Faction Victory Points",
+        description: "Victory points and share by faction.",
+        series: factionSeries("VictoryPoints", undefined, "VpShare"),
+        summary: { mode: "sum", label: "Latest total victory points" },
+      },
+      {
+        id: "battlefields",
+        tag: "04",
+        group: "territory",
+        label: "Battlefields Controlled",
+        description: "Battlefields held and share by faction.",
+        series: factionSeries("Battlefields", undefined, "BfShare"),
+        summary: { mode: "sum", label: "Latest total battlefields" },
+      },
+      {
+        id: "won",
+        tag: "05",
+        group: "battles",
+        label: "Battles Won",
+        description: "Battles won by faction.",
+        series: factionSeries("BattlesWon"),
+        summary: { mode: "sum", label: "Latest total battles won" },
+      },
+      {
+        id: "lost",
+        tag: "06",
+        group: "battles",
+        label: "Battles Lost",
+        description: "Battles lost by faction.",
+        series: factionSeries("BattlesLost"),
+        summary: { mode: "sum", label: "Latest total battles lost" },
+      },
+      {
+        id: "casualties",
+        tag: "07",
+        group: "losses",
+        label: "Total Casualties",
+        description: "All casualties by faction.",
+        series: factionSeries("Casualties"),
+        summary: { mode: "sum", label: "Latest total casualties" },
+      },
+      {
+        id: "infantry-lost",
+        tag: "08",
+        group: "losses",
+        label: "Infantry Lost",
+        description: "Infantry losses by faction.",
+        series: factionSeries("InfantryLost"),
+        summary: { mode: "sum", label: "Latest infantry losses" },
+      },
+      {
+        id: "vehicles-lost",
+        tag: "09",
+        group: "losses",
+        label: "Vehicles Lost",
+        description: "Vehicle losses by faction.",
+        series: factionSeries("VehiclesLost"),
+        summary: { mode: "sum", label: "Latest vehicle losses" },
+      },
+      {
+        id: "tanks-lost",
+        tag: "10",
+        group: "losses",
+        label: "Tanks Lost",
+        description: "Tank losses by faction.",
+        series: factionSeries("TanksLost"),
+        summary: { mode: "sum", label: "Latest tank losses" },
+      },
+      {
+        id: "planes-lost",
+        tag: "11",
+        group: "losses",
+        label: "Planes Lost",
+        description: "Aircraft losses by faction.",
+        series: factionSeries("PlanesLost"),
+        summary: { mode: "sum", label: "Latest plane losses" },
+      },
+      {
+        id: "cp-total",
+        tag: "12",
+        group: "command",
+        label: "Command Points Deployed",
+        description: "Total command points deployed by faction.",
+        series: factionSeries("CpTotal"),
+        summary: { mode: "sum", label: "Latest command points" },
+      },
+      {
+        id: "cp-infantry",
+        tag: "13",
+        group: "command",
+        label: "Command Points: Infantry",
+        description: "Infantry command points deployed.",
+        series: factionSeries("CpInfantry"),
+        summary: { mode: "sum", label: "Latest infantry command points" },
+      },
+      {
+        id: "cp-armor",
+        tag: "14",
+        group: "command",
+        label: "Command Points: Armor",
+        description: "Armor command points deployed.",
+        series: factionSeries("CpArmor"),
+        summary: { mode: "sum", label: "Latest armor command points" },
+      },
+      {
+        id: "cp-air",
+        tag: "15",
+        group: "command",
+        label: "Command Points: Air",
+        description: "Air command points deployed.",
+        series: factionSeries("CpAir"),
+        summary: { mode: "sum", label: "Latest air command points" },
+      },
     ];
   }, [palette]);
 
@@ -225,16 +348,36 @@ export function WarView({
           <Table className="hng-table-sticky min-w-[1040px]">
             <THead>
               <TR>
-                <TH rowSpan={2} className="align-bottom">Faction</TH>
-                <TH rowSpan={2} className="text-right align-bottom">Online</TH>
-                <TH rowSpan={2} className="text-right align-bottom">Signups</TH>
-                <TH rowSpan={2} className="align-bottom">Share</TH>
-                <TH rowSpan={2} className="text-right align-bottom">Victory pts</TH>
-                <TH rowSpan={2} className="text-right align-bottom">Battlefields</TH>
-                <TH rowSpan={2} className="text-right align-bottom">Win rate</TH>
-                <TH rowSpan={2} className="text-right align-bottom">Battles</TH>
-                <TH colSpan={3} className="border-l border-[var(--border)] text-center">Command points</TH>
-                <TH colSpan={4} className="border-l border-[var(--border)] text-center">Losses</TH>
+                <TH rowSpan={2} className="align-bottom">
+                  Faction
+                </TH>
+                <TH rowSpan={2} className="text-right align-bottom">
+                  Online
+                </TH>
+                <TH rowSpan={2} className="text-right align-bottom">
+                  Signups
+                </TH>
+                <TH rowSpan={2} className="align-bottom">
+                  Share
+                </TH>
+                <TH rowSpan={2} className="text-right align-bottom">
+                  Victory pts
+                </TH>
+                <TH rowSpan={2} className="text-right align-bottom">
+                  Battlefields
+                </TH>
+                <TH rowSpan={2} className="text-right align-bottom">
+                  Win rate
+                </TH>
+                <TH rowSpan={2} className="text-right align-bottom">
+                  Battles
+                </TH>
+                <TH colSpan={3} className="border-l border-[var(--border)] text-center">
+                  Command points
+                </TH>
+                <TH colSpan={4} className="border-l border-[var(--border)] text-center">
+                  Losses
+                </TH>
               </TR>
               <TR>
                 <TH className="border-l border-[var(--border)] text-right">Inf</TH>
@@ -253,7 +396,9 @@ export function WarView({
                 const winRate = stats ? sharePct(stats.battlesWon, battlesPlayed ?? 0) : null;
                 const color = factionColor(palette, meta.key);
                 const num = (value: number | null | undefined) => (
-                  <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(value)}</TD>
+                  <TD className="text-right font-mono text-[12px] tabular-nums">
+                    {formatNumber(value)}
+                  </TD>
                 );
                 return (
                   <TR key={meta.key}>
@@ -275,7 +420,10 @@ export function WarView({
                           {share !== null ? `${share}%` : "-"}
                         </span>
                         {share !== null ? (
-                          <span className="hidden h-1.5 w-16 bg-[var(--surface-muted)] lg:inline-block" aria-hidden="true">
+                          <span
+                            className="hidden h-1.5 w-16 bg-[var(--surface-muted)] lg:inline-block"
+                            aria-hidden="true"
+                          >
                             <span
                               className="hng-bar-grow block h-full"
                               style={{ width: `${Math.min(100, share)}%`, backgroundColor: color }}
@@ -284,14 +432,22 @@ export function WarView({
                         ) : null}
                       </div>
                     </TD>
-                    <TD className="text-right font-mono text-[12px] font-semibold tabular-nums">{formatNumber(stats?.victoryPoints)}</TD>
+                    <TD className="text-right font-mono text-[12px] font-semibold tabular-nums">
+                      {formatNumber(stats?.victoryPoints)}
+                    </TD>
                     {num(stats?.battlefieldsControlled)}
-                    <TD className="text-right font-mono text-[12px] tabular-nums">{winRate !== null ? `${winRate}%` : "-"}</TD>
+                    <TD className="text-right font-mono text-[12px] tabular-nums">
+                      {winRate !== null ? `${winRate}%` : "-"}
+                    </TD>
                     {num(battlesPlayed)}
-                    <TD className="border-l border-[var(--border)] text-right font-mono text-[12px] tabular-nums">{formatNumber(stats?.commandPointsInfantry)}</TD>
+                    <TD className="border-l border-[var(--border)] text-right font-mono text-[12px] tabular-nums">
+                      {formatNumber(stats?.commandPointsInfantry)}
+                    </TD>
                     {num(stats?.commandPointsArmor)}
                     {num(stats?.commandPointsAir)}
-                    <TD className="border-l border-[var(--border)] text-right font-mono text-[12px] tabular-nums">{formatNumber(stats?.infantryLost)}</TD>
+                    <TD className="border-l border-[var(--border)] text-right font-mono text-[12px] tabular-nums">
+                      {formatNumber(stats?.infantryLost)}
+                    </TD>
                     {num(stats?.vehiclesLost)}
                     {num(stats?.tanksLost)}
                     {num(stats?.planesLost)}
@@ -309,7 +465,9 @@ export function WarView({
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle>Army Resources</CardTitle>
-        <span className="brut-tag-muted">{war ? `Active war // ${war.name}` : "No active war"}</span>
+        <span className="brut-tag-muted">
+          {war ? `Active war // ${war.name}` : "No active war"}
+        </span>
       </CardHeader>
       <CardContent className="p-0">
         {resourceRows.length === 0 ? (
@@ -351,12 +509,16 @@ export function WarView({
                       </TR>
                     ) : null}
                     <TR>
-                      <TH scope="row" className="pl-7 font-medium text-[var(--text)]">{row.label}</TH>
+                      <TH scope="row" className="pl-7 font-medium text-[var(--text)]">
+                        {row.label}
+                      </TH>
                       {FACTIONS.map((f) => {
                         const totals = row.totals[String(f.templateId)];
                         return (
                           <TD key={f.key} className="text-right font-mono text-[12px] tabular-nums">
-                            <div className="font-semibold text-[var(--text)]">{formatNumber(totals?.deployed ?? 0)}</div>
+                            <div className="font-semibold text-[var(--text)]">
+                              {formatNumber(totals?.deployed ?? 0)}
+                            </div>
                             {totals && totals.stockpile > 0 ? (
                               <div className="text-[10px] font-medium text-[var(--text-muted)]">
                                 {formatNumber(totals.stockpile)} stockpile
@@ -411,7 +573,11 @@ export function WarView({
         {section === "overview" ? (
           <>
             {latestError && !latest ? (
-              <DataErrorState title="War data unavailable" message={latestError} onRetry={onRetry} />
+              <DataErrorState
+                title="War data unavailable"
+                message={latestError}
+                onRetry={onRetry}
+              />
             ) : latestLoading && !latest ? (
               <StatGridSkeleton />
             ) : latest ? (
@@ -419,7 +585,9 @@ export function WarView({
                 <StatCard
                   label="War leader"
                   value={leaderShort}
-                  sublabel={war ? `${formatNumber(war.pointsNeededForVictory)} VP to win` : "no active war"}
+                  sublabel={
+                    war ? `${formatNumber(war.pointsNeededForVictory)} VP to win` : "no active war"
+                  }
                   markColor={palette.accent}
                 />
                 {liveFactions.map(({ meta, stats }) => (
@@ -484,7 +652,9 @@ export function WarView({
           </>
         ) : null}
 
-        {section === "history" ? <WarHistoryPanel currentWarId={war?.id ?? null} palette={palette} /> : null}
+        {section === "history" ? (
+          <WarHistoryPanel currentWarId={war?.id ?? null} palette={palette} />
+        ) : null}
         {section === "logistics" ? armyResourceTable : null}
       </div>
     </div>

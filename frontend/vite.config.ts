@@ -46,6 +46,7 @@ export default defineConfig({
     },
   },
   build: {
+    chunkSizeWarningLimit: 800, // mediabunny's lazy video-encoder chunk is intentionally large.
     rollupOptions: {
       input: {
         main: htmlEntry,

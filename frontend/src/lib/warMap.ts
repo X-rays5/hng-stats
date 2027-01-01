@@ -140,8 +140,8 @@ export function resolveBattleLine(
     const neighborId = role === "from" ? connection.to : connection.from;
     const abbr =
       role === "from"
-        ? connection.fromAccessPointAbbr ?? "?"
-        : connection.toAccessPointAbbr ?? "?";
+        ? (connection.fromAccessPointAbbr ?? "?")
+        : (connection.toAccessPointAbbr ?? "?");
     return {
       accessPointTemplateId,
       lineId: connection.id,
@@ -232,7 +232,10 @@ export function factionColor(palette: Palette, templateId: number): string {
 }
 
 export function buildOwnerByBattlefield(
-  war: { factions: Array<{ factionTemplateId: number; ownedMajorCities: string[] }> } | null | undefined,
+  war:
+    | { factions: Array<{ factionTemplateId: number; ownedMajorCities: string[] }> }
+    | null
+    | undefined,
   warMap: WarMapSnapshot | null | undefined,
 ): Map<string, number> {
   const owners = new Map<string, number>();
@@ -317,10 +320,7 @@ export function buildConnectionPaths({
   );
   const hasSupplyLineStatus = (supplyLines?.length ?? 0) > 0;
   const skirmishLineIds = new Set(skirmishRows.map((row) => row.supplyLineId));
-  const groups = new Map<
-    string,
-    { state: ConnectionState; owner: number; fragments: string[] }
-  >();
+  const groups = new Map<string, { state: ConnectionState; owner: number; fragments: string[] }>();
   for (const connection of MAP_DATA.connections ?? []) {
     if (!liveIds.has(connection.from) || !liveIds.has(connection.to)) continue;
     const from = BATTLEFIELDS_BY_ID.get(connection.from);
@@ -335,10 +335,7 @@ export function buildConnectionPaths({
     } else if (hasSupplyLineStatus) {
       state = "contested";
     } else {
-      owner =
-        ownerByBattlefield.get(connection.from) ??
-        ownerByBattlefield.get(connection.to) ??
-        0;
+      owner = ownerByBattlefield.get(connection.from) ?? ownerByBattlefield.get(connection.to) ?? 0;
     }
     const key = `${state}:${state === "owned" ? owner : 0}`;
     let group = groups.get(key);

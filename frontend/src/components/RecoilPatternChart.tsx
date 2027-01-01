@@ -21,15 +21,11 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function recoilPattern(
-  metrics: WeaponMetrics,
-  shots: number,
-  seed: number | null,
-): PatternPoint[] {
+function recoilPattern(metrics: WeaponMetrics, shots: number, seed: number | null): PatternPoint[] {
   const points: PatternPoint[] = [{ x: 0, y: 0 }];
   let x = 0;
   let y = 0;
-  const random = seed === null ? null : mulberry32((Math.imul(seed, 2654435761) >>> 0));
+  const random = seed === null ? null : mulberry32(Math.imul(seed, 2654435761) >>> 0);
   for (let shot = 1; shot < shots; shot += 1) {
     const varianceX = random ? (random() * 2 - 1) * metrics.recoilVariance : 0;
     const varianceY = random ? (random() * 2 - 1) * metrics.recoilVariance : 0;
@@ -55,11 +51,7 @@ interface RecoilPatternChartProps {
   palette: Palette;
 }
 
-export function RecoilPatternChart({
-  weapon,
-  metrics,
-  palette,
-}: RecoilPatternChartProps) {
+export function RecoilPatternChart({ weapon, metrics, palette }: RecoilPatternChartProps) {
   const [distance, setDistance] = useState(100);
   const [mode, setMode] = useState<"example" | "average">("example");
 
@@ -94,9 +86,7 @@ export function RecoilPatternChart({
   const maxXMetres = Math.max(
     0,
     ...patterns.mean.map((point) => Math.abs(point.x) * metresPerUnit),
-    ...patterns.sprays.flatMap((spray) =>
-      spray.map((point) => Math.abs(point.x) * metresPerUnit),
-    ),
+    ...patterns.sprays.flatMap((spray) => spray.map((point) => Math.abs(point.x) * metresPerUnit)),
   );
   const chestAbove = 0.42 * 1.8;
   const chestBelow = 0.58 * 1.8;
@@ -105,7 +95,7 @@ export function RecoilPatternChart({
   const scaleX = halfWidthAvailable / Math.max(0.28, maxXMetres);
   const scale = Math.min(scaleY, scaleX);
   const cx = leftPad + (width - leftPad - 8) / 2;
-  const chestY = top + (Math.max(noPattern ? 0 : topMetres, chestAbove) * scale);
+  const chestY = top + Math.max(noPattern ? 0 : topMetres, chestAbove) * scale;
   const pxX = (point: PatternPoint) => cx + point.x * metresPerUnit * scale;
   const pxY = (point: PatternPoint) => chestY - point.y * metresPerUnit * scale;
   const metresToY = (value: number) => chestY - value * scale;
@@ -260,13 +250,7 @@ export function RecoilPatternChart({
               rx={2}
             />
           </g>
-          <line
-            x1={leftPad}
-            y1={footY}
-            x2={width - 8}
-            y2={footY}
-            stroke={palette.grid}
-          />
+          <line x1={leftPad} y1={footY} x2={width - 8} y2={footY} stroke={palette.grid} />
           {noPattern ? (
             <>
               <circle cx={cx} cy={chestY} r={4} fill={palette.error} />
@@ -359,9 +343,8 @@ export function RecoilPatternChart({
           </text>
         </svg>
         <div className="font-mono text-[9px] leading-snug text-[var(--text-muted)]">
-          Muzzle rise over one magazine ({shots} shot{shots === 1 ? "" : "s"}) at{" "}
-          {distance} m. Figure = 1.8 m soldier; spray holds aim at the chest and
-          ignores stance sway.
+          Muzzle rise over one magazine ({shots} shot{shots === 1 ? "" : "s"}) at {distance} m.
+          Figure = 1.8 m soldier; spray holds aim at the chest and ignores stance sway.
         </div>
       </div>
     </div>

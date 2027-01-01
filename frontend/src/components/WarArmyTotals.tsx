@@ -40,11 +40,7 @@ export function WarArmyTotals({
       <CardContent className="p-0">
         <div className="grid grid-cols-2 gap-px bg-[var(--border)] sm:grid-cols-3 xl:grid-cols-5">
           {rows.map((row) => (
-            <MetricTile
-              key={row.label}
-              label={row.label}
-              value={formatNumber(row.value)}
-            />
+            <MetricTile key={row.label} label={row.label} value={formatNumber(row.value)} />
           ))}
         </div>
       </CardContent>

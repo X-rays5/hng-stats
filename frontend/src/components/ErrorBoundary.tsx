@@ -25,9 +25,12 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="mx-auto max-w-[720px] px-4 py-16">
           <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] p-6 shadow-[4px_4px_0_var(--shadow-hard)]">
             <div className="brut-tag">// UI ERROR</div>
-            <h1 className="mt-4 text-xl font-black uppercase">Something broke while rendering this page.</h1>
+            <h1 className="mt-4 text-xl font-black uppercase">
+              Something broke while rendering this page.
+            </h1>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              Reload to fetch the latest frontend assets (this also recovers stale chunks after a deploy).
+              Reload to fetch the latest frontend assets (this also recovers stale chunks after a
+              deploy).
             </p>
             <button
               type="button"

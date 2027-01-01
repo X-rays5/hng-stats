@@ -102,9 +102,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const updatePortalTarget = () => {
       const fullscreenElement = document.fullscreenElement;
-      setPortalTarget(
-        fullscreenElement instanceof HTMLElement ? fullscreenElement : document.body,
-      );
+      setPortalTarget(fullscreenElement instanceof HTMLElement ? fullscreenElement : document.body);
     };
     updatePortalTarget();
     document.addEventListener("fullscreenchange", updatePortalTarget);
@@ -141,9 +139,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   return (
     <NotificationContext.Provider value={value}>
       {children}
-      {portalTarget
-        ? createPortal(toastStack, portalTarget)
-        : null}
+      {portalTarget ? createPortal(toastStack, portalTarget) : null}
     </NotificationContext.Provider>
   );
 }

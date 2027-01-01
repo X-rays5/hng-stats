@@ -93,7 +93,10 @@ function ChartTooltip(props: {
       className="border-2 px-3 py-2 font-mono text-[12px] shadow-[3px_3px_0_rgba(0,0,0,0.18)]"
       style={{ backgroundColor: palette.tooltipBg, borderColor: palette.tooltipBorder }}
     >
-      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: palette.textMuted }}>
+      <div
+        className="mb-1.5 text-[11px] font-bold uppercase tracking-wider"
+        style={{ color: palette.textMuted }}
+      >
         {typeof label === "number" ? formatTooltipTime(label) : String(label ?? "")}
       </div>
       <div className="space-y-1">
@@ -142,10 +145,7 @@ export const TimeSeriesChart = memo(function TimeSeriesChart({
   );
   const outlierCap = useMemo(() => {
     if (rows.length === 0) return null;
-    return computeOutlierCap(
-      rows,
-      visibleKeySignature ? visibleKeySignature.split("|") : [],
-    );
+    return computeOutlierCap(rows, visibleKeySignature ? visibleKeySignature.split("|") : []);
   }, [rows, visibleKeySignature]);
   const tickStyle = useMemo(
     () => ({
@@ -207,7 +207,10 @@ export const TimeSeriesChart = memo(function TimeSeriesChart({
               }}
             >
               <span
-                className={cn("inline-block h-2.5 w-2.5 border border-[var(--border-hard)]", isHidden && "bg-transparent")}
+                className={cn(
+                  "inline-block h-2.5 w-2.5 border border-[var(--border-hard)]",
+                  isHidden && "bg-transparent",
+                )}
                 style={isHidden ? undefined : { backgroundColor: s.color }}
               />
               <span className={isHidden ? "line-through" : undefined}>{s.label}</span>
@@ -300,7 +303,8 @@ export const TimeSeriesChart = memo(function TimeSeriesChart({
             axisCapped ? (
               <>
                 <span>
-                  Y-axis capped at {formatNumber(outlierCap.upper)} // {formatNumber(outlierCap.outlierCount)} value
+                  Y-axis capped at {formatNumber(outlierCap.upper)} //{" "}
+                  {formatNumber(outlierCap.outlierCount)} value
                   {outlierCap.outlierCount === 1 ? "" : "s"} above cap hidden
                 </span>
                 <button

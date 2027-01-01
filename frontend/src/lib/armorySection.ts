@@ -29,7 +29,11 @@ export function armorySectionFromLocation(): ArmorySection | null {
 }
 
 export function isArmoryPath(pathname: string): boolean {
-  const first = pathname.replace(/^\/+|\/+$/g, "").split("/")[0]?.toLowerCase() ?? "";
+  const first =
+    pathname
+      .replace(/^\/+|\/+$/g, "")
+      .split("/")[0]
+      ?.toLowerCase() ?? "";
   return first === "armory" || isArmorySection(first);
 }
 

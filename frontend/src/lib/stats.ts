@@ -114,8 +114,12 @@ export function round1(value: number | null | undefined): number | null {
   return Math.round(value * 10) / 10;
 }
 
-export function sharePct(part: number | null | undefined, total: number | null | undefined): number | null {
-  if (part === null || part === undefined || total === null || total === undefined || total <= 0) return null;
+export function sharePct(
+  part: number | null | undefined,
+  total: number | null | undefined,
+): number | null {
+  if (part === null || part === undefined || total === null || total === undefined || total <= 0)
+    return null;
   return round1((part / total) * 100);
 }
 
@@ -169,7 +173,8 @@ export function deriveHistoryRow(row: HistoryRow): HistoryRow {
   const busy = rowNumber(row, "actionCapacityBusy");
   const reserved = rowNumber(row, "actionCapacityReserved");
   const capacity = sumNullable([free, busy, reserved]);
-  derived.actionUtilizationPct = busy !== null && capacity !== null && capacity > 0 ? round1((busy / capacity) * 100) : null;
+  derived.actionUtilizationPct =
+    busy !== null && capacity !== null && capacity > 0 ? round1((busy / capacity) * 100) : null;
 
   derived.autoOpenTotal = sumNullable([
     rowNumber(row, "autoOpenTraining"),

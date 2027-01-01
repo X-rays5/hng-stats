@@ -79,9 +79,7 @@ export function WarMapConnectionsLayer({
             strokeOpacity={strokeOpacity}
             strokeWidth={(isSkirmish ? 2.7 : isContested ? 1.7 : 2) * markerScale}
             strokeLinecap="round"
-            strokeDasharray={
-              isContested ? `${5 * markerScale} ${4 * markerScale}` : undefined
-            }
+            strokeDasharray={isContested ? `${5 * markerScale} ${4 * markerScale}` : undefined}
           />
         );
       })}

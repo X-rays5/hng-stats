@@ -80,8 +80,7 @@ function readAlertSettings(): AlertAudioSettings {
       soundEnabled: value.soundEnabled !== false,
       ttsEnabled: value.ttsEnabled === true,
       ttsEngine: value.ttsEngine === "kokoro" ? "kokoro" : "browser",
-      voiceName:
-        typeof value.voiceName === "string" ? value.voiceName.slice(0, 240) : "",
+      voiceName: typeof value.voiceName === "string" ? value.voiceName.slice(0, 240) : "",
       kokoroVoice:
         typeof value.kokoroVoice === "string" && value.kokoroVoice
           ? value.kokoroVoice.slice(0, 64)
@@ -204,10 +203,7 @@ function readStoredWatches(): WatchedBattle[] {
       out.push({
         battlefieldId: value.battlefieldId,
         name: value.name,
-        warId:
-          typeof value.warId === "string" && value.warId
-            ? value.warId.slice(0, 200)
-            : null,
+        warId: typeof value.warId === "string" && value.warId ? value.warId.slice(0, 200) : null,
         state: value.state as BattleWatchState,
         push: value.push === true,
         auto: value.auto === true,
@@ -553,23 +549,17 @@ export function BattleAlertsProvider({
             ? String(patch.kokoroVoice).slice(0, 64)
             : previous.kokoroVoice,
         speechRate:
-          patch.speechRate !== undefined
-            ? clampSpeechRate(patch.speechRate)
-            : previous.speechRate,
+          patch.speechRate !== undefined ? clampSpeechRate(patch.speechRate) : previous.speechRate,
         beepVolume:
-          patch.beepVolume !== undefined
-            ? clampVolume(patch.beepVolume)
-            : previous.beepVolume,
+          patch.beepVolume !== undefined ? clampVolume(patch.beepVolume) : previous.beepVolume,
         speechVolume:
           patch.speechVolume !== undefined
             ? clampVolume(patch.speechVolume)
             : previous.speechVolume,
         notifyRunning:
           patch.notifyRunning !== undefined ? patch.notifyRunning : previous.notifyRunning,
-        notifyEnding:
-          patch.notifyEnding !== undefined ? patch.notifyEnding : previous.notifyEnding,
-        notifyEnded:
-          patch.notifyEnded !== undefined ? patch.notifyEnded : previous.notifyEnded,
+        notifyEnding: patch.notifyEnding !== undefined ? patch.notifyEnding : previous.notifyEnding,
+        notifyEnded: patch.notifyEnded !== undefined ? patch.notifyEnded : previous.notifyEnded,
       };
       alertSettingsRef.current = next;
       writeAlertSettings(next);
@@ -650,11 +640,7 @@ export function BattleAlertsProvider({
         title,
         message,
         variant:
-          alert.state === "running"
-            ? "success"
-            : alert.state === "ending"
-              ? "warning"
-              : "default",
+          alert.state === "running" ? "success" : alert.state === "ending" ? "warning" : "default",
       });
       if (!alert.watch.push) {
         sendBrowserNotification(alert.watch, alert.state);
@@ -688,9 +674,7 @@ export function BattleAlertsProvider({
       (id) => !watchesRef.current.some((watch) => watch.battlefieldId === id),
     );
     const canAttemptPush =
-      pushSupported() &&
-      readPermission() === "granted" &&
-      Date.now() >= pushRetryAfterRef.current;
+      pushSupported() && readPermission() === "granted" && Date.now() >= pushRetryAfterRef.current;
     const tabOnly = canAttemptPush
       ? activeIds.filter((id) =>
           watchesRef.current.some((watch) => watch.battlefieldId === id && !watch.push),
@@ -840,8 +824,7 @@ export function BattleAlertsProvider({
   }, [autoFactionTemplateId, autoWatchAll, commitWatches, latest, permission]);
 
   const isWatching = useCallback(
-    (battlefieldId: string) =>
-      watches.some((watch) => watch.battlefieldId === battlefieldId),
+    (battlefieldId: string) => watches.some((watch) => watch.battlefieldId === battlefieldId),
     [watches],
   );
 
@@ -855,9 +838,7 @@ export function BattleAlertsProvider({
       if (pendingTogglesRef.current.has(battlefieldId)) return;
       pendingTogglesRef.current.add(battlefieldId);
       try {
-        const existing = watchesRef.current.find(
-          (watch) => watch.battlefieldId === battlefieldId,
-        );
+        const existing = watchesRef.current.find((watch) => watch.battlefieldId === battlefieldId);
         if (existing) {
           if (existing.push) {
             try {
@@ -982,9 +963,7 @@ export function BattleAlertsProvider({
           enabledAt: Date.now(),
         };
         const currentWatches = watchesRef.current;
-        const existingNow = currentWatches.find(
-          (entry) => entry.battlefieldId === battlefieldId,
-        );
+        const existingNow = currentWatches.find((entry) => entry.battlefieldId === battlefieldId);
         if (existingNow) {
           // Auto-watch may have subscribed the same battle while this request was
           // awaiting permission/push setup; keep a single deduplicated entry.
@@ -1107,9 +1086,7 @@ export function BattleAlertsProvider({
     ],
   );
 
-  return (
-    <BattleAlertsContext.Provider value={value}>{children}</BattleAlertsContext.Provider>
-  );
+  return <BattleAlertsContext.Provider value={value}>{children}</BattleAlertsContext.Provider>;
 }
 
 export function useBattleAlerts(): BattleAlertsContextValue {

@@ -5,10 +5,7 @@ import { BattleAlertButton } from "@/components/BattleAlertButton";
 import { Tag } from "@/components/ui/tag";
 import type { Palette } from "@/lib/colors";
 import type { WarMapActionGame, WarMapFactionResources } from "@/lib/api";
-import {
-  projectAutoResolver,
-  type AutoResolverTiming,
-} from "@/lib/autoResolver";
+import { projectAutoResolver, type AutoResolverTiming } from "@/lib/autoResolver";
 import { formatNumber } from "@/lib/format";
 import { funSideSummary, type BattleFunStatus } from "@/lib/funBattle";
 import { cn } from "@/lib/utils";
@@ -59,9 +56,7 @@ export function WarMapBattleModal({
   const arSides = useMemo(
     () =>
       [...arProjection.sides].sort(
-        (a, b) =>
-          b.warfundTotal - a.warfundTotal ||
-          a.factionTemplateId - b.factionTemplateId,
+        (a, b) => b.warfundTotal - a.warfundTotal || a.factionTemplateId - b.factionTemplateId,
       ),
     [arProjection.sides],
   );
@@ -170,7 +165,12 @@ export function WarMapBattleModal({
               {isSkirmish ? (
                 <>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="text-[13px] leading-none font-black text-[var(--skirmish)]" aria-hidden="true">✕</span>
+                    <span
+                      className="text-[13px] leading-none font-black text-[var(--skirmish)]"
+                      aria-hidden="true"
+                    >
+                      ✕
+                    </span>
                     Supply line skirmish
                   </span>
                   {skirmish && skirmish.excludedFactionTemplateId > 0 ? (
@@ -210,7 +210,8 @@ export function WarMapBattleModal({
                       : "border-[var(--fun)]/50 bg-[var(--fun-tint)] text-[var(--fun)]",
                   )}
                 >
-                  {funStatus.anyUnfun ? "Unfun battle" : "Fun battle"} // {funStatus.ticketsRequired} tickets
+                  {funStatus.anyUnfun ? "Unfun battle" : "Fun battle"} //{" "}
+                  {funStatus.ticketsRequired} tickets
                   {funStatus.encounter ? " // Encounter" : ""}
                 </span>
                 {funStatus.sides.map((side) => (
@@ -370,7 +371,9 @@ export function WarMapBattleModal({
                                   key={row.id}
                                   className="flex items-center justify-between gap-3 text-[12px]"
                                 >
-                                  <span className="truncate text-[var(--text-secondary)]">{row.label}</span>
+                                  <span className="truncate text-[var(--text-secondary)]">
+                                    {row.label}
+                                  </span>
                                   <span className="shrink-0 font-mono text-[12px] font-bold tabular-nums text-[var(--text)]">
                                     {formatNumber(row.count)}
                                   </span>

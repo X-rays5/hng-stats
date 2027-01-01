@@ -21,7 +21,10 @@ function SplitBar({
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
   return (
     <div
-      className={cn("flex h-2.5 w-full overflow-hidden border border-[var(--border-hard)] bg-[var(--surface-muted)]", className)}
+      className={cn(
+        "flex h-2.5 w-full overflow-hidden border border-[var(--border-hard)] bg-[var(--surface-muted)]",
+        className,
+      )}
       role="img"
       aria-label={segments.map((s) => `${s.label}: ${s.value}`).join(", ")}
     >
@@ -63,7 +66,9 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
     <Card className={cn("flex min-w-0 flex-col", className)}>
       <CardHeader className="flex-row items-center justify-between gap-2">
         <CardTitle>Live Matchmaking</CardTitle>
-        <span className={monitor ? "brut-tag" : "brut-tag-muted"}>{monitor ? "Now" : "No data"}</span>
+        <span className={monitor ? "brut-tag" : "brut-tag-muted"}>
+          {monitor ? "Now" : "No data"}
+        </span>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-5 p-4 sm:p-5">
         {monitor ? (
@@ -115,7 +120,9 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
                 </div>
                 <div className="text-right font-mono text-[10px] font-bold tracking-[0.04em] text-[var(--text-muted)] uppercase">
                   <div>{formatNumber(monitor.hosting.centers)} hosting centers</div>
-                  <div className="mt-0.5">{formatNumber(monitor.waiting.entries)} queue entries</div>
+                  <div className="mt-0.5">
+                    {formatNumber(monitor.waiting.entries)} queue entries
+                  </div>
                 </div>
               </div>
             </div>
@@ -139,15 +146,24 @@ export function ActivitySnapshot({ monitor, palette, className }: ActivitySnapsh
               />
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] font-bold tracking-[0.03em] text-[var(--text-secondary)] uppercase">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 border border-[var(--border-hard)]" style={{ backgroundColor: palette.success }} />
+                  <span
+                    className="h-2 w-2 border border-[var(--border-hard)]"
+                    style={{ backgroundColor: palette.success }}
+                  />
                   {formatNumber(free)} free
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 border border-[var(--border-hard)]" style={{ backgroundColor: palette.accent }} />
+                  <span
+                    className="h-2 w-2 border border-[var(--border-hard)]"
+                    style={{ backgroundColor: palette.accent }}
+                  />
                   {formatNumber(busy)} busy
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 border border-[var(--border-hard)]" style={{ backgroundColor: palette.warning }} />
+                  <span
+                    className="h-2 w-2 border border-[var(--border-hard)]"
+                    style={{ backgroundColor: palette.warning }}
+                  />
                   {formatNumber(reserved)} reserved
                 </span>
               </div>

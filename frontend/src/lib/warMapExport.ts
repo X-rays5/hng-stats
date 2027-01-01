@@ -316,14 +316,7 @@ async function createWarMapRenderer(
       ctx.fill();
 
       drawCross(ctx, skirmish.x, skirmish.y, 2.9 * markerScale, "#0b0b0b", 2.4 * markerScale);
-      drawCross(
-        ctx,
-        skirmish.x,
-        skirmish.y,
-        2.9 * markerScale,
-        SKIRMISH_COLOR,
-        1.25 * markerScale,
-      );
+      drawCross(ctx, skirmish.x, skirmish.y, 2.9 * markerScale, SKIRMISH_COLOR, 1.25 * markerScale);
 
       if (running) {
         const label = `${skirmish.ending ? "ENDING" : "LIVE"} ${skirmish.players}`;
@@ -364,11 +357,7 @@ async function createWarMapRenderer(
       ctx.arc(bf.x, bf.y, baseRadius, 0, Math.PI * 2);
       ctx.fillStyle = factionColor(palette, owner);
       ctx.fill();
-      ctx.strokeStyle = actionGame
-        ? LIVE_ACTION_COLOR
-        : inBattle
-          ? BATTLE_MARKER_COLOR
-          : "#0b0b0b";
+      ctx.strokeStyle = actionGame ? LIVE_ACTION_COLOR : inBattle ? BATTLE_MARKER_COLOR : "#0b0b0b";
       ctx.lineWidth = (inBattle || actionGame ? 3 : 2.2) * markerScale;
       ctx.stroke();
 
@@ -468,15 +457,7 @@ async function createWarMapRenderer(
       theme,
       size,
     );
-    drawBadge(
-      ctx,
-      `${i + 1}/${total}`,
-      badgeMargin,
-      badgeMargin,
-      false,
-      theme,
-      size,
-    );
+    drawBadge(ctx, `${i + 1}/${total}`, badgeMargin, badgeMargin, false, theme, size);
   };
 
   return { canvas, ctx, size, renderFrame };
@@ -664,9 +645,12 @@ export async function exportWarMapGif({
 
   gif.finish();
   const bytes = gif.bytes();
-  return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
-    type: "image/gif",
-  });
+  return new Blob(
+    [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+    {
+      type: "image/gif",
+    },
+  );
 }
 
 async function exportWarMapVideoMediaRecorder(
@@ -761,14 +745,8 @@ export async function exportWarMapVideo({
 
   throwIfAborted(signal);
 
-  const {
-    Output,
-    Mp4OutputFormat,
-    BufferTarget,
-    CanvasSource,
-    QUALITY_HIGH,
-    canEncodeVideo,
-  } = mediabunny;
+  const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, QUALITY_HIGH, canEncodeVideo } =
+    mediabunny;
 
   const canEncodeAvc = await canEncodeVideo("avc", {
     width: size,

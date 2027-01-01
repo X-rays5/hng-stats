@@ -28,7 +28,7 @@ function parseValue(value: string): ParsedPart[] {
         kind: "number",
         text,
         target: numeric,
-        decimals: text.includes(".") ? text.split(".")[1]?.length ?? 0 : 0,
+        decimals: text.includes(".") ? (text.split(".")[1]?.length ?? 0) : 0,
         grouped: text.includes(","),
       });
     } else {
@@ -75,7 +75,10 @@ interface AnimatedValueProps {
 export function AnimatedValue({ value, duration = 900, delay = 0, className }: AnimatedValueProps) {
   const parts = useMemo(() => parseValue(value), [value]);
   const targets = useMemo(
-    () => parts.filter((part): part is Extract<ParsedPart, { kind: "number" }> => part.kind === "number").map((part) => part.target),
+    () =>
+      parts
+        .filter((part): part is Extract<ParsedPart, { kind: "number" }> => part.kind === "number")
+        .map((part) => part.target),
     [parts],
   );
   const targetsKey = targets.join("|");
@@ -97,8 +100,7 @@ export function AnimatedValue({ value, duration = 900, delay = 0, className }: A
       return;
     }
     const current = currentRef.current;
-    const from =
-      current.length === targetValues.length ? current : targetValues.map(() => 0);
+    const from = current.length === targetValues.length ? current : targetValues.map(() => 0);
     if (from.every((entry, index) => entry === targetValues[index])) {
       return;
     }

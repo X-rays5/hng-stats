@@ -30,12 +30,7 @@ import {
   factionColor,
   type StaticBattlefield,
 } from "@/lib/warMap";
-import {
-  dragViewAt,
-  fitView,
-  zoomViewBy,
-  type MapView,
-} from "@/lib/warMapViewport";
+import { dragViewAt, fitView, zoomViewBy, type MapView } from "@/lib/warMapViewport";
 import {
   downloadBlob,
   exportWarMapGif,
@@ -78,7 +73,9 @@ export function WarMapPlayback({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [exportMode, setExportMode] = useState<"gif" | "video" | null>(null);
-  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   const [exportError, setExportError] = useState<string | null>(null);
   const [aspect, setAspect] = useState(1);
   const [view, setView] = useState<MapView>(() => fitView(1));
@@ -126,10 +123,7 @@ export function WarMapPlayback({
     [frameMap, ownerByBattlefield, skirmishRows],
   );
 
-  const activeBattles = useMemo(
-    () => new Set(frameMap?.activeBattles ?? []),
-    [frameMap],
-  );
+  const activeBattles = useMemo(() => new Set(frameMap?.activeBattles ?? []), [frameMap]);
   const actionGames = useMemo(() => buildActionGames(frameMap?.actionGames), [frameMap]);
   const activeBattleMarkers = useMemo(
     () =>
@@ -399,7 +393,14 @@ export function WarMapPlayback({
             clipPathData={coveragePath}
             markerScale={markerScale}
           />
-          <image href="/warmap-background.webp" x={0} y={0} width={MAP_SIZE} height={MAP_SIZE} preserveAspectRatio="none" />
+          <image
+            href="/warmap-background.webp"
+            x={0}
+            y={0}
+            width={MAP_SIZE}
+            height={MAP_SIZE}
+            preserveAspectRatio="none"
+          />
           <g opacity={0.2} clipPath={`url(#${clipId})`}>
             {PLAYBACK_BATTLEFIELDS.map((battlefield, i) => (
               <path
@@ -411,8 +412,19 @@ export function WarMapPlayback({
               />
             ))}
           </g>
-          <image href="/warmap-water.webp" x={0} y={0} width={MAP_SIZE} height={MAP_SIZE} preserveAspectRatio="none" />
-          <WarMapConnectionsLayer paths={connectionPaths} markerScale={markerScale} palette={palette} />
+          <image
+            href="/warmap-water.webp"
+            x={0}
+            y={0}
+            width={MAP_SIZE}
+            height={MAP_SIZE}
+            preserveAspectRatio="none"
+          />
+          <WarMapConnectionsLayer
+            paths={connectionPaths}
+            markerScale={markerScale}
+            palette={palette}
+          />
           <WarMapCityDotsLayer
             battlefields={PLAYBACK_BATTLEFIELDS}
             ownerByBattlefield={ownerByBattlefield}
@@ -586,7 +598,9 @@ export function WarMapPlayback({
               type="button"
               disabled={frames.length < 2 || (exporting && exportMode !== "gif")}
               onClick={() => handleExport("gif")}
-              aria-label={exportMode === "gif" ? "Cancel GIF export" : "Export war map animation as 1080p GIF"}
+              aria-label={
+                exportMode === "gif" ? "Cancel GIF export" : "Export war map animation as 1080p GIF"
+              }
               title={
                 exportMode === "gif"
                   ? "Cancel GIF export"
@@ -619,7 +633,11 @@ export function WarMapPlayback({
               type="button"
               disabled={frames.length < 2 || (exporting && exportMode !== "video")}
               onClick={() => handleExport("video")}
-              aria-label={exportMode === "video" ? "Cancel video export" : "Export war map animation as 4K MP4 video"}
+              aria-label={
+                exportMode === "video"
+                  ? "Cancel video export"
+                  : "Export war map animation as 4K MP4 video"
+              }
               title={
                 exportMode === "video"
                   ? "Cancel video export"
@@ -655,7 +673,11 @@ export function WarMapPlayback({
               title={fullscreen ? "Exit fullscreen" : "Fullscreen war map playback"}
               className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] text-[var(--text)] uppercase hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
             >
-              {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              {fullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
               <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
             </button>
           </div>

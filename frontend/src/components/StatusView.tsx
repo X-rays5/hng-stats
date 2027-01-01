@@ -18,7 +18,14 @@ import { StatGrid } from "@/components/StatGrid";
 import { RelativeTime } from "@/components/RelativeTime";
 import { seriesDef } from "@/components/TimeSeriesChart";
 import { useStatusTrends } from "@/hooks/useStats";
-import type { HistoryRow, ServerSampleRow, StatusCategory, StatusLatest, StatusTrends, TimeRange } from "@/lib/api";
+import type {
+  HistoryRow,
+  ServerSampleRow,
+  StatusCategory,
+  StatusLatest,
+  StatusTrends,
+  TimeRange,
+} from "@/lib/api";
 import type { Palette } from "@/lib/colors";
 import { errorMessage } from "@/lib/errors";
 import { formatClock, formatDateTime, formatLatency, formatNumber } from "@/lib/format";
@@ -235,16 +242,9 @@ export function StatusView({
     [filter, servers],
   );
   const countries = useMemo(() => buildCountryRows(servers), [servers]);
-  const gameServers = useMemo(
-    () => servers.filter((s) => s.serverType === "game"),
-    [servers],
-  );
+  const gameServers = useMemo(() => servers.filter((s) => s.serverType === "game"), [servers]);
   const versions = useMemo(
-    () => [
-      ...new Set(
-        gameServers.map((s) => s.version).filter((v): v is string => Boolean(v)),
-      ),
-    ],
+    () => [...new Set(gameServers.map((s) => s.version).filter((v): v is string => Boolean(v)))],
     [gameServers],
   );
   const versionDrift = versions.length > 1;
@@ -319,7 +319,9 @@ export function StatusView({
       description="Discovered game gateways, chat, file mirrors, action servers, and web services with uptime and latency history."
       actions={
         <>
-          {status ? <span className="brut-tag-muted">{status.servers.length} monitored</span> : null}
+          {status ? (
+            <span className="brut-tag-muted">{status.servers.length} monitored</span>
+          ) : null}
           <RangeToggle range={range} onChange={onRangeChange} />
         </>
       }
@@ -465,7 +467,9 @@ export function StatusView({
                 {visible.map((s) => {
                   const cat = categoryOf(s.serverType);
                   const label = s.label && s.label !== s.address ? s.label : null;
-                  const trend = trendServers.get(serverKey(s.serverType, s.address, s.label ?? null));
+                  const trend = trendServers.get(
+                    serverKey(s.serverType, s.address, s.label ?? null),
+                  );
                   const sub = subUsage(s, trend);
                   return (
                     <TR key={`${s.serverType}-${s.address}-${s.label ?? ""}`}>
@@ -473,14 +477,26 @@ export function StatusView({
                         <Badge variant={typeVariant(cat)}>{TYPE_LABEL[cat]}</Badge>
                       </TD>
                       <TD>
-                        {label ? <div className="font-semibold text-[var(--text)]">{label}</div> : null}
-                        <div className={label ? "font-mono text-[11px] text-[var(--text-secondary)]" : "font-mono text-[12px] text-[var(--text)]"}>
+                        {label ? (
+                          <div className="font-semibold text-[var(--text)]">{label}</div>
+                        ) : null}
+                        <div
+                          className={
+                            label
+                              ? "font-mono text-[11px] text-[var(--text-secondary)]"
+                              : "font-mono text-[12px] text-[var(--text)]"
+                          }
+                        >
                           {s.address}
                         </div>
                       </TD>
                       <TD>
                         <div className="text-[var(--text)]">{s.country ?? "-"}</div>
-                        {s.ip ? <div className="font-mono text-[11px] text-[var(--text-muted)]">{s.ip}</div> : null}
+                        {s.ip ? (
+                          <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                            {s.ip}
+                          </div>
+                        ) : null}
                         {s.isp ? (
                           <div
                             className="max-w-[220px] truncate font-mono text-[11px] text-[var(--text-secondary)]"
@@ -499,7 +515,9 @@ export function StatusView({
                       <TD className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
                         {trend ? (
                           <>
-                            <div className="font-semibold text-[var(--text)]">{trend.uptimePct}%</div>
+                            <div className="font-semibold text-[var(--text)]">
+                              {trend.uptimePct}%
+                            </div>
                             <div className="text-[11px] text-[var(--text-muted)]">
                               {formatNumber(trend.upSamples)} / {formatNumber(trend.samples)}
                             </div>
@@ -510,7 +528,9 @@ export function StatusView({
                       </TD>
                       <TD className="font-mono text-[12px] text-[var(--text-secondary)]">
                         <div className="whitespace-nowrap">{usage(s)}</div>
-                        {sub ? <div className="text-[11px] text-[var(--text-muted)]">{sub}</div> : null}
+                        {sub ? (
+                          <div className="text-[11px] text-[var(--text-muted)]">{sub}</div>
+                        ) : null}
                       </TD>
                       <TD className="font-mono text-[11px] whitespace-nowrap text-[var(--text-muted)]">
                         {formatClock(s.capturedAt)}
@@ -550,19 +570,25 @@ export function StatusView({
                     <TH className="text-right">Up</TH>
                     <TH className="text-right">Degraded</TH>
                     <TH className="text-right">Down</TH>
-                    <TH className="text-right" title="Action servers hosted in this country">Action</TH>
+                    <TH className="text-right" title="Action servers hosted in this country">
+                      Action
+                    </TH>
                   </TR>
                 </THead>
                 <TBody>
                   {countries.map((row) => (
                     <TR key={row.country}>
                       <TD className="font-medium text-[var(--text)]">{row.country}</TD>
-                      <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(row.total)}</TD>
-                      {([
-                        [row.up, "text-[var(--success)]"],
-                        [row.degraded, "text-[var(--warning)]"],
-                        [row.down, "text-[var(--error)]"],
-                      ] as const).map(([value, tone], index) => (
+                      <TD className="text-right font-mono text-[12px] tabular-nums">
+                        {formatNumber(row.total)}
+                      </TD>
+                      {(
+                        [
+                          [row.up, "text-[var(--success)]"],
+                          [row.degraded, "text-[var(--warning)]"],
+                          [row.down, "text-[var(--error)]"],
+                        ] as const
+                      ).map(([value, tone], index) => (
                         <TD
                           key={index}
                           className={cn(
@@ -573,7 +599,9 @@ export function StatusView({
                           {formatNumber(value)}
                         </TD>
                       ))}
-                      <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(row.action)}</TD>
+                      <TD className="text-right font-mono text-[12px] tabular-nums">
+                        {formatNumber(row.action)}
+                      </TD>
                     </TR>
                   ))}
                 </TBody>
@@ -585,8 +613,18 @@ export function StatusView({
         <Card className="min-w-0">
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Gateway Versions &amp; Clock</CardTitle>
-            <span className={versionDrift ? "badge-warning inline-flex border-2 px-2 py-[3px] font-mono text-[10px] font-bold uppercase" : "brut-tag-muted"}>
-              {versions.length === 0 ? "No versions" : versionDrift ? `Drift // ${versions.length} versions` : `Uniform // ${versions[0]}`}
+            <span
+              className={
+                versionDrift
+                  ? "badge-warning inline-flex border-2 px-2 py-[3px] font-mono text-[10px] font-bold uppercase"
+                  : "brut-tag-muted"
+              }
+            >
+              {versions.length === 0
+                ? "No versions"
+                : versionDrift
+                  ? `Drift // ${versions.length} versions`
+                  : `Uniform // ${versions[0]}`}
             </span>
           </CardHeader>
           <CardContent className="p-0">
@@ -603,19 +641,29 @@ export function StatusView({
                 <TBody>
                   {gameServers.map((s) => {
                     const serverTimeMs = s.serverTime ? Number(s.serverTime) : NaN;
-                    const offsetSeconds = Number.isFinite(serverTimeMs) ? (serverTimeMs - s.capturedAt) / 1000 : null;
+                    const offsetSeconds = Number.isFinite(serverTimeMs)
+                      ? (serverTimeMs - s.capturedAt) / 1000
+                      : null;
                     return (
                       <TR key={`${s.serverType}-${s.address}-${s.label ?? ""}`}>
                         <TD>
-                          {s.label ? <div className="font-semibold text-[var(--text)]">{s.label}</div> : null}
-                          <div className="font-mono text-[11px] text-[var(--text-secondary)]">{s.address}</div>
+                          {s.label ? (
+                            <div className="font-semibold text-[var(--text)]">{s.label}</div>
+                          ) : null}
+                          <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                            {s.address}
+                          </div>
                         </TD>
                         <TD className="font-mono text-[12px]">{s.version ?? "-"}</TD>
                         <TD className="font-mono text-[12px]">
-                          {Number.isFinite(serverTimeMs) ? formatDateTime(serverTimeMs) : s.serverTime ?? "-"}
+                          {Number.isFinite(serverTimeMs)
+                            ? formatDateTime(serverTimeMs)
+                            : (s.serverTime ?? "-")}
                         </TD>
                         <TD className="font-mono text-[12px] tabular-nums">
-                          {offsetSeconds === null ? "-" : `${offsetSeconds >= 0 ? "+" : ""}${offsetSeconds.toFixed(1)}s`}
+                          {offsetSeconds === null
+                            ? "-"
+                            : `${offsetSeconds >= 0 ? "+" : ""}${offsetSeconds.toFixed(1)}s`}
                         </TD>
                       </TR>
                     );

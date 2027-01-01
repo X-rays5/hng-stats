@@ -6,7 +6,11 @@ import { Table, TBody, TD, TH, THead, TR, TableEmpty, TableWrap } from "@/compon
 import { ActivitySnapshot } from "@/components/ActivitySnapshot";
 import { DataErrorState } from "@/components/DataErrorState";
 import { LoadingPanel } from "@/components/LoadingPanel";
-import { MetricExplorer, type ExplorerGroup, type ExplorerMetric } from "@/components/MetricExplorer";
+import {
+  MetricExplorer,
+  type ExplorerGroup,
+  type ExplorerMetric,
+} from "@/components/MetricExplorer";
 import { PageHeader } from "@/components/PageHeader";
 import { RangeToggle } from "@/components/RangeToggle";
 import { StatCard } from "@/components/StatCard";
@@ -316,19 +320,30 @@ export function ActivityView({
                     <TBody>
                       {monitor.wars.map((mWar, index) => {
                         const online = (templateId: number) =>
-                          mWar.factions.find((f) => f.factionTemplateId === templateId)?.playersOnline ?? 0;
+                          mWar.factions.find((f) => f.factionTemplateId === templateId)
+                            ?.playersOnline ?? 0;
                         return (
                           <TR key={`${mWar.name}-${index}`}>
-                            <TD className="font-medium text-[var(--text)]">{mWar.name || `War ${index + 1}`}</TD>
-                            <TD className="font-mono text-[12px] tabular-nums">
-                              {formatNumber(mWar.activeSkirmishMissions)} / {formatNumber(mWar.totalSkirmishMissions)}
+                            <TD className="font-medium text-[var(--text)]">
+                              {mWar.name || `War ${index + 1}`}
                             </TD>
                             <TD className="font-mono text-[12px] tabular-nums">
-                              {formatNumber(mWar.activeAssaultMissions)} / {formatNumber(mWar.totalAssaultMissions)}
+                              {formatNumber(mWar.activeSkirmishMissions)} /{" "}
+                              {formatNumber(mWar.totalSkirmishMissions)}
                             </TD>
-                            <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(online(1))}</TD>
-                            <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(online(2))}</TD>
-                            <TD className="text-right font-mono text-[12px] tabular-nums">{formatNumber(online(3))}</TD>
+                            <TD className="font-mono text-[12px] tabular-nums">
+                              {formatNumber(mWar.activeAssaultMissions)} /{" "}
+                              {formatNumber(mWar.totalAssaultMissions)}
+                            </TD>
+                            <TD className="text-right font-mono text-[12px] tabular-nums">
+                              {formatNumber(online(1))}
+                            </TD>
+                            <TD className="text-right font-mono text-[12px] tabular-nums">
+                              {formatNumber(online(2))}
+                            </TD>
+                            <TD className="text-right font-mono text-[12px] tabular-nums">
+                              {formatNumber(online(3))}
+                            </TD>
                           </TR>
                         );
                       })}

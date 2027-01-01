@@ -1,10 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  bulletDropAt,
-  bulletDropCurve,
-  formatDropDistance,
-  HNG_GRAVITY,
-} from "@/lib/armory";
+import { bulletDropAt, bulletDropCurve, formatDropDistance, HNG_GRAVITY } from "@/lib/armory";
 import type { Palette } from "@/lib/colors";
 
 interface BulletDropChartProps {
@@ -23,22 +18,12 @@ function niceStep(range: number, target: number): number {
   return step * magnitude;
 }
 
-export function BulletDropChart({
-  velocity,
-  rangeFar,
-  rangeMax,
-  palette,
-}: BulletDropChartProps) {
+export function BulletDropChart({ velocity, rangeFar, rangeMax, palette }: BulletDropChartProps) {
   const maxDistance = Math.max(50, Math.min(Math.max(rangeMax || 0, rangeFar || 0, 100), 2000));
-  const initialDistance = Math.round(
-    Math.min(Math.max(rangeFar || 100, 10), maxDistance),
-  );
+  const initialDistance = Math.round(Math.min(Math.max(rangeFar || 100, 10), maxDistance));
   const [distance, setDistance] = useState(initialDistance);
 
-  const curve = useMemo(
-    () => bulletDropCurve(velocity, maxDistance, 60),
-    [maxDistance, velocity],
-  );
+  const curve = useMemo(() => bulletDropCurve(velocity, maxDistance, 60), [maxDistance, velocity]);
   const point = bulletDropAt(velocity, distance);
   const maxDrop = Math.max(0.01, ...curve.map((entry) => entry.dropMeters));
 
@@ -138,12 +123,7 @@ export function BulletDropChart({
               {Math.round(tick)}m
             </text>
           ))}
-          <polyline
-            points={linePoints}
-            fill="none"
-            stroke={palette.warning}
-            strokeWidth={2.25}
-          />
+          <polyline points={linePoints} fill="none" stroke={palette.warning} strokeWidth={2.25} />
           <line
             x1={markerX}
             y1={pad.top}
@@ -161,13 +141,7 @@ export function BulletDropChart({
             strokeDasharray="3 3"
           />
           <circle cx={markerX} cy={markerY} r={3.5} fill={palette.error} />
-          <text
-            x={6}
-            y={12}
-            fill={palette.textMuted}
-            fontSize={8}
-            fontFamily="monospace"
-          >
+          <text x={6} y={12} fill={palette.textMuted} fontSize={8} fontFamily="monospace">
             drop
           </text>
         </svg>
@@ -180,23 +154,20 @@ export function BulletDropChart({
           </div>
           <div>
             <span className="font-black text-[var(--text-muted)]">TIME OF FLIGHT:</span>{" "}
-            <span className="font-black text-[var(--text)]">
-              {point.timeOfFlight.toFixed(2)} s
-            </span>
+            <span className="font-black text-[var(--text)]">{point.timeOfFlight.toFixed(2)} s</span>
           </div>
           <div>
             <span className="font-black text-[var(--text-muted)]">AIM:</span>{" "}
-            <span className="font-black text-[var(--text)]">
-              {point.aimMils.toFixed(1)} mil
-            </span>{" "}
+            <span className="font-black text-[var(--text)]">{point.aimMils.toFixed(1)} mil</span>{" "}
             <span className="text-[var(--text-muted)]">
-              ({(Math.atan(point.dropMeters / Math.max(distance, 1)) * 180 / Math.PI).toFixed(2)}°)
+              ({((Math.atan(point.dropMeters / Math.max(distance, 1)) * 180) / Math.PI).toFixed(2)}
+              °)
             </span>
           </div>
         </div>
         <div className="font-mono text-[9px] leading-snug text-[var(--text-muted)]">
-          Drop assumes a horizontal shot with no ballistic zeroing; aim this far above
-          the target at the selected range.
+          Drop assumes a horizontal shot with no ballistic zeroing; aim this far above the target at
+          the selected range.
         </div>
       </div>
     </div>

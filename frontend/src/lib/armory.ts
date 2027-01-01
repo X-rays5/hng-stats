@@ -244,12 +244,7 @@ export interface ArmoryPayload {
 
 export type HitLocationKey = "torso" | "head" | "arms" | "legs";
 export type BadgeTier = "none" | "bronze" | "silver" | "gold";
-export type BadgeKey =
-  | "heavySet"
-  | "fastReload"
-  | "grenadier"
-  | "vehicleDamage"
-  | "gunner";
+export type BadgeKey = "heavySet" | "fastReload" | "grenadier" | "vehicleDamage" | "gunner";
 
 export type BadgeValues = Record<BadgeKey, number[]>;
 
@@ -422,9 +417,7 @@ export function buildArmoryIndex(payload: ArmoryPayload): ArmoryIndex {
       payload.vehicles.mountedWeapons.map((weapon) => [weapon.id, weapon]),
     ),
     ammoById: new Map(payload.weapons.ammo.map((ammo) => [ammo.id, ammo])),
-    modifiersById: new Map(
-      payload.weapons.modifiers.map((modifier) => [modifier.id, modifier]),
-    ),
+    modifiersById: new Map(payload.weapons.modifiers.map((modifier) => [modifier.id, modifier])),
     vehiclesById: new Map(payload.vehicles.vehicles.map((vehicle) => [vehicle.id, vehicle])),
     upgradesById: new Map(payload.vehicles.upgrades.map((upgrade) => [upgrade.id, upgrade])),
     badgeValues: badgeValuesFromPayload(payload.badges),
@@ -454,10 +447,7 @@ export function modifiersForSlot(
     .sort((left, right) => left.displayName.localeCompare(right.displayName));
 }
 
-function selectedModifiers(
-  index: ArmoryIndex,
-  selection: ModifierSelection,
-): ArmoryModifier[] {
+function selectedModifiers(index: ArmoryIndex, selection: ModifierSelection): ArmoryModifier[] {
   const chosen: ArmoryModifier[] = [];
   for (const slot of MODIFIER_SLOTS) {
     const id = selection[slot.key];
@@ -597,8 +587,7 @@ export function computeWeaponMetrics(
 
   const hitMultiplier = hitLocationMultiplier(badges.hitLocation);
   const heavySetMultiplier = badgeTierValue(index.badgeValues.heavySet, badges.heavySet);
-  const damageFactor =
-    hitMultiplier * (badges.hitLocation === "head" ? 1 : heavySetMultiplier);
+  const damageFactor = hitMultiplier * (badges.hitLocation === "head" ? 1 : heavySetMultiplier);
   const vehicleDamageMultiplier = badgeTierValue(
     index.badgeValues.vehicleDamage,
     badges.vehicleDamage,
@@ -606,9 +595,7 @@ export function computeWeaponMetrics(
   const grenadierMultiplier = badgeTierValue(index.badgeValues.grenadier, badges.grenadier);
 
   const baseRawDamage = ammo ? ammo.damage * stats.ammoDamageMod * damageScale : 0;
-  const baseRawDamageFar = ammo
-    ? ammo.damageFar * stats.ammoDamageFarMod * damageFarScale
-    : 0;
+  const baseRawDamageFar = ammo ? ammo.damageFar * stats.ammoDamageFarMod * damageFarScale : 0;
   const rawDamage = baseRawDamage * damageFactor;
   const rawDamageFar = baseRawDamageFar * damageFactor;
   const damage = floorDamage(floorDamage(baseRawDamage) * damageFactor);
@@ -620,8 +607,7 @@ export function computeWeaponMetrics(
   const damagePerMagazineFar = damageFar * magazineSize;
   const secondsPerShot = rpm > 0 ? 60 / rpm : 0;
   const ttkMs = hitsToKill > 1 && rpm > 0 ? (hitsToKill - 1) * secondsPerShot * 1000 : 0;
-  const ttkFarMs =
-    hitsToKillFar > 1 && rpm > 0 ? (hitsToKillFar - 1) * secondsPerShot * 1000 : 0;
+  const ttkFarMs = hitsToKillFar > 1 && rpm > 0 ? (hitsToKillFar - 1) * secondsPerShot * 1000 : 0;
   const dps = rpm > 0 ? damage * (rpm / 60) : 0;
   const dpsFar = rpm > 0 ? damageFar * (rpm / 60) : 0;
 
@@ -631,15 +617,12 @@ export function computeWeaponMetrics(
   const velocity = ammo ? ammo.speed * stats.ammoSpeedMod : 0;
 
   const ammoRecoilMultiplier = ammo?.recoilModifier ?? 1;
-  const recoilUp =
-    Math.abs(stats.cameraRecoilUp) * recoilUpScale * ammoRecoilMultiplier;
-  const recoilRightSigned =
-    stats.cameraRecoilRight * recoilRightScale * ammoRecoilMultiplier;
+  const recoilUp = Math.abs(stats.cameraRecoilUp) * recoilUpScale * ammoRecoilMultiplier;
+  const recoilRightSigned = stats.cameraRecoilRight * recoilRightScale * ammoRecoilMultiplier;
   const recoilRight = Math.abs(recoilRightSigned);
   const recoilVariance =
     Math.abs(stats.cameraRecoilVariance) * recoilVarianceScale * ammoRecoilMultiplier;
-  const coneFireNominal =
-    stats.baseConeFire * coneAimScale * (ammo?.coneModifier ?? 1);
+  const coneFireNominal = stats.baseConeFire * coneAimScale * (ammo?.coneModifier ?? 1);
   const coneFire = badges.coneOfFireEnabled ? coneFireNominal : 0;
 
   const armorMinRaw =
@@ -657,8 +640,7 @@ export function computeWeaponMetrics(
   const armorDamageMaxFar = floorDamage(armorMaxRaw * farArmorPercent);
   const armorAverage = (armorDamageMin + armorDamageMax) / 2;
   const cycleTime =
-    (stats.clipSize > 0 ? Math.max(stats.clipSize - 1, 0) * secondsPerShot : 0) +
-    reloadTime;
+    (stats.clipSize > 0 ? Math.max(stats.clipSize - 1, 0) * secondsPerShot : 0) + reloadTime;
   const armorDps =
     cycleTime > 0
       ? (Math.max(stats.clipSize, 1) * armorAverage) / cycleTime
@@ -666,10 +648,8 @@ export function computeWeaponMetrics(
         ? armorAverage * (rpm / 60)
         : 0;
 
-  const penMinRaw =
-    ammo?.armorMinPenetration || ammo?.armorExplosionMinPenetration || 0;
-  const penMaxRaw =
-    ammo?.armorMaxPenetration || ammo?.armorExplosionMaxPenetration || 0;
+  const penMinRaw = ammo?.armorMinPenetration || ammo?.armorExplosionMinPenetration || 0;
+  const penMaxRaw = ammo?.armorMaxPenetration || ammo?.armorExplosionMaxPenetration || 0;
   const penNearMin = penMinRaw * stats.ammoArmorMinPenetrationMod * 1000;
   const penNearMax = penMaxRaw * stats.ammoArmorMaxPenetrationMod * 1000;
   const penFarPercent = ammo?.armorPenetrationFarPercent ?? 0;
@@ -723,21 +703,16 @@ export function computeWeaponMetrics(
   const costPerMagazineGold = costPerShotGold * magazineSize;
 
   const extraAmmoBuyCredits =
-    ammo && ammo.id !== weapon.defaultAmmoId ? ammo.buyPrice?.credits ?? 0 : 0;
+    ammo && ammo.id !== weapon.defaultAmmoId ? (ammo.buyPrice?.credits ?? 0) : 0;
   const extraAmmoBuyGold =
-    ammo && ammo.id !== weapon.defaultAmmoId ? ammo.buyPrice?.gold ?? 0 : 0;
+    ammo && ammo.id !== weapon.defaultAmmoId ? (ammo.buyPrice?.gold ?? 0) : 0;
   const modBuyCredits = modifiers.reduce(
     (sum, modifier) => sum + (modifier.buyPrice?.credits ?? 0),
     0,
   );
-  const modBuyGold = modifiers.reduce(
-    (sum, modifier) => sum + (modifier.buyPrice?.gold ?? 0),
-    0,
-  );
-  const totalBuyCredits =
-    (weapon.buyPrice?.credits ?? 0) + extraAmmoBuyCredits + modBuyCredits;
-  const totalBuyGold =
-    (weapon.buyPrice?.gold ?? 0) + extraAmmoBuyGold + modBuyGold;
+  const modBuyGold = modifiers.reduce((sum, modifier) => sum + (modifier.buyPrice?.gold ?? 0), 0);
+  const totalBuyCredits = (weapon.buyPrice?.credits ?? 0) + extraAmmoBuyCredits + modBuyCredits;
+  const totalBuyGold = (weapon.buyPrice?.gold ?? 0) + extraAmmoBuyGold + modBuyGold;
   const fieldMaintenanceSeconds =
     (stats.deployPoolCost +
       (ammo?.deployPoolCost ?? 0) +
@@ -832,10 +807,7 @@ export interface FalloffPoint {
   dps: number;
 }
 
-export function weaponFalloffCurve(
-  metrics: WeaponMetrics,
-  sampleCount = 28,
-): FalloffPoint[] {
+export function weaponFalloffCurve(metrics: WeaponMetrics, sampleCount = 28): FalloffPoint[] {
   const maxDistance = Math.max(metrics.rangeMax, metrics.rangeFar, metrics.rangeNear, 1);
   const points: FalloffPoint[] = [];
   const near = Math.max(0, metrics.rangeNear);
@@ -848,16 +820,14 @@ export function weaponFalloffCurve(
     } else if (far > near && distance < far) {
       const ratio = (distance - near) / (far - near);
       baseRawDamage =
-        metrics.baseRawDamage +
-        (metrics.baseRawDamageFar - metrics.baseRawDamage) * ratio;
+        metrics.baseRawDamage + (metrics.baseRawDamageFar - metrics.baseRawDamage) * ratio;
     } else {
       baseRawDamage = metrics.baseRawDamageFar;
     }
     const rawDamage = baseRawDamage * metrics.damageFactor;
     const damage = floorDamage(floorDamage(baseRawDamage) * metrics.damageFactor);
     const hitsToKill = damage > 0 ? Math.ceil(100 / damage) : 0;
-    const ttkMs =
-      hitsToKill > 1 && metrics.rpm > 0 ? (hitsToKill - 1) * (60000 / metrics.rpm) : 0;
+    const ttkMs = hitsToKill > 1 && metrics.rpm > 0 ? (hitsToKill - 1) * (60000 / metrics.rpm) : 0;
     points.push({
       distance: Math.round(distance * 10) / 10,
       rawDamage: Math.round(rawDamage * 100) / 100,
@@ -923,10 +893,7 @@ export function formatMaintenanceDuration(seconds: number): string {
   return `${minutes}:${String(rest).padStart(2, "0")}`;
 }
 
-export function formatArmoryNumber(
-  value: number | null | undefined,
-  digits = 2,
-): string {
+export function formatArmoryNumber(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "-";
   if (Number.isInteger(value)) return String(value);
   return value.toFixed(digits).replace(/\.?0+$/, "");

@@ -64,15 +64,10 @@ import {
 } from "@/lib/advisor";
 import type { Snapshot } from "@/lib/api";
 import type { Palette } from "@/lib/colors";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import { FACTIONS } from "@/lib/stats";
 import { cn } from "@/lib/utils";
-import {
-  BATTLEFIELDS_BY_ID,
-  buildSkirmishRows,
-  factionColor,
-  factionLabel,
-} from "@/lib/warMap";
+import { BATTLEFIELDS_BY_ID, buildSkirmishRows, factionColor, factionLabel } from "@/lib/warMap";
 
 interface AdvisorViewProps {
   latest: Snapshot | null | undefined;
@@ -96,10 +91,28 @@ const POOL_CLASS_ICONS: Record<AdvisorPoolClass, typeof Crosshair> = {
   paratrooper: Target,
 };
 
-const STATUS_COLORS: Record<AdvisorCandidate["status"], { background: string; color: string; border: string; label: string }> = {
-  running: { background: "var(--live-tint)", color: "var(--live)", border: "var(--live)", label: "BATTLE RUNNING" },
-  starting: { background: "var(--starting-tint)", color: "var(--starting)", border: "var(--starting)", label: "BATTLE STARTING" },
-  skirmish: { background: "var(--skirmish-tint)", color: "var(--skirmish)", border: "var(--skirmish)", label: "SKIRMISH" },
+const STATUS_COLORS: Record<
+  AdvisorCandidate["status"],
+  { background: string; color: string; border: string; label: string }
+> = {
+  running: {
+    background: "var(--live-tint)",
+    color: "var(--live)",
+    border: "var(--live)",
+    label: "BATTLE RUNNING",
+  },
+  starting: {
+    background: "var(--starting-tint)",
+    color: "var(--starting)",
+    border: "var(--starting)",
+    label: "BATTLE STARTING",
+  },
+  skirmish: {
+    background: "var(--skirmish-tint)",
+    color: "var(--skirmish)",
+    border: "var(--skirmish)",
+    label: "SKIRMISH",
+  },
 };
 
 const TAG_DESCRIPTIONS: Record<string, string> = {
@@ -262,7 +275,11 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
     for (const entry of parsed.slice(0, 100)) {
       if (!entry || typeof entry !== "object") continue;
       const value = entry as Record<string, unknown>;
-      if (value.factionTemplateId !== 1 && value.factionTemplateId !== 2 && value.factionTemplateId !== 3) {
+      if (
+        value.factionTemplateId !== 1 &&
+        value.factionTemplateId !== 2 &&
+        value.factionTemplateId !== 3
+      ) {
         continue;
       }
       if (typeof value.candidateId !== "string" || value.candidateId.length === 0) continue;
@@ -283,9 +300,7 @@ function readStoredCommitments(): AdvisorDeploymentCommitment[] {
           const at = rawAt as Record<string, unknown>;
           if (typeof at.unitTypeId !== "string") continue;
           const requestedValue =
-            typeof at.requested === "number" && Number.isFinite(at.requested)
-              ? at.requested
-              : 1;
+            typeof at.requested === "number" && Number.isFinite(at.requested) ? at.requested : 1;
           const requested = Math.min(999, Math.max(1, Math.round(requestedValue)));
           const atCount =
             typeof at.atCount === "number" && Number.isFinite(at.atCount)
@@ -521,27 +536,6 @@ function OpsTag({
   );
 }
 
-function SectionLabel({
-  children,
-  hint,
-}: {
-  children: ReactNode;
-  hint?: string;
-}) {
-  return (
-    <div className="mb-2 flex items-center justify-between gap-2">
-      <span className="font-mono text-[10px] font-black uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-        {children}
-      </span>
-      {hint ? (
-        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-          {hint}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 function DetailRow({
   label,
   value,
@@ -662,7 +656,11 @@ function StatusTag({ candidate }: { candidate: AdvisorCandidate }) {
     <span
       title={TAG_DESCRIPTIONS[candidate.status === "running" ? "RUNNING" : "SKIRMISH"]}
       className="inline-flex items-center whitespace-nowrap border px-2 py-1 font-mono text-[10px] font-black uppercase leading-none tracking-[0.04em]"
-      style={{ backgroundColor: status.background, color: status.color, borderColor: status.border }}
+      style={{
+        backgroundColor: status.background,
+        color: status.color,
+        borderColor: status.border,
+      }}
     >
       {status.label}
     </span>
@@ -695,7 +693,7 @@ interface MissionControlPanelProps {
 function MissionControlPanel({
   factionId,
   role,
-  unitTypeId,
+  unitTypeId: _unitTypeId,
   opponentFactionId,
   mode,
   deployCount,
@@ -718,7 +716,11 @@ function MissionControlPanel({
   const compactToggleClass = "ml-0 h-9 w-full justify-center px-1 text-[10px] tracking-[0.01em]";
 
   return (
-    <Panel title="Mission Setup" meta={<OpsTag tone="surface">Controls</OpsTag>} bodyClassName="space-y-4 p-4">
+    <Panel
+      title="Mission Setup"
+      meta={<OpsTag tone="surface">Controls</OpsTag>}
+      bodyClassName="space-y-4 p-4"
+    >
       <ControlGroup label="Your faction">
         <ToggleGroup
           type="single"
@@ -839,7 +841,10 @@ function MissionControlPanel({
                     ? "Aircraft and paratroopers cannot join supply-line skirmishes."
                     : undefined
                 }
-                className={cn(compactToggleClass, airSkirmishBlocked && "cursor-not-allowed opacity-40")}
+                className={cn(
+                  compactToggleClass,
+                  airSkirmishBlocked && "cursor-not-allowed opacity-40",
+                )}
               >
                 {entry.label}
               </ToggleGroupItem>
@@ -969,15 +974,21 @@ function LoadoutCard({
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 font-mono text-[10px] font-bold uppercase tracking-[0.02em]">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[var(--text-muted)]">Flat p</span>
-          <span className="tabular-nums text-[var(--text)]">{formatNumber(unitEcon.participationBonus)}</span>
+          <span className="tabular-nums text-[var(--text)]">
+            {formatNumber(unitEcon.participationBonus)}
+          </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[var(--text-muted)]">Victory v</span>
-          <span className="tabular-nums text-[var(--text)]">{formatNumber(unitEcon.victoryBonus)}</span>
+          <span className="tabular-nums text-[var(--text)]">
+            {formatNumber(unitEcon.victoryBonus)}
+          </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[var(--text-muted)]">Full resupply</span>
-          <span className="tabular-nums text-[var(--text)]">{formatNumber(unitEcon.fullResupplyCost)}</span>
+          <span className="tabular-nums text-[var(--text)]">
+            {formatNumber(unitEcon.fullResupplyCost)}
+          </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[var(--text-muted)]">Veteran</span>
@@ -1049,14 +1060,11 @@ function FieldManualPanel({
   defaultOpen?: boolean;
 }) {
   return (
-    <Panel
-      title="Field Manual"
-      meta={<OpsTag tone="surface">Reference</OpsTag>}
-      bodyClassName=""
-    >
+    <Panel title="Field Manual" meta={<OpsTag tone="surface">Reference</OpsTag>} bodyClassName="">
       <p className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-        Reference for the selected unit, the fixed Warfund-farm score model, and every tag used on the board. Counts and
-        coefficients update automatically with your faction, unit tier, and Veteran toggle.
+        Reference for the selected unit, the fixed Warfund-farm score model, and every tag used on
+        the board. Counts and coefficients update automatically with your faction, unit tier, and
+        Veteran toggle.
       </p>
       {sections.map((section) => (
         <ReferenceSection key={section.title} section={section} defaultOpen={defaultOpen} />
@@ -1071,7 +1079,10 @@ function RowMetric({ label, value }: { label: string; value: string }) {
       <div className="truncate font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
         {label}
       </div>
-      <div className="mt-1 truncate font-mono text-[13px] font-black tabular-nums text-[var(--text)]" title={value}>
+      <div
+        className="mt-1 truncate font-mono text-[13px] font-black tabular-nums text-[var(--text)]"
+        title={value}
+      >
         {value}
       </div>
     </div>
@@ -1111,7 +1122,9 @@ function CandidateRow({
 }: CandidateRowProps) {
   const poolClass = poolClassForUnitType(unitType.id);
   const poolLabel = POOL_CLASS_LABELS[poolClass];
-  const visibleTags = candidate.tags.filter((tag) => !["RUNNING", "STARTING", "SKIRMISH"].includes(tag));
+  const visibleTags = candidate.tags.filter(
+    (tag) => !["RUNNING", "STARTING", "SKIRMISH"].includes(tag),
+  );
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const commitCount = Math.max(1, plannedCount);
 
@@ -1192,7 +1205,10 @@ function CandidateRow({
                 : ""}
             </div>
 
-            {plannedCount > 0 || candidate.ownedAts > 0 || candidate.recommendedLines.length > 0 || visibleTags.length > 0 ? (
+            {plannedCount > 0 ||
+            candidate.ownedAts > 0 ||
+            candidate.recommendedLines.length > 0 ||
+            visibleTags.length > 0 ? (
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {plannedCount > 0 ? (
                   <OpsTag
@@ -1230,14 +1246,20 @@ function CandidateRow({
             ) : null}
 
             <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[var(--border)] pt-3 sm:grid-cols-3 xl:grid-cols-5">
-              <RowMetric label="Enemy WF" value={formatWarfunds(candidate.enemy.totalWarfundValue)} />
+              <RowMetric
+                label="Enemy WF"
+                value={formatWarfunds(candidate.enemy.totalWarfundValue)}
+              />
               <RowMetric label={`${poolLabel} pool`} value={formatNumber(candidate.rolePool)} />
               <RowMetric label="1-AT kill share" value={`${candidate.sharePct.toFixed(1)}%`} />
               <RowMetric
                 label="Net WF / AT"
                 value={formatSignedNumber(candidate.economics.expectedNetWarfund)}
               />
-              <RowMetric label="Material edge" value={formatSignedPct(candidate.materialBalancePct)} />
+              <RowMetric
+                label="Material edge"
+                value={formatSignedPct(candidate.materialBalancePct)}
+              />
             </div>
 
             {planRow ? (
@@ -1387,7 +1409,8 @@ function CandidateDetails({
   const econ = candidate.economics;
   const ledgerRows = mergeLedgerRows(candidate.friendly, candidate.enemy);
   const totalValue = candidate.friendly.totalWarfundValue + candidate.enemy.totalWarfundValue;
-  const friendlyPct = totalValue > 0 ? (candidate.friendly.totalWarfundValue / totalValue) * 100 : 50;
+  const friendlyPct =
+    totalValue > 0 ? (candidate.friendly.totalWarfundValue / totalValue) * 100 : 50;
   const rawWeights = advisorScoreWeights(role, focus);
   const weights = {
     warfund: Math.round(rawWeights.warfund * 100),
@@ -1401,7 +1424,9 @@ function CandidateDetails({
   );
   const tabs: Array<{ id: AdvisorDetailTab; label: string }> = [
     { id: "overview", label: "Overview" },
-    ...(candidate.kind === "battle" && role !== "air" ? [{ id: "lines" as const, label: "Battle lines" }] : []),
+    ...(candidate.kind === "battle" && role !== "air"
+      ? [{ id: "lines" as const, label: "Battle lines" }]
+      : []),
     { id: "math", label: "Warfund math" },
     { id: "ledger", label: "Force & ledger" },
   ];
@@ -1424,7 +1449,11 @@ function CandidateDetails({
   return (
     <div className="hng-detail-in border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Recommendation details" className="flex flex-wrap items-center gap-1.5">
+        <div
+          role="tablist"
+          aria-label="Recommendation details"
+          className="flex flex-wrap items-center gap-1.5"
+        >
           {tabs.map((tab, index) => (
             <button
               key={tab.id}
@@ -1461,103 +1490,359 @@ function CandidateDetails({
         aria-labelledby={`${tabIdPrefix}-${effectiveTab}`}
         className="mt-4"
       >
-      {effectiveTab === "overview" ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
-            <div className="min-w-[200px] flex-1">
-              <div className="font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)]">
-                I will put troops in
+        {effectiveTab === "overview" ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
+              <div className="min-w-[200px] flex-1">
+                <div className="font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)]">
+                  I will put troops in
+                </div>
+                <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                  Mark this engagement as yours; set your existing AT count manually in Deployment
+                  Commitments.
+                </p>
               </div>
-              <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                Mark this engagement as yours; set your existing AT count manually in Deployment Commitments.
-              </p>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                <Input
+                  type="number"
+                  min={1}
+                  max={999}
+                  value={commitInput}
+                  onChange={(event) => setCommitInput(event.target.value)}
+                  aria-label="ATs I will put into this engagement"
+                  className="w-16 px-1.5 text-center font-black tabular-nums"
+                />
+                <span>{unitType.label} AT(s)</span>
+                <button
+                  type="button"
+                  onClick={() => onCommit(commitValue)}
+                  className="inline-flex h-8 items-center border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                >
+                  Mark as my deployment
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
-              <Input
-                type="number"
-                min={1}
-                max={999}
-                value={commitInput}
-                onChange={(event) => setCommitInput(event.target.value)}
-                aria-label="ATs I will put into this engagement"
-                className="w-16 px-1.5 text-center font-black tabular-nums"
-              />
-              <span>{unitType.label} AT(s)</span>
-              <button
-                type="button"
-                onClick={() => onCommit(commitValue)}
-                className="inline-flex h-8 items-center border-2 border-[var(--border-hard)] bg-[var(--accent)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.04em] text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
-              >
-                Mark as my deployment
-              </button>
+
+            {candidate.kind === "battle" && role !== "air" ? (
+              <div className="flex flex-wrap items-start justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+                    {candidate.recommendedLines.length > 0
+                      ? `Recommended existing line${candidate.recommendedLines.length === 1 ? "" : "s"}`
+                      : "Recommended existing lines"}
+                  </div>
+                  {candidate.recommendedLines.length > 0 ? (
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {candidate.recommendedLines.map((line) => (
+                        <div
+                          key={line.accessPointTemplateId}
+                          className="border-2 border-[var(--live)]/50 bg-[var(--live-tint)] px-2.5 py-2"
+                        >
+                          <div className="font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
+                            LINE {line.abbr} ← {line.neighborName}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-secondary)]">
+                            {formatNumber(line.friendlyPool)} {poolLabel} pool ATs // next share{" "}
+                            {line.nextAtSharePct.toFixed(1)}%
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                      No existing friendly attack lines are currently recommended. Open Battle lines
+                      to re-enable excluded lines or review the full list.
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("lines")}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)] hover:bg-[var(--surface)]"
+                >
+                  View battle lines
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
+            {candidate.kind === "battle" && role === "air" ? (
+              <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                Battle line assignment is random for air units; specific lines cannot be selected.
+              </div>
+            ) : null}
+
+            <div className="grid gap-3 lg:grid-cols-3">
+              <DetailPanel title="Score breakdown">
+                <DetailRow
+                  label="Warfund score"
+                  value={`${candidate.scores.warfund} x ${weights.warfund}%`}
+                />
+                <DetailRow
+                  label="Material score"
+                  value={`${candidate.scores.material} x ${weights.material}%`}
+                />
+                <DetailRow
+                  label="Activity score"
+                  value={`${candidate.scores.activity} x ${weights.activity}%`}
+                />
+                <DetailRow label="State factor" value={`x${candidate.adviceFactor.toFixed(2)}`} />
+                <DetailRow label="Morale factor" value={`x${econ.moraleScorePenalty.toFixed(2)}`} />
+                <div className="border-t border-[var(--border)] pt-2">
+                  <DetailRow label="Overall score" value={`${candidate.scores.overall}`} strong />
+                </div>
+              </DetailPanel>
+
+              <DetailPanel title="Pool & share">
+                <DetailRow
+                  label={`Friendly ${poolLabel} pool ATs`}
+                  value={formatNumber(candidate.rolePool)}
+                />
+                <DetailRow
+                  label={`Your existing ${poolLabel} ATs`}
+                  value={formatNumber(candidate.ownedAts)}
+                />
+                <DetailRow
+                  label="Pool after you deploy"
+                  value={formatNumber(candidate.poolWithYou)}
+                />
+                <DetailRow
+                  label="Next AT bounty share"
+                  value={`1 / ${formatNumber(candidate.poolWithYou)} = ${candidate.sharePct.toFixed(1)}%`}
+                />
+                {candidate.ownedAts > 0 ? (
+                  <DetailRow
+                    label="Your total share after adding one"
+                    value={`${totalShareAfterOne.toFixed(1)}%`}
+                    strong
+                  />
+                ) : null}
+                <DetailRow
+                  label={`Per 1,000 WF of ${poolLabel} kills`}
+                  value={`${formatNumber(candidate.wfPer1000KillRewards * econ.veteranMultiplier)} WF`}
+                />
+              </DetailPanel>
+
+              <DetailPanel title="Expected outcome">
+                <DetailRow
+                  label="Expected gross WF / AT"
+                  value={formatNumber(econ.expectedGrossWarfund)}
+                />
+                <DetailRow
+                  label="Expected resupply cost"
+                  value={`-${formatNumber(econ.expectedResupplyCost)}`}
+                />
+                <DetailRow
+                  label="Expected net WF / AT"
+                  value={formatSignedNumber(econ.expectedNetWarfund)}
+                  strong
+                />
+                <DetailRow label="Expected ROI" value={formatSignedPctValue(econ.expectedRoiPct)} />
+                <DetailRow
+                  label="Win probability"
+                  value={`${econ.winProbabilityPct.toFixed(0)}%`}
+                />
+                <DetailRow
+                  label="Expected morale"
+                  value={`-${econ.expectedNetMoraleLoss.toFixed(1)} (~${formatMinutes(econ.moraleRecoveryMinutes)})`}
+                />
+              </DetailPanel>
             </div>
           </div>
+        ) : null}
 
-          {candidate.kind === "battle" && role !== "air" ? (
-            <div className="flex flex-wrap items-start justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
-                  {candidate.recommendedLines.length > 0
-                    ? `Recommended existing line${candidate.recommendedLines.length === 1 ? "" : "s"}`
-                    : "Recommended existing lines"}
+        {effectiveTab === "lines" ? (
+          role === "air" ? (
+            <div className="mt-4 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-4 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              Air units cannot choose specific lines; they are assigned randomly.
+            </div>
+          ) : candidate.battleLines.length === 0 ? (
+            <div className="mt-4 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-5 text-center text-[11px] text-[var(--text-muted)]">
+              No per-line AT breakdown is available for this battle yet. Live battle details refresh
+              every 10 seconds.
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
+                <div className="min-w-0">
+                  <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-muted)]">
+                    Battle Lines // Which ATs Are On Each Line
+                  </div>
+                  <div className="mt-1 font-sans text-[16px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
+                    {candidate.recommendedLines.length > 0
+                      ? candidate.recommendedLines
+                          .map((line) => `LINE ${line.abbr} ← ${line.neighborName}`)
+                          .join(" // ")
+                      : candidate.side === "defender"
+                        ? "Defense pool // no attack line choice"
+                        : "No recommended existing lines"}
+                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                    {candidate.recommendedLines.length > 0
+                      ? `Recommended lines are existing friendly attack lines whose next-AT share is within 65% of the best available line (up to 2). Current next-AT share: ${candidate.recommendedLines
+                          .map(
+                            (line) =>
+                              `LINE ${line.abbr} ${line.nextAtSharePct.toFixed(1)}% (${formatNumber(line.friendlyPool)} ${poolLabel} pool ATs)`,
+                          )
+                          .join(", ")}. Excluded lines are ignored and remembered for this battle.`
+                      : candidate.side === "defender"
+                        ? "Defenders share the objective pool and do not pick an attack line; enemy attack lines are listed below."
+                        : "Only existing friendly attack lines are recommended. Exclude lines below to remove them from advice, or re-enable previously excluded lines. Quiet lines with no friendly ATs are never suggested because joining one would open a new line."}
+                  </p>
                 </div>
                 {candidate.recommendedLines.length > 0 ? (
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    {candidate.recommendedLines.map((line) => (
-                      <div
-                        key={line.accessPointTemplateId}
-                        className="border-2 border-[var(--live)]/50 bg-[var(--live-tint)] px-2.5 py-2"
-                      >
-                        <div className="font-sans text-[13px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
-                          LINE {line.abbr} ← {line.neighborName}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-secondary)]">
-                          {formatNumber(line.friendlyPool)} {poolLabel} pool ATs // next share{" "}
-                          {line.nextAtSharePct.toFixed(1)}%
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    No existing friendly attack lines are currently recommended. Open Battle lines to re-enable excluded lines or review the full list.
-                  </div>
-                )}
+                  <OpsTag tone="solid">
+                    {candidate.recommendedLines.length} line
+                    {candidate.recommendedLines.length === 1 ? "" : "s"} recommended
+                  </OpsTag>
+                ) : null}
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab("lines")}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-3 font-mono text-[10px] font-black uppercase tracking-[0.06em] text-[var(--text)] hover:bg-[var(--surface)]"
-              >
-                View battle lines
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : null}
-          {candidate.kind === "battle" && role === "air" ? (
-            <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-              Battle line assignment is random for air units; specific lines cannot be selected.
-            </div>
-          ) : null}
 
-          <div className="grid gap-3 lg:grid-cols-3">
-            <DetailPanel title="Score breakdown">
-              <DetailRow label="Warfund score" value={`${candidate.scores.warfund} x ${weights.warfund}%`} />
-              <DetailRow label="Material score" value={`${candidate.scores.material} x ${weights.material}%`} />
-              <DetailRow label="Activity score" value={`${candidate.scores.activity} x ${weights.activity}%`} />
-              <DetailRow label="State factor" value={`x${candidate.adviceFactor.toFixed(2)}`} />
-              <DetailRow label="Morale factor" value={`x${econ.moraleScorePenalty.toFixed(2)}`} />
-              <div className="border-t border-[var(--border)] pt-2">
-                <DetailRow label="Overall score" value={`${candidate.scores.overall}`} strong />
+              <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
+                <TableWrap>
+                  <Table className="min-w-[900px]">
+                    <THead>
+                      <TR>
+                        <TH>Line into town</TH>
+                        <TH>Friendly ATs on line</TH>
+                        <TH className="text-right">{poolLabel} pool</TH>
+                        <TH className="text-right">1-AT share</TH>
+                        <TH>Enemy ATs on line</TH>
+                        <TH className="text-right">Line advice</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {candidate.battleLines.map((line) => (
+                        <TR
+                          key={line.accessPointTemplateId}
+                          className={cn(
+                            line.isRecommended && "bg-[var(--live-tint)]/45",
+                            line.isExcluded && "bg-[var(--surface-muted)]",
+                          )}
+                        >
+                          <TD className="align-top">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-sans text-[12px] font-black uppercase text-[var(--text)]">
+                                {line.isDefensePool
+                                  ? "Defense pool"
+                                  : `Line ${line.abbr} ← ${line.neighborName}`}
+                              </span>
+                              {line.isRecommended ? <OpsTag tone="cyan">Recommended</OpsTag> : null}
+                              {line.isExcluded ? <OpsTag tone="muted">Excluded</OpsTag> : null}
+                            </div>
+                            <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                              {line.isDefensePool
+                                ? "Objectives pool"
+                                : `Existing supply line ${line.lineId ?? "?"}`}
+                            </div>
+                          </TD>
+                          <TD className="align-top">
+                            {line.friendly ? (
+                              <>
+                                <div className="font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
+                                  {formatNumber(line.friendlyATs)} AT(s)
+                                </div>
+                                <AssaultTeamChips teams={line.friendly.assaultTeams} />
+                              </>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">-</span>
+                            )}
+                          </TD>
+                          <TD className="text-right align-top font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
+                            {formatNumber(line.friendlyPool)}
+                          </TD>
+                          <TD className="text-right align-top font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                            {line.friendlyPresent ? `${line.nextAtSharePct.toFixed(1)}%` : "-"}
+                          </TD>
+                          <TD className="align-top">
+                            {line.enemy ? (
+                              <>
+                                <div className="font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
+                                  {formatNumber(line.enemyATs)} AT(s)
+                                </div>
+                                <AssaultTeamChips teams={line.enemy.assaultTeams} />
+                              </>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">-</span>
+                            )}
+                          </TD>
+                          <TD className="text-right align-top">
+                            {!line.isDefensePool && line.friendlyPresent ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onToggleExcludedLine(candidate.id, line.accessPointTemplateId)
+                                }
+                                aria-pressed={line.isExcluded}
+                                aria-label={
+                                  line.isExcluded
+                                    ? `Allow Line ${line.abbr} for this battle`
+                                    : `Exclude Line ${line.abbr} for this battle`
+                                }
+                                title={
+                                  line.isExcluded
+                                    ? "Re-enable this line for recommendations in this battle."
+                                    : "Exclude this line from recommendations for this battle."
+                                }
+                                className={cn(
+                                  "inline-flex h-8 cursor-pointer items-center whitespace-nowrap border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.03em] transition-colors",
+                                  line.isExcluded
+                                    ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90"
+                                    : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
+                                )}
+                              >
+                                {line.isExcluded ? "Allow line" : "Exclude line"}
+                              </button>
+                            ) : (
+                              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                                -
+                              </span>
+                            )}
+                          </TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </Table>
+                </TableWrap>
+                <p className="border-t border-[var(--border)] px-4 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  The advisor recommends up to two existing friendly attack lines whose next-AT
+                  share is within 65% of the best available line, preferring smaller {poolLabel}{" "}
+                  pools and fewer friendly ATs. Excluded lines are ignored for advice and remembered
+                  for this battle in your browser. Quiet lines with no friendly ATs are never
+                  suggested because joining one would open a new line. Defenders share the objective
+                  pool.
+                </p>
               </div>
-            </DetailPanel>
+            </div>
+          )
+        ) : null}
 
-            <DetailPanel title="Pool & share">
-              <DetailRow label={`Friendly ${poolLabel} pool ATs`} value={formatNumber(candidate.rolePool)} />
-              <DetailRow label={`Your existing ${poolLabel} ATs`} value={formatNumber(candidate.ownedAts)} />
-              <DetailRow label="Pool after you deploy" value={formatNumber(candidate.poolWithYou)} />
+        {effectiveTab === "math" ? (
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            <DetailPanel title="Bounty & share">
               <DetailRow
-                label="Next AT bounty share"
+                label="Enemy remaining WF"
+                value={formatNumber(candidate.enemy.totalWarfundValue)}
+              />
+              <DetailRow
+                label={`${unitType.label} counter-weighted enemy WF`}
+                value={formatNumber(candidate.enemy.counterWeightedValue)}
+              />
+              <DetailRow
+                label={`Friendly ${poolLabel} pool ATs`}
+                value={formatNumber(candidate.rolePool)}
+              />
+              {candidate.ownedAts > 0 ? (
+                <DetailRow
+                  label={`Your existing ${poolLabel} ATs`}
+                  value={formatNumber(candidate.ownedAts)}
+                />
+              ) : null}
+              <DetailRow
+                label="Pool after you deploy"
+                value={formatNumber(candidate.poolWithYou)}
+              />
+              <DetailRow
+                label="Next AT kill-bounty share"
                 value={`1 / ${formatNumber(candidate.poolWithYou)} = ${candidate.sharePct.toFixed(1)}%`}
               />
               {candidate.ownedAts > 0 ? (
@@ -1571,439 +1856,266 @@ function CandidateDetails({
                 label={`Per 1,000 WF of ${poolLabel} kills`}
                 value={`${formatNumber(candidate.wfPer1000KillRewards * econ.veteranMultiplier)} WF`}
               />
+              {econ.airborneRiskFactor < 1 ? (
+                <DetailRow
+                  label="Airborne attrition risk factor"
+                  value={`x${econ.airborneRiskFactor}`}
+                />
+              ) : null}
+              <DetailRow
+                label="Calibrated bounty parity"
+                value={formatNumber(econ.kdBountyParity)}
+              />
+              <DetailRow
+                label={`Expected bounty (veteran x${econ.veteranMultiplier})`}
+                value={formatNumber(econ.expectedBounty)}
+              />
             </DetailPanel>
 
-            <DetailPanel title="Expected outcome">
-              <DetailRow label="Expected gross WF / AT" value={formatNumber(econ.expectedGrossWarfund)} />
-              <DetailRow label="Expected resupply cost" value={`-${formatNumber(econ.expectedResupplyCost)}`} />
+            <DetailPanel title="Win probability & bonuses">
+              <DetailRow
+                label="Faction war win rate"
+                value={`${econ.factionWinRatePct.toFixed(0)}%`}
+              />
+              <DetailRow
+                label={`Equipment favor (${candidate.side})`}
+                value={formatSignedDecimal(econ.equipmentFavor)}
+              />
+              <DetailRow
+                label="Side adjustment"
+                value={`${formatSignedDecimal(econ.sideWinAdjustmentPct, 0)}%`}
+              />
+              <DetailRow
+                label="Estimated win probability"
+                value={`${econ.winProbabilityPct.toFixed(0)}%`}
+              />
+              <DetailRow label="Veteran multiplier" value={`x${econ.veteranMultiplier}`} />
+              <DetailRow
+                label="Bonus eligibility (min(1, use / 100%))"
+                value={`${Math.round(econ.participationFactor * 100)}%`}
+              />
+              <DetailRow
+                label={`Flat p + v x win x eligibility (${formatNumber(econ.participationBonus)} + ${formatNumber(econ.victoryBonus)} x ${econ.winProbabilityPct.toFixed(0)}%)`}
+                value={formatNumber(econ.expectedFlatBonus)}
+              />
+              <DetailRow
+                label="Expected gross WF / AT"
+                value={formatNumber(econ.expectedGrossWarfund)}
+              />
+            </DetailPanel>
+
+            <DetailPanel title="Resupply & ROI">
+              <DetailRow
+                label="Estimated AT consumption"
+                value={`${Math.round(econ.expectedResourceUsePct)}%`}
+              />
+              <DetailRow
+                label={`Expected resupply cost (${Math.round(econ.expectedResourceUsePct)}% x D)`}
+                value={`-${formatNumber(econ.expectedResupplyCost)}`}
+              />
               <DetailRow
                 label="Expected net WF / AT"
                 value={formatSignedNumber(econ.expectedNetWarfund)}
                 strong
               />
-              <DetailRow label="Expected ROI" value={formatSignedPctValue(econ.expectedRoiPct)} />
-              <DetailRow label="Win probability" value={`${econ.winProbabilityPct.toFixed(0)}%`} />
               <DetailRow
-                label="Expected morale"
+                label="Expected ROI on resupply cost"
+                value={formatSignedPctValue(econ.expectedRoiPct)}
+              />
+              <DetailRow
+                label="Full resupply cost (template)"
+                value={formatNumber(econ.fullResupplyCost)}
+              />
+              <DetailRow
+                label="Break-even bounty at full use (loss / win)"
+                value={`${formatNumber(econ.breakEvenBountyLoss)} / ${formatNumber(econ.breakEvenBountyWin)}`}
+              />
+              <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                {econ.flatCoversFullResupply
+                  ? `Participation bonus p=${formatNumber(econ.participationBonus)} covers full resupply D=${formatNumber(econ.fullResupplyCost)} if p is paid.`
+                  : econ.winCoversFullResupply
+                    ? `Win bonus p+v=${formatNumber(econ.participationBonus + econ.victoryBonus)} covers full resupply D=${formatNumber(econ.fullResupplyCost)}; bounties add upside.`
+                    : `Bounties must cover the resupply gap: p ${formatNumber(econ.participationBonus)} / v ${formatNumber(econ.victoryBonus)}.`}
+              </p>
+            </DetailPanel>
+
+            <DetailPanel title="Morale & tempo">
+              <DetailRow
+                label="Morale change (win / loss)"
+                value={`-${econ.moraleNetLossOnWin} / -${econ.moraleNetLossOnLoss}`}
+              />
+              <DetailRow
+                label={`Expected morale (${econ.winProbabilityPct.toFixed(0)}% win chance)`}
                 value={`-${econ.expectedNetMoraleLoss.toFixed(1)} (~${formatMinutes(econ.moraleRecoveryMinutes)})`}
               />
+              <DetailRow
+                label="Recovery at 0.15/min (win / loss)"
+                value={`~${formatMinutes(econ.moraleRecoveryMinutesOnWin)} / ~${formatMinutes(econ.moraleRecoveryMinutesOnLoss)}`}
+              />
+              <DetailRow label="Activity score" value={`${candidate.scores.activity}`} />
+              <DetailRow label="State factor" value={`x${candidate.adviceFactor.toFixed(2)}`} />
+              <DetailRow
+                label="Morale score penalty"
+                value={`x${econ.moraleScorePenalty.toFixed(2)}`}
+              />
+              <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                Equal 1/N bounty share assumed, assigned by killer class. Morale: 20 spent entering,
+                10 recovered on a win (-10 net), 0 on a loss (-20 net); recovery at 0.15/min with no
+                badges assumed.
+              </p>
             </DetailPanel>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {effectiveTab === "lines" ? (
-        role === "air" ? (
-          <div className="mt-4 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-4 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-            Air units cannot choose specific lines; they are assigned randomly.
-          </div>
-        ) : candidate.battleLines.length === 0 ? (
-          <div className="mt-4 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-5 text-center text-[11px] text-[var(--text-muted)]">
-            No per-line AT breakdown is available for this battle yet. Live battle details refresh every 10 seconds.
-          </div>
-        ) : (
+        {effectiveTab === "ledger" ? (
           <div className="mt-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-4 py-3">
-              <div className="min-w-0">
-                <div className="font-mono text-[10px] font-black uppercase tracking-[0.1em] text-[var(--text-muted)]">
-                  Battle Lines // Which ATs Are On Each Line
+            <div className="grid gap-3 lg:grid-cols-2">
+              <DetailPanel title="Remaining force balance">
+                <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.06em]">
+                  <span
+                    style={{ color: factionColor(palette, candidate.friendly.factionTemplateId) }}
+                  >
+                    {factionLabel(candidate.friendly.factionTemplateId)} (
+                    {candidate.side === "defender" ? "DEF" : "ATK"})
+                  </span>
+                  <span className="text-[var(--text-muted)]">VS</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {candidate.enemyFactionIds.map((id) => factionLabel(id)).join(" + ")} (
+                    {candidate.side === "defender" ? "ATK" : "DEF"})
+                  </span>
                 </div>
-                <div className="mt-1 font-sans text-[16px] font-black uppercase tracking-[-0.01em] text-[var(--text)]">
-                  {candidate.recommendedLines.length > 0
-                    ? candidate.recommendedLines
-                        .map((line) => `LINE ${line.abbr} ← ${line.neighborName}`)
-                        .join(" // ")
-                    : candidate.side === "defender"
-                      ? "Defense pool // no attack line choice"
-                      : "No recommended existing lines"}
+                <div className="mt-2 flex h-2.5 w-full overflow-hidden border border-[var(--border-hard)] bg-[var(--surface-muted)]">
+                  <div
+                    style={{
+                      width: `${friendlyPct}%`,
+                      backgroundColor: factionColor(palette, candidate.friendly.factionTemplateId),
+                    }}
+                  />
+                  <div className="flex-1 bg-[var(--text-muted)]" />
                 </div>
-                <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                  {candidate.recommendedLines.length > 0
-                    ? `Recommended lines are existing friendly attack lines whose next-AT share is within 65% of the best available line (up to 2). Current next-AT share: ${candidate.recommendedLines
-                        .map(
-                          (line) =>
-                            `LINE ${line.abbr} ${line.nextAtSharePct.toFixed(1)}% (${formatNumber(line.friendlyPool)} ${poolLabel} pool ATs)`,
-                        )
-                        .join(", ")}. Excluded lines are ignored and remembered for this battle.`
-                    : candidate.side === "defender"
-                      ? "Defenders share the objective pool and do not pick an attack line; enemy attack lines are listed below."
-                      : "Only existing friendly attack lines are recommended. Exclude lines below to remove them from advice, or re-enable previously excluded lines. Quiet lines with no friendly ATs are never suggested because joining one would open a new line."}
+                <div className="mt-1 flex items-center justify-between font-mono text-[10px] font-black tabular-nums">
+                  <span>{formatNumber(candidate.friendly.totalWarfundValue)} WF</span>
+                  <span>{formatNumber(candidate.enemy.totalWarfundValue)} WF</span>
+                </div>
+                <div className="mt-3 space-y-1.5">
+                  {buckets.map((bucket) => (
+                    <BalanceRow
+                      key={bucket}
+                      label={BUCKET_LABELS[bucket]}
+                      friendly={`${formatNumber(candidate.friendly.bucketTotals[bucket].warfundValue)} WF (${formatNumber(bucketCount(candidate.friendly, bucket))})`}
+                      enemy={`${formatNumber(candidate.enemy.bucketTotals[bucket].warfundValue)} WF (${formatNumber(bucketCount(candidate.enemy, bucket))})`}
+                      suffix=""
+                    />
+                  ))}
+                </div>
+              </DetailPanel>
+
+              <DetailPanel title="Warfund pool classes">
+                <div className="space-y-1.5">
+                  {POOL_CLASS_ORDER.map((pool) => {
+                    const Icon = POOL_CLASS_ICONS[pool];
+                    const active = pool === poolClass;
+                    return (
+                      <div
+                        key={pool}
+                        className={cn(
+                          "flex items-center justify-between gap-2 border px-2.5 py-1.5 font-mono text-[10px]",
+                          active
+                            ? "border-[var(--border-hard)] bg-[var(--surface-muted)] font-black text-[var(--text)]"
+                            : "border-transparent text-[var(--text-secondary)]",
+                        )}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Icon className="h-3.5 w-3.5" />
+                          {POOL_CLASS_LABELS[pool]}
+                        </span>
+                        <span className="tabular-nums">
+                          <span className="text-[var(--text)]">
+                            {formatNumber(candidate.friendly.branchCounts[pool])}
+                          </span>
+                          <span className="text-[var(--text-muted)]"> friendly / </span>
+                          <span className="text-[var(--text-secondary)]">
+                            {formatNumber(candidate.enemy.branchCounts[pool])}
+                          </span>
+                          <span className="text-[var(--text-muted)]"> enemy</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {candidate.friendly.assaultTeams.slice(0, 8).map((team) => (
+                    <OpsTag key={team.commandNodeTemplateId}>
+                      {team.name} x{formatNumber(team.count)}
+                    </OpsTag>
+                  ))}
+                </div>
+                <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  {unitType.label} uses the {poolLabel} pool.{" "}
+                  {formatNumber(candidate.friendly.totalBranchATs)} friendly vs{" "}
+                  {formatNumber(candidate.enemy.totalBranchATs)} enemy combat ATs.
                 </p>
-              </div>
-              {candidate.recommendedLines.length > 0 ? (
-                <OpsTag tone="solid">
-                  {candidate.recommendedLines.length} line
-                  {candidate.recommendedLines.length === 1 ? "" : "s"} recommended
-                </OpsTag>
-              ) : null}
+              </DetailPanel>
             </div>
 
             <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5">
+                <h3 className="font-mono text-[10px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
+                  Resource ledger
+                </h3>
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                  Weights: WF {weights.warfund}% / Material {weights.material}% / Activity{" "}
+                  {weights.activity}%
+                </span>
+              </div>
               <TableWrap>
-                <Table className="min-w-[900px]">
+                <Table className="hng-table-compact min-w-[680px]">
                   <THead>
                     <TR>
-                      <TH>Line into town</TH>
-                      <TH>Friendly ATs on line</TH>
-                      <TH className="text-right">{poolLabel} pool</TH>
-                      <TH className="text-right">1-AT share</TH>
-                      <TH>Enemy ATs on line</TH>
-                      <TH className="text-right">Line advice</TH>
+                      <TH>Resource</TH>
+                      <TH className="text-right">WF / unit</TH>
+                      <TH className="text-right">Friendly</TH>
+                      <TH className="text-right">Enemy</TH>
+                      <TH className="text-right">Enemy WF</TH>
+                      <TH className="text-right">Counter weight</TH>
+                      <TH className="text-right">Weighted enemy WF</TH>
                     </TR>
                   </THead>
                   <TBody>
-                    {candidate.battleLines.map((line) => (
-                      <TR
-                        key={line.accessPointTemplateId}
-                        className={cn(
-                          line.isRecommended && "bg-[var(--live-tint)]/45",
-                          line.isExcluded && "bg-[var(--surface-muted)]",
-                        )}
-                      >
-                        <TD className="align-top">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-sans text-[12px] font-black uppercase text-[var(--text)]">
-                              {line.isDefensePool ? "Defense pool" : `Line ${line.abbr} ← ${line.neighborName}`}
-                            </span>
-                            {line.isRecommended ? <OpsTag tone="cyan">Recommended</OpsTag> : null}
-                            {line.isExcluded ? <OpsTag tone="muted">Excluded</OpsTag> : null}
-                          </div>
-                          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                            {line.isDefensePool ? "Objectives pool" : `Existing supply line ${line.lineId ?? "?"}`}
+                    {ledgerRows.map((row) => (
+                      <TR key={row.id}>
+                        <TD>
+                          <div className="font-medium text-[var(--text)]">{row.label}</div>
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                            {BUCKET_LABELS[row.bucket] ?? row.bucket}
                           </div>
                         </TD>
-                        <TD className="align-top">
-                          {line.friendly ? (
-                            <>
-                              <div className="font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
-                                {formatNumber(line.friendlyATs)} AT(s)
-                              </div>
-                              <AssaultTeamChips teams={line.friendly.assaultTeams} />
-                            </>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">-</span>
-                          )}
+                        <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                          {row.warfundValue > 0 ? formatNumber(row.warfundValue) : "-"}
                         </TD>
-                        <TD className="text-right align-top font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
-                          {formatNumber(line.friendlyPool)}
+                        <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
+                          {formatNumber(row.friendlyCount)}
                         </TD>
-                        <TD className="text-right align-top font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
-                          {line.friendlyPresent ? `${line.nextAtSharePct.toFixed(1)}%` : "-"}
+                        <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
+                          {formatNumber(row.enemyCount)}
                         </TD>
-                        <TD className="align-top">
-                          {line.enemy ? (
-                            <>
-                              <div className="font-mono text-[12px] font-black tabular-nums text-[var(--text)]">
-                                {formatNumber(line.enemyATs)} AT(s)
-                              </div>
-                              <AssaultTeamChips teams={line.enemy.assaultTeams} />
-                            </>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">-</span>
-                          )}
+                        <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                          {row.enemyCount > 0 ? formatNumber(row.enemyValue) : "-"}
                         </TD>
-                        <TD className="text-right align-top">
-                          {!line.isDefensePool && line.friendlyPresent ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onToggleExcludedLine(candidate.id, line.accessPointTemplateId)
-                              }
-                              aria-pressed={line.isExcluded}
-                              aria-label={
-                                line.isExcluded
-                                  ? `Allow Line ${line.abbr} for this battle`
-                                  : `Exclude Line ${line.abbr} for this battle`
-                              }
-                              title={
-                                line.isExcluded
-                                  ? "Re-enable this line for recommendations in this battle."
-                                  : "Exclude this line from recommendations for this battle."
-                              }
-                              className={cn(
-                                "inline-flex h-8 cursor-pointer items-center whitespace-nowrap border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.03em] transition-colors",
-                                line.isExcluded
-                                  ? "bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90"
-                                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]",
-                              )}
-                            >
-                              {line.isExcluded ? "Allow line" : "Exclude line"}
-                            </button>
-                          ) : (
-                            <span className="font-mono text-[10px] text-[var(--text-muted)]">-</span>
-                          )}
+                        <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                          x{row.counterWeight}
+                        </TD>
+                        <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
+                          {row.weightedEnemyValue > 0 ? formatNumber(row.weightedEnemyValue) : "-"}
                         </TD>
                       </TR>
                     ))}
                   </TBody>
                 </Table>
               </TableWrap>
-              <p className="border-t border-[var(--border)] px-4 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                The advisor recommends up to two existing friendly attack lines whose next-AT share is within 65% of the
-                best available line, preferring smaller {poolLabel} pools and fewer friendly ATs. Excluded lines are ignored
-                for advice and remembered for this battle in your browser. Quiet lines with no friendly ATs are never
-                suggested because joining one would open a new line. Defenders share the objective pool.
-              </p>
             </div>
           </div>
-        )
-      ) : null}
-
-      {effectiveTab === "math" ? (
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          <DetailPanel title="Bounty & share">
-            <DetailRow label="Enemy remaining WF" value={formatNumber(candidate.enemy.totalWarfundValue)} />
-            <DetailRow
-              label={`${unitType.label} counter-weighted enemy WF`}
-              value={formatNumber(candidate.enemy.counterWeightedValue)}
-            />
-            <DetailRow label={`Friendly ${poolLabel} pool ATs`} value={formatNumber(candidate.rolePool)} />
-            {candidate.ownedAts > 0 ? (
-              <DetailRow label={`Your existing ${poolLabel} ATs`} value={formatNumber(candidate.ownedAts)} />
-            ) : null}
-            <DetailRow label="Pool after you deploy" value={formatNumber(candidate.poolWithYou)} />
-            <DetailRow
-              label="Next AT kill-bounty share"
-              value={`1 / ${formatNumber(candidate.poolWithYou)} = ${candidate.sharePct.toFixed(1)}%`}
-            />
-            {candidate.ownedAts > 0 ? (
-              <DetailRow
-                label="Your total share after adding one"
-                value={`${totalShareAfterOne.toFixed(1)}%`}
-                strong
-              />
-            ) : null}
-            <DetailRow
-              label={`Per 1,000 WF of ${poolLabel} kills`}
-              value={`${formatNumber(candidate.wfPer1000KillRewards * econ.veteranMultiplier)} WF`}
-            />
-            {econ.airborneRiskFactor < 1 ? (
-              <DetailRow label="Airborne attrition risk factor" value={`x${econ.airborneRiskFactor}`} />
-            ) : null}
-            <DetailRow label="Calibrated bounty parity" value={formatNumber(econ.kdBountyParity)} />
-            <DetailRow
-              label={`Expected bounty (veteran x${econ.veteranMultiplier})`}
-              value={formatNumber(econ.expectedBounty)}
-            />
-          </DetailPanel>
-
-          <DetailPanel title="Win probability & bonuses">
-            <DetailRow label="Faction war win rate" value={`${econ.factionWinRatePct.toFixed(0)}%`} />
-            <DetailRow
-              label={`Equipment favor (${candidate.side})`}
-              value={formatSignedDecimal(econ.equipmentFavor)}
-            />
-            <DetailRow
-              label="Side adjustment"
-              value={`${formatSignedDecimal(econ.sideWinAdjustmentPct, 0)}%`}
-            />
-            <DetailRow label="Estimated win probability" value={`${econ.winProbabilityPct.toFixed(0)}%`} />
-            <DetailRow label="Veteran multiplier" value={`x${econ.veteranMultiplier}`} />
-            <DetailRow
-              label="Bonus eligibility (min(1, use / 100%))"
-              value={`${Math.round(econ.participationFactor * 100)}%`}
-            />
-            <DetailRow
-              label={`Flat p + v x win x eligibility (${formatNumber(econ.participationBonus)} + ${formatNumber(econ.victoryBonus)} x ${econ.winProbabilityPct.toFixed(0)}%)`}
-              value={formatNumber(econ.expectedFlatBonus)}
-            />
-            <DetailRow label="Expected gross WF / AT" value={formatNumber(econ.expectedGrossWarfund)} />
-          </DetailPanel>
-
-          <DetailPanel title="Resupply & ROI">
-            <DetailRow
-              label="Estimated AT consumption"
-              value={`${Math.round(econ.expectedResourceUsePct)}%`}
-            />
-            <DetailRow
-              label={`Expected resupply cost (${Math.round(econ.expectedResourceUsePct)}% x D)`}
-              value={`-${formatNumber(econ.expectedResupplyCost)}`}
-            />
-            <DetailRow
-              label="Expected net WF / AT"
-              value={formatSignedNumber(econ.expectedNetWarfund)}
-              strong
-            />
-            <DetailRow label="Expected ROI on resupply cost" value={formatSignedPctValue(econ.expectedRoiPct)} />
-            <DetailRow label="Full resupply cost (template)" value={formatNumber(econ.fullResupplyCost)} />
-            <DetailRow
-              label="Break-even bounty at full use (loss / win)"
-              value={`${formatNumber(econ.breakEvenBountyLoss)} / ${formatNumber(econ.breakEvenBountyWin)}`}
-            />
-            <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-              {econ.flatCoversFullResupply
-                ? `Participation bonus p=${formatNumber(econ.participationBonus)} covers full resupply D=${formatNumber(econ.fullResupplyCost)} if p is paid.`
-                : econ.winCoversFullResupply
-                  ? `Win bonus p+v=${formatNumber(econ.participationBonus + econ.victoryBonus)} covers full resupply D=${formatNumber(econ.fullResupplyCost)}; bounties add upside.`
-                  : `Bounties must cover the resupply gap: p ${formatNumber(econ.participationBonus)} / v ${formatNumber(econ.victoryBonus)}.`}
-            </p>
-          </DetailPanel>
-
-          <DetailPanel title="Morale & tempo">
-            <DetailRow
-              label="Morale change (win / loss)"
-              value={`-${econ.moraleNetLossOnWin} / -${econ.moraleNetLossOnLoss}`}
-            />
-            <DetailRow
-              label={`Expected morale (${econ.winProbabilityPct.toFixed(0)}% win chance)`}
-              value={`-${econ.expectedNetMoraleLoss.toFixed(1)} (~${formatMinutes(econ.moraleRecoveryMinutes)})`}
-            />
-            <DetailRow
-              label="Recovery at 0.15/min (win / loss)"
-              value={`~${formatMinutes(econ.moraleRecoveryMinutesOnWin)} / ~${formatMinutes(econ.moraleRecoveryMinutesOnLoss)}`}
-            />
-            <DetailRow label="Activity score" value={`${candidate.scores.activity}`} />
-            <DetailRow label="State factor" value={`x${candidate.adviceFactor.toFixed(2)}`} />
-            <DetailRow label="Morale score penalty" value={`x${econ.moraleScorePenalty.toFixed(2)}`} />
-            <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-              Equal 1/N bounty share assumed, assigned by killer class. Morale: 20 spent entering, 10 recovered on a win
-              (-10 net), 0 on a loss (-20 net); recovery at 0.15/min with no badges assumed.
-            </p>
-          </DetailPanel>
-        </div>
-      ) : null}
-
-      {effectiveTab === "ledger" ? (
-        <div className="mt-4 space-y-3">
-          <div className="grid gap-3 lg:grid-cols-2">
-            <DetailPanel title="Remaining force balance">
-              <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.06em]">
-                <span style={{ color: factionColor(palette, candidate.friendly.factionTemplateId) }}>
-                  {factionLabel(candidate.friendly.factionTemplateId)} (
-                  {candidate.side === "defender" ? "DEF" : "ATK"})
-                </span>
-                <span className="text-[var(--text-muted)]">VS</span>
-                <span className="text-[var(--text-secondary)]">
-                  {candidate.enemyFactionIds.map((id) => factionLabel(id)).join(" + ")} (
-                  {candidate.side === "defender" ? "ATK" : "DEF"})
-                </span>
-              </div>
-              <div className="mt-2 flex h-2.5 w-full overflow-hidden border border-[var(--border-hard)] bg-[var(--surface-muted)]">
-                <div
-                  style={{
-                    width: `${friendlyPct}%`,
-                    backgroundColor: factionColor(palette, candidate.friendly.factionTemplateId),
-                  }}
-                />
-                <div className="flex-1 bg-[var(--text-muted)]" />
-              </div>
-              <div className="mt-1 flex items-center justify-between font-mono text-[10px] font-black tabular-nums">
-                <span>{formatNumber(candidate.friendly.totalWarfundValue)} WF</span>
-                <span>{formatNumber(candidate.enemy.totalWarfundValue)} WF</span>
-              </div>
-              <div className="mt-3 space-y-1.5">
-                {buckets.map((bucket) => (
-                  <BalanceRow
-                    key={bucket}
-                    label={BUCKET_LABELS[bucket]}
-                    friendly={`${formatNumber(candidate.friendly.bucketTotals[bucket].warfundValue)} WF (${formatNumber(bucketCount(candidate.friendly, bucket))})`}
-                    enemy={`${formatNumber(candidate.enemy.bucketTotals[bucket].warfundValue)} WF (${formatNumber(bucketCount(candidate.enemy, bucket))})`}
-                    suffix=""
-                  />
-                ))}
-              </div>
-            </DetailPanel>
-
-            <DetailPanel title="Warfund pool classes">
-              <div className="space-y-1.5">
-                {POOL_CLASS_ORDER.map((pool) => {
-                  const Icon = POOL_CLASS_ICONS[pool];
-                  const active = pool === poolClass;
-                  return (
-                    <div
-                      key={pool}
-                      className={cn(
-                        "flex items-center justify-between gap-2 border px-2.5 py-1.5 font-mono text-[10px]",
-                        active
-                          ? "border-[var(--border-hard)] bg-[var(--surface-muted)] font-black text-[var(--text)]"
-                          : "border-transparent text-[var(--text-secondary)]",
-                      )}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Icon className="h-3.5 w-3.5" />
-                        {POOL_CLASS_LABELS[pool]}
-                      </span>
-                      <span className="tabular-nums">
-                        <span className="text-[var(--text)]">{formatNumber(candidate.friendly.branchCounts[pool])}</span>
-                        <span className="text-[var(--text-muted)]"> friendly / </span>
-                        <span className="text-[var(--text-secondary)]">{formatNumber(candidate.enemy.branchCounts[pool])}</span>
-                        <span className="text-[var(--text-muted)]"> enemy</span>
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {candidate.friendly.assaultTeams.slice(0, 8).map((team) => (
-                  <OpsTag key={team.commandNodeTemplateId}>
-                    {team.name} x{formatNumber(team.count)}
-                  </OpsTag>
-                ))}
-              </div>
-              <p className="border-t border-[var(--border)] pt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                {unitType.label} uses the {poolLabel} pool. {formatNumber(candidate.friendly.totalBranchATs)} friendly vs{" "}
-                {formatNumber(candidate.enemy.totalBranchATs)} enemy combat ATs.
-              </p>
-            </DetailPanel>
-          </div>
-
-          <div className="border-2 border-[var(--border-hard)] bg-[var(--surface)]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5">
-              <h3 className="font-mono text-[10px] font-black uppercase tracking-[0.12em] text-[var(--text)]">
-                Resource ledger
-              </h3>
-              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Weights: WF {weights.warfund}% / Material {weights.material}% / Activity {weights.activity}%
-              </span>
-            </div>
-            <TableWrap>
-              <Table className="hng-table-compact min-w-[680px]">
-                <THead>
-                  <TR>
-                    <TH>Resource</TH>
-                    <TH className="text-right">WF / unit</TH>
-                    <TH className="text-right">Friendly</TH>
-                    <TH className="text-right">Enemy</TH>
-                    <TH className="text-right">Enemy WF</TH>
-                    <TH className="text-right">Counter weight</TH>
-                    <TH className="text-right">Weighted enemy WF</TH>
-                  </TR>
-                </THead>
-                <TBody>
-                  {ledgerRows.map((row) => (
-                    <TR key={row.id}>
-                      <TD>
-                        <div className="font-medium text-[var(--text)]">{row.label}</div>
-                        <div className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                          {BUCKET_LABELS[row.bucket] ?? row.bucket}
-                        </div>
-                      </TD>
-                      <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        {row.warfundValue > 0 ? formatNumber(row.warfundValue) : "-"}
-                      </TD>
-                      <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
-                        {formatNumber(row.friendlyCount)}
-                      </TD>
-                      <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
-                        {formatNumber(row.enemyCount)}
-                      </TD>
-                      <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        {row.enemyCount > 0 ? formatNumber(row.enemyValue) : "-"}
-                      </TD>
-                      <TD className="text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        x{row.counterWeight}
-                      </TD>
-                      <TD className="text-right font-mono font-black tabular-nums text-[var(--text)]">
-                        {row.weightedEnemyValue > 0 ? formatNumber(row.weightedEnemyValue) : "-"}
-                      </TD>
-                    </TR>
-                  ))}
-                </TBody>
-              </Table>
-            </TableWrap>
-          </div>
-        </div>
-      ) : null}
+        ) : null}
       </div>
     </div>
   );
@@ -2036,9 +2148,13 @@ function PlanLineBadge({ value }: { value: string | null }) {
       className={cn(
         "inline-flex items-center whitespace-nowrap border px-2 py-1 font-mono text-[10px] font-black uppercase leading-none tracking-[0.03em]",
         isRecommendedLine && "border-[var(--live)]/60 bg-[var(--live-tint)] text-[var(--live)]",
-        isSupplyLine && "border-[var(--skirmish)]/60 bg-[var(--skirmish-tint)] text-[var(--skirmish)]",
+        isSupplyLine &&
+          "border-[var(--skirmish)]/60 bg-[var(--skirmish-tint)] text-[var(--skirmish)]",
         isDefensePool && "border-[var(--border-hard)] bg-[var(--surface-muted)] text-[var(--text)]",
-        !isRecommendedLine && !isSupplyLine && !isDefensePool && "border-[var(--border)] text-[var(--text-secondary)]",
+        !isRecommendedLine &&
+          !isSupplyLine &&
+          !isDefensePool &&
+          "border-[var(--border)] text-[var(--text-secondary)]",
       )}
     >
       {value}
@@ -2090,7 +2206,8 @@ function AssaultBoardPanel({
     [plan.rows],
   );
   const rankedById = useMemo(
-    () => new Map(candidates.map((candidate, index) => [candidate.id, { candidate, rank: index + 1 }])),
+    () =>
+      new Map(candidates.map((candidate, index) => [candidate.id, { candidate, rank: index + 1 }])),
     [candidates],
   );
   const plannedEntries = useMemo(
@@ -2103,8 +2220,11 @@ function AssaultBoardPanel({
         .filter(
           (
             entry,
-          ): entry is { candidate: AdvisorCandidate; rank: number; planRow: AdvisorAllocationRow } =>
-            entry !== null,
+          ): entry is {
+            candidate: AdvisorCandidate;
+            rank: number;
+            planRow: AdvisorAllocationRow;
+          } => entry !== null,
         ),
     [plan.rows, rankedById],
   );
@@ -2117,8 +2237,7 @@ function AssaultBoardPanel({
     }));
   }, [candidates, planRowById, showAll]);
   const displayEntries = planFilter === "planned" ? plannedEntries : allEntries;
-  const avgNetPerAt =
-    plan.allocatedAts > 0 ? plan.expectedNetWarfund / plan.allocatedAts : 0;
+  const avgNetPerAt = plan.allocatedAts > 0 ? plan.expectedNetWarfund / plan.allocatedAts : 0;
   const stats = [
     {
       label: "ATs allocated",
@@ -2167,8 +2286,8 @@ function AssaultBoardPanel({
               Distribution Plan
             </h3>
             <p className="mt-1.5 max-w-2xl text-[12px] leading-relaxed text-[var(--text-secondary)]">
-              Greedy marginal allocation by expected net WF. Planned battles are marked inside the ranked list with
-              their line, pool shift, captured share, net WF, and morale cost.
+              Greedy marginal allocation by expected net WF. Planned battles are marked inside the
+              ranked list with their line, pool shift, captured share, net WF, and morale cost.
             </p>
           </div>
           <div className="inline-flex shrink-0 items-center border-2 border-[var(--border-hard)] bg-[var(--surface)]">
@@ -2212,7 +2331,9 @@ function AssaultBoardPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
         <h3 className="font-sans text-[13px] font-black uppercase tracking-[0.01em] text-[var(--text)]">
-          {planFilter === "planned" ? `Planned Deployments // ${unitType.label}` : `Ranked Battles // ${unitType.label}`}
+          {planFilter === "planned"
+            ? `Planned Deployments // ${unitType.label}`
+            : `Ranked Battles // ${unitType.label}`}
         </h3>
         <span className="font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
           {planFilter === "planned"
@@ -2223,7 +2344,8 @@ function AssaultBoardPanel({
 
       {excludedEnding > 0 || excludedUnreachable > 0 ? (
         <div className="border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-          HIDDEN // {formatNumber(excludedEnding)} ENDING // {formatNumber(excludedUnreachable)} UNREACHABLE BY SUPPLY NETWORK
+          HIDDEN // {formatNumber(excludedEnding)} ENDING // {formatNumber(excludedUnreachable)}{" "}
+          UNREACHABLE BY SUPPLY NETWORK
         </div>
       ) : null}
       {role === "air" ? (
@@ -2277,12 +2399,15 @@ function AssaultBoardPanel({
       {excludedCandidates.length > 0 ? (
         <details className="group border-t-2 border-[var(--border-hard)] bg-[var(--surface-muted)] px-4 py-2.5">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
-            <span>Excluded battles // {formatNumber(excludedCandidates.length)} // show to restore</span>
+            <span>
+              Excluded battles // {formatNumber(excludedCandidates.length)} // show to restore
+            </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-2.5 space-y-2 border-t border-[var(--border)] pt-2.5">
             <p className="font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[0.03em] text-[var(--text-muted)]">
-              Excluded battles are removed from advisor rankings and plans for this war. Restore any battle below.
+              Excluded battles are removed from advisor rankings and plans for this war. Restore any
+              battle below.
             </p>
             {excludedCandidates.map((candidate) => (
               <div
@@ -2319,30 +2444,35 @@ function AssaultBoardPanel({
         </summary>
         <div className="mt-2.5 space-y-2 border-t border-[var(--border)] pt-2.5 font-mono text-[11px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
           <p>
-            Greedy marginal allocation: each AT goes where the next expected WF gain is highest. Marginal gain =
-            flat p + win% x v (per AT, undiluted) + the next bounty share slice.
+            Greedy marginal allocation: each AT goes where the next expected WF gain is highest.
+            Marginal gain = flat p + win% x v (per AT, undiluted) + the next bounty share slice.
           </p>
           <p>
-            Adding x ATs enlarges the friendly resource pool, so per-AT consumption falls as x grows. Expected
-            bounty is tied to the group&apos;s own expected resupply loss x calibrated class parity (KD and
-            matchup); flat bonuses scale with the group&apos;s expected use fraction. Greedy allocation maximises
-            expected net WF, prefers starting battles / skirmishes / emergency running battles, and uses
-            non-emergency running battles only as a fallback when no other positive placement remains.
+            Adding x ATs enlarges the friendly resource pool, so per-AT consumption falls as x
+            grows. Expected bounty is tied to the group&apos;s own expected resupply loss x
+            calibrated class parity (KD and matchup); flat bonuses scale with the group&apos;s
+            expected use fraction. Greedy allocation maximises expected net WF, prefers starting
+            battles / skirmishes / emergency running battles, and uses non-emergency running battles
+            only as a fallback when no other positive placement remains.
           </p>
           <p>
-            Every allocated AT spends 20 morale on entry in skirmish or assault; net result is -10 on a win and -20
-            on a loss, so expected net is 10 x win% + 20 x (1 - win%), with recovery shown at 0.15 morale/min.
+            Every allocated AT spends 20 morale on entry in skirmish or assault; net result is -10
+            on a win and -20 on a loss, so expected net is 10 x win% + 20 x (1 - win%), with
+            recovery shown at 0.15 morale/min.
           </p>
           <p>
-            Resupply investment = auto-estimated AT consumption x full resupply D per AT; net WF = gross WF - resupply investment.
+            Resupply investment = auto-estimated AT consumption x full resupply D per AT; net WF =
+            gross WF - resupply investment.
           </p>
           <p>
-            Specialist stacking caps per battle: recon 2, paratroopers 2, pilots 3, armor 4 (6 if no friendly infantry AT is present); infantry is uncapped. Extra ATs beyond caps stay unallocated instead of being stacked into one match.
+            Specialist stacking caps per battle: recon 2, paratroopers 2, pilots 3, armor 4 (6 if no
+            friendly infantry AT is present); infantry is uncapped. Extra ATs beyond caps stay
+            unallocated instead of being stacked into one match.
           </p>
           {plan.unallocatedAts > 0 ? (
             <p className="text-[var(--text-secondary)]">
-              Unallocated: {formatNumber(plan.unallocatedAts)} ATs had no positive expected WF gain in current
-              filters.
+              Unallocated: {formatNumber(plan.unallocatedAts)} ATs had no positive expected WF gain
+              in current filters.
             </p>
           ) : null}
         </div>
@@ -2418,19 +2548,10 @@ function DeploymentCommitmentsCard({
   onClear: (key: string) => void;
   onRemoveAt: (key: string, unitTypeId: string) => void;
   onSetCount: (key: string, unitTypeId: string, value: number) => void;
-  onAddManual: (
-    candidateId: string,
-    title: string,
-    unitTypeId: string,
-    requested: number,
-  ) => void;
+  onAddManual: (candidateId: string, title: string, unitTypeId: string, requested: number) => void;
 }) {
-  const [manualEngagementId, setManualEngagementId] = useState(
-    engagementOptions[0]?.id ?? "",
-  );
-  const [manualUnitTypeId, setManualUnitTypeId] = useState(
-    defaultUnitTypeForRole("infantry").id,
-  );
+  const [manualEngagementId, setManualEngagementId] = useState(engagementOptions[0]?.id ?? "");
+  const [manualUnitTypeId, setManualUnitTypeId] = useState(defaultUnitTypeForRole("infantry").id);
   const [manualCount, setManualCount] = useState("1");
   useEffect(() => {
     if (
@@ -2450,10 +2571,7 @@ function DeploymentCommitmentsCard({
     onAddManual(engagement.id, engagement.title, manualUnitTypeId, manualCountValue);
   };
   const sortedCommitments = [...commitments].sort((a, b) => a.title.localeCompare(b.title));
-  const totalAtsCommitted = commitments.reduce(
-    (sum, commitment) => sum + commitment.ats.length,
-    0,
-  );
+  const totalAtsCommitted = commitments.reduce((sum, commitment) => sum + commitment.ats.length, 0);
 
   return (
     <Panel
@@ -2537,8 +2655,8 @@ function DeploymentCommitmentsCard({
           </button>
         </div>
         <p className="mt-2.5 font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
-          Add any AT type to any active engagement. Committed ATs above Your ATs are projected into battle math
-          immediately; cities stay eligible for new recommendations.
+          Add any AT type to any active engagement. Committed ATs above Your ATs are projected into
+          battle math immediately; cities stay eligible for new recommendations.
         </p>
       </div>
 
@@ -2567,7 +2685,8 @@ function DeploymentCommitmentsCard({
                     />
                   </div>
                   <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.03em] text-[var(--text-muted)]">
-                    {commitment.ats.length} AT TYPE(S) // ONE ENTRY FOR THIS CITY // MANUAL AT COUNTS
+                    {commitment.ats.length} AT TYPE(S) // ONE ENTRY FOR THIS CITY // MANUAL AT
+                    COUNTS
                   </div>
                 </div>
                 <button
@@ -2662,9 +2781,7 @@ function DeploymentCommitmentsCard({
                           <CommitmentCountCell
                             count={at.atCount}
                             requested={at.requested}
-                            onSetCount={(value) =>
-                              onSetCount(commitment.key, at.unitTypeId, value)
-                            }
+                            onSetCount={(value) => onSetCount(commitment.key, at.unitTypeId, value)}
                           />
                         </div>
                         <div className="text-right font-mono text-[10px] font-bold uppercase tracking-[0.02em] text-[var(--text-muted)]">
@@ -2707,15 +2824,17 @@ function DeploymentCommitmentsCard({
         </summary>
         <div className="mt-2.5 space-y-2 border-t border-[var(--border)] pt-2.5 font-mono text-[11px] font-bold uppercase leading-relaxed tracking-[0.02em] text-[var(--text-muted)]">
           <p>
-            Your AT counts are manual and never change automatically from live updates. Edit Your ATs for each
-            unit type; your existing share follows your count divided by the current friendly pool. Committed ATs
-            above your manual count are projected into the battle pool immediately as if already sent, so
-            calculations and recommendations update without waiting for live data. Each city has one combined
-            entry and stays eligible for fresh recommendations and plan slots.
+            Your AT counts are manual and never change automatically from live updates. Edit Your
+            ATs for each unit type; your existing share follows your count divided by the current
+            friendly pool. Committed ATs above your manual count are projected into the battle pool
+            immediately as if already sent, so calculations and recommendations update without
+            waiting for live data. Each city has one combined entry and stays eligible for fresh
+            recommendations and plan slots.
           </p>
           <p>
-            Live updates refresh the current pool and the live count of that unit type in the mission, but they
-            do not modify your count or commitments. Clear a city to remove all its AT types.
+            Live updates refresh the current pool and the live count of that unit type in the
+            mission, but they do not modify your count or commitments. Clear a city to remove all
+            its AT types.
           </p>
         </div>
       </details>
@@ -2746,15 +2865,11 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const [deployCount, setDeployCount] = useState(initialSettings.deployCount ?? 1);
   const [veteran, setVeteran] = useState(initialSettings.veteran ?? false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [commitments, setCommitments] = useState<AdvisorDeploymentCommitment[]>(
-    readStoredCommitments,
-  );
-  const [lineExclusions, setLineExclusions] = useState<AdvisorLineExclusions>(
-    readStoredLineExclusions,
-  );
-  const [excludedBattles, setExcludedBattles] = useState<string[]>(
-    readStoredExcludedBattles,
-  );
+  const [commitments, setCommitments] =
+    useState<AdvisorDeploymentCommitment[]>(readStoredCommitments);
+  const [lineExclusions, setLineExclusions] =
+    useState<AdvisorLineExclusions>(readStoredLineExclusions);
+  const [excludedBattles, setExcludedBattles] = useState<string[]>(readStoredExcludedBattles);
   const warKey = latest?.wars?.[0]?.id ?? "live";
   const scopedLineExclusions = useMemo<AdvisorLineExclusions>(() => {
     const prefix = `${warKey}:`;
@@ -2794,8 +2909,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     () =>
       commitments.filter(
         (commitment) =>
-          commitment.factionTemplateId === factionId &&
-          (commitment.warId ?? "live") === warKey,
+          commitment.factionTemplateId === factionId && (commitment.warId ?? "live") === warKey,
       ),
     [commitments, factionId, warKey],
   );
@@ -2803,24 +2917,22 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     const warMap = currentWarMap;
     if (!warMap) return [];
     const battles = (warMap.battleResources ?? []).map((battle) => {
-      const title = BATTLEFIELDS_BY_ID.get(battle.battlefieldId)?.name ?? `Battlefield ${battle.battlefieldId}`;
+      const title =
+        BATTLEFIELDS_BY_ID.get(battle.battlefieldId)?.name ?? `Battlefield ${battle.battlefieldId}`;
       return { id: `battle:${battle.battlefieldId}`, title, label: title };
     });
-    const skirmishes = buildSkirmishRows(
-      warMap.skirmishes,
-      [...BATTLEFIELDS_BY_ID.values()],
-    ).map((row) => {
-      const title = `${row.from.name} - ${row.to.name}`;
-      return { id: `skirmish:${row.id}`, title, label: title };
-    });
+    const skirmishes = buildSkirmishRows(warMap.skirmishes, [...BATTLEFIELDS_BY_ID.values()]).map(
+      (row) => {
+        const title = `${row.from.name} - ${row.to.name}`;
+        return { id: `skirmish:${row.id}`, title, label: title };
+      },
+    );
     return [...battles, ...skirmishes].sort((a, b) => a.title.localeCompare(b.title));
   }, [currentWarMap]);
   const selectedPoolCommitments = useMemo(
     () =>
       factionCommitments.filter((commitment) =>
-        commitment.ats.some(
-          (at) => poolClassForUnitType(at.unitTypeId) === selectedPoolClass,
-        ),
+        commitment.ats.some((at) => poolClassForUnitType(at.unitTypeId) === selectedPoolClass),
       ),
     [factionCommitments, selectedPoolClass],
   );
@@ -2876,7 +2988,10 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const poolLabel = POOL_CLASS_LABELS[poolClassForUnitType(unitType.id)];
   const unitTypeOptions = unitTypesForRole(role);
   const highlights = useMemo(() => unitCounterHighlights(unitType.id), [unitType.id]);
-  const unitEcon = useMemo(() => unitEconomicsFor(unitType.id, factionId), [factionId, unitType.id]);
+  const unitEcon = useMemo(
+    () => unitEconomicsFor(unitType.id, factionId),
+    [factionId, unitType.id],
+  );
   const veteranMultiplier = veteran ? VETERAN_WARFUND_MULTIPLIER : 1;
   const excludedBattleKeySet = useMemo(() => new Set(excludedBattles), [excludedBattles]);
   const candidates = useMemo(
@@ -2922,7 +3037,8 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
           body: `Participation p ${formatNumber(unitEcon.participationBonus)} // Victory v ${formatNumber(unitEcon.victoryBonus)} // Full resupply D ${formatNumber(unitEcon.fullResupplyCost)} // Break-even bounty at full use: ${formatNumber(Math.max(0, unitEcon.fullResupplyCost - veteranMultiplier * unitEcon.participationBonus))} loss / ${formatNumber(Math.max(0, unitEcon.fullResupplyCost - veteranMultiplier * (unitEcon.participationBonus + unitEcon.victoryBonus)))} win. ${
             veteranMultiplier * unitEcon.participationBonus >= unitEcon.fullResupplyCost
               ? "Participation bonus alone covers full resupply if p is paid."
-              : veteranMultiplier * (unitEcon.participationBonus + unitEcon.victoryBonus) >= unitEcon.fullResupplyCost
+              : veteranMultiplier * (unitEcon.participationBonus + unitEcon.victoryBonus) >=
+                  unitEcon.fullResupplyCost
                 ? "Win bonus plus p covers full resupply."
                 : "Kill bounties must cover the resupply gap."
           }`,
@@ -3049,7 +3165,10 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
 
   const changeOpponent = (value: string) => {
     const next = Number(value);
-    if (next === 0 || (next !== factionId && FACTIONS.some((faction) => faction.templateId === next))) {
+    if (
+      next === 0 ||
+      (next !== factionId && FACTIONS.some((faction) => faction.templateId === next))
+    ) {
       setOpponentFactionId(next);
       setExpandedId(null);
     }
@@ -3160,9 +3279,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
   const toggleExcludedBattle = (candidateId: string) => {
     const key = `${warKey}:${candidateId}`;
     setExcludedBattles((current) =>
-      current.includes(key)
-        ? current.filter((entry) => entry !== key)
-        : [...current, key].sort(),
+      current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key].sort(),
     );
     setExpandedId((current) => (current === candidateId ? null : current));
   };
@@ -3183,10 +3300,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
-        ADVISOR_COMMITMENTS_STORAGE_KEY,
-        JSON.stringify(commitments),
-      );
+      window.localStorage.setItem(ADVISOR_COMMITMENTS_STORAGE_KEY, JSON.stringify(commitments));
     } catch {
       // ignore storage failures
     }
@@ -3229,15 +3343,7 @@ export function AdvisorView({ latest, latestError, latestLoading, palette }: Adv
     } catch {
       // ignore storage failures
     }
-  }, [
-    deployCount,
-    factionId,
-    mode,
-    opponentFactionId,
-    role,
-    unitTypeId,
-    veteran,
-  ]);
+  }, [deployCount, factionId, mode, opponentFactionId, role, unitTypeId, veteran]);
 
   return (
     <div className="hng-page space-y-4 sm:space-y-5">

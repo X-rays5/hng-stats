@@ -4,7 +4,14 @@ import { Input } from "@/components/ui/input";
 import { SectionTabs } from "@/components/SectionTabs";
 import { useConfig } from "@/hooks/useStats";
 import type { TimeRange } from "@/lib/api";
-import { DAY_MS, MAX_RANGE_DAYS, formatDateInput, formatShortDate, isCustomRange, parseDateInput } from "@/lib/range";
+import {
+  DAY_MS,
+  MAX_RANGE_DAYS,
+  formatDateInput,
+  formatShortDate,
+  isCustomRange,
+  parseDateInput,
+} from "@/lib/range";
 import { cn } from "@/lib/utils";
 
 const PRESETS = [
@@ -36,7 +43,9 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
   );
   const custom = isCustomRange(range);
   const [open, setOpen] = useState(false);
-  const [startDate, setStartDate] = useState(() => formatDateInput(range.from ?? Date.now() - DAY_MS));
+  const [startDate, setStartDate] = useState(() =>
+    formatDateInput(range.from ?? Date.now() - DAY_MS),
+  );
   const [endDate, setEndDate] = useState(() => formatDateInput(range.to ?? Date.now()));
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -70,7 +79,9 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
 
   const openCustom = () => {
     const now = Date.now();
-    setStartDate(formatDateInput(range.from ?? Math.max(now - DAY_MS, historyFrom ?? now - DAY_MS)));
+    setStartDate(
+      formatDateInput(range.from ?? Math.max(now - DAY_MS, historyFrom ?? now - DAY_MS)),
+    );
     setEndDate(formatDateInput(range.to ?? historyTo ?? now));
     setError(null);
     setOpen(true);
@@ -138,7 +149,8 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
         aria-label="Custom date range"
         className={cn(
           "inline-flex h-10 max-w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 border-2 border-[var(--border-hard)] bg-[var(--surface)] px-3 font-mono text-[11px] font-bold tracking-[0.05em] text-[var(--text)] uppercase transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]",
-          custom && "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]",
+          custom &&
+            "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]",
         )}
       >
         <CalendarDays className="h-4 w-4 shrink-0" />
@@ -157,7 +169,8 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
           className="hng-popover-in absolute top-[calc(100%+8px)] left-0 z-50 w-[min(340px,calc(100vw-2rem))] border-2 border-[var(--border-hard)] bg-[var(--surface)] p-4 shadow-[4px_4px_0_var(--shadow-hard)] sm:left-auto sm:right-0"
         >
           <div className="font-mono text-[11px] font-black tracking-[0.08em] text-[var(--text)] uppercase">
-            Custom range <span className="font-bold text-[var(--text-muted)]">// max {maxDays} days</span>
+            Custom range{" "}
+            <span className="font-bold text-[var(--text-muted)]">// max {maxDays} days</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2.5">
             <label className="flex flex-col gap-1.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--text-secondary)] uppercase">
@@ -213,7 +226,8 @@ export function RangeToggle({ range, onChange }: RangeToggleProps) {
           <div className="mt-3 border-t border-[var(--border)] pt-2.5 font-mono text-[10px] font-bold tracking-[0.05em] text-[var(--text-muted)] uppercase">
             {historyFrom !== null ? (
               <div>
-                Available: {formatShortDate(historyFrom)} - {formatShortDate(historyTo ?? Date.now())}
+                Available: {formatShortDate(historyFrom)} -{" "}
+                {formatShortDate(historyTo ?? Date.now())}
               </div>
             ) : (
               <div>Available: no history yet</div>

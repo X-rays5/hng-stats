@@ -19,7 +19,10 @@ export function LoadingSpinner({ label = "LOADING", size = "md", className }: Lo
     >
       <span
         aria-hidden="true"
-        className={cn("hng-spinner shrink-0 border-2 border-[var(--border-hard)] border-t-transparent", sizeClass)}
+        className={cn(
+          "hng-spinner shrink-0 border-2 border-[var(--border-hard)] border-t-transparent",
+          sizeClass,
+        )}
       />
       {label ? <span>{label}</span> : null}
     </div>

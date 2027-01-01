@@ -26,10 +26,7 @@ interface ServiceWorkerScope {
   skipWaiting(): Promise<void>;
   clients: {
     claim(): Promise<void>;
-    matchAll(options: {
-      type: "window";
-      includeUncontrolled: boolean;
-    }): Promise<SwWindowClient[]>;
+    matchAll(options: { type: "window"; includeUncontrolled: boolean }): Promise<SwWindowClient[]>;
     openWindow(url: string): Promise<SwWindowClient | null>;
   };
   registration: {
