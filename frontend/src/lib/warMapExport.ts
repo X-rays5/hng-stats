@@ -20,6 +20,7 @@ import {
 
 export const GIF_EXPORT_SIZE = 1080;
 export const VIDEO_EXPORT_SIZE = 2160;
+export const PNG_EXPORT_SIZE = 2160;
 const FINAL_FRAME_HOLD_MS = 1800;
 const MONO_FONT = '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -809,6 +810,80 @@ export async function exportWarMapVideo({
     blob: new Blob([target.buffer], { type: "video/mp4" }),
     ext: "mp4",
   };
+}
+
+export interface ExportWarMapFramesZipOptions {
+  frames: WarMapHistoryFrame[];
+  palette: Palette;
+  size?: number;
+  onProgress?: (done: number, total: number) => void;
+  signal?: AbortSignal;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function frameImageName(index: number, total: number, capturedAt: number): string {
+  const width = Math.max(4, String(total).length);
+  const date = new Date(capturedAt);
+  const stamp = Number.isFinite(date.getTime())
+    ? `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`
+    : "unknown";
+  return `frame-${String(index + 1).padStart(width, "0")}-${stamp}.png`;
+}
+
+export async function exportWarMapFramesZip({
+  frames,
+  palette,
+  size = PNG_EXPORT_SIZE,
+  onProgress,
+  signal,
+}: ExportWarMapFramesZipOptions): Promise<Blob> {
+  if (frames.length === 0) {
+    throw new Error("No war map frames available to export.");
+  }
+
+  throwIfAborted(signal);
+  const renderer = await createWarMapRenderer(palette, size, false, signal);
+  throwIfAborted(signal);
+
+  const { downloadZip } = await import("client-zip");
+  const total = frames.length;
+  const maybeYield = createYielder();
+
+  async function* entries() {
+    for (let i = 0; i < total; i++) {
+      throwIfAborted(signal);
+      const frame = frames[i];
+      renderer.renderFrame(frame, i, total);
+      const pngBlob = await new Promise<Blob>((resolve, reject) => {
+        renderer.canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Failed to encode PNG frame."));
+        }, "image/png");
+      });
+      throwIfAborted(signal);
+
+      const capturedAt = Number.isFinite(frame.capturedAt) ? frame.capturedAt : Date.now();
+      yield {
+        name: frameImageName(i, total, capturedAt),
+        input: pngBlob,
+        lastModified: new Date(capturedAt),
+      };
+
+      onProgress?.(i + 1, total);
+      if (i < total - 1) {
+        await maybeYield();
+      }
+    }
+  }
+
+  const response = downloadZip(entries(), { compress: false });
+  throwIfAborted(signal);
+  const blob = await response.blob();
+  throwIfAborted(signal);
+  return blob;
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

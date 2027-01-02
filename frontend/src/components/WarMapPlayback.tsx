@@ -35,8 +35,10 @@ import {
   downloadBlob,
   exportWarMapGif,
   exportWarMapVideo,
+  exportWarMapFramesZip,
   GIF_EXPORT_SIZE,
   VIDEO_EXPORT_SIZE,
+  PNG_EXPORT_SIZE,
 } from "@/lib/warMapExport";
 import { cn } from "@/lib/utils";
 
@@ -72,7 +74,7 @@ export function WarMapPlayback({
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [exportMode, setExportMode] = useState<"gif" | "video" | null>(null);
+  const [exportMode, setExportMode] = useState<"gif" | "video" | "png-zip" | null>(null);
   const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(
     null,
   );
@@ -298,12 +300,13 @@ export function WarMapPlayback({
 
   const exporting = exportMode !== null;
 
-  const handleExport = async (mode: "gif" | "video") => {
+  const handleExport = async (mode: "gif" | "video" | "png-zip") => {
     if (exportMode === mode) {
       exportAbortRef.current?.abort();
       return;
     }
-    if (exportMode !== null || frames.length < 2) return;
+    if (exportMode !== null) return;
+    if (mode === "png-zip" ? frames.length === 0 : frames.length < 2) return;
 
     const controller = new AbortController();
     exportAbortRef.current = controller;
@@ -312,8 +315,20 @@ export function WarMapPlayback({
     setExportProgress({ done: 0, total: frames.length });
 
     try {
-      const frameDelayMs = Math.max(40, Math.round(BASE_FRAME_MS / speed));
       const safeWarId = warId.replace(/[^a-zA-Z0-9_-]/g, "") || "history";
+      if (mode === "png-zip") {
+        const blob = await exportWarMapFramesZip({
+          frames,
+          palette,
+          size: PNG_EXPORT_SIZE,
+          onProgress: (done, total) => setExportProgress({ done, total }),
+          signal: controller.signal,
+        });
+        downloadBlob(blob, `warmap-${safeWarId}-frames.zip`);
+        return;
+      }
+
+      const frameDelayMs = Math.max(40, Math.round(BASE_FRAME_MS / speed));
       if (mode === "gif") {
         const blob = await exportWarMapGif({
           warId,
@@ -341,11 +356,8 @@ export function WarMapPlayback({
       if (err instanceof DOMException && err.name === "AbortError") {
         // User cancelled export.
       } else {
-        setExportError(
-          err instanceof Error
-            ? err.message
-            : `Failed to export ${mode === "gif" ? "GIF" : "video"}.`,
-        );
+        const label = mode === "gif" ? "GIF" : mode === "video" ? "video" : "PNG ZIP";
+        setExportError(err instanceof Error ? err.message : `Failed to export ${label}.`);
       }
     } finally {
       if (exportAbortRef.current === controller) {
@@ -663,6 +675,43 @@ export function WarMapPlayback({
                 <>
                   <Download className="h-3.5 w-3.5" />
                   <span>MP4</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={frames.length === 0 || (exporting && exportMode !== "png-zip")}
+              onClick={() => handleExport("png-zip")}
+              aria-label={
+                exportMode === "png-zip"
+                  ? "Cancel PNG ZIP export"
+                  : "Export every war map frame as a 4K PNG in a ZIP file"
+              }
+              title={
+                exportMode === "png-zip"
+                  ? "Cancel PNG ZIP export"
+                  : "Export every frame as a 4K PNG in a ZIP file"
+              }
+              className={cn(
+                "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 border-2 border-[var(--border-hard)] px-2.5 font-mono text-[10px] font-black tracking-[0.05em] uppercase disabled:cursor-not-allowed disabled:opacity-40",
+                exportMode === "png-zip"
+                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]",
+              )}
+            >
+              {exportMode === "png-zip" ? (
+                <>
+                  <X className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">
+                    {exportProgress
+                      ? `Cancel ${Math.round((exportProgress.done / Math.max(1, exportProgress.total)) * 100)}%`
+                      : "Cancel"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>PNG ZIP</span>
                 </>
               )}
             </button>
