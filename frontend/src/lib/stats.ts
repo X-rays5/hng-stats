@@ -5,7 +5,7 @@ export type FactionKey = "us" | "de" | "su";
 
 export const FACTIONS: { key: FactionKey; templateId: number; label: string; short: string }[] = [
   { key: "us", templateId: 1, label: "United States", short: "US" },
-  { key: "de", templateId: 2, label: "Germany", short: "DE" },
+  { key: "de", templateId: 2, label: "Germany", short: "GE" },
   { key: "su", templateId: 3, label: "Soviet Union", short: "SU" },
 ];
 

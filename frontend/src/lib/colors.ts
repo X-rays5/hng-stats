@@ -24,7 +24,7 @@ export interface Palette {
 }
 
 /**
- * Chart colours mirror the CSS tokens in index.css. Faction colours (US/DE/SU)
+ * Chart colours mirror the CSS tokens in index.css. Faction colours (US/GE/SU)
  * are fixed game colours and intentionally identical in both themes. Dark-mode
  * chart series use muted tones so multi-line charts do not glow against black.
  */

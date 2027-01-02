@@ -219,7 +219,7 @@ export function factionLabel(templateId: number): string {
 
 export function factionShort(templateId: number): string {
   if (templateId === 1) return "US";
-  if (templateId === 2) return "DE";
+  if (templateId === 2) return "GE";
   if (templateId === 3) return "SU";
   return "NEUTRAL";
 }

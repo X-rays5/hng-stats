@@ -401,7 +401,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
       ...(
         [
           { value: "us", label: "US", templateId: 1 },
-          { value: "de", label: "DE", templateId: 2 },
+          { value: "de", label: "GE", templateId: 2 },
           { value: "su", label: "SU", templateId: 3 },
         ] as const
       ).map((option) => ({
@@ -1397,7 +1397,7 @@ export function WarMapPanel({ latest, palette }: WarMapPanelProps) {
                 </span>
                 {[
                   { id: 1, label: "US" },
-                  { id: 2, label: "DE" },
+                  { id: 2, label: "GE" },
                   { id: 3, label: "SU" },
                   { id: 0, label: "Neutral" },
                 ].map((item) => (

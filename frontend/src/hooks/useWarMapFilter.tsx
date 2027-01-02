@@ -21,7 +21,7 @@ export const WAR_MAP_FACTION_TEMPLATE_IDS: Record<WarMapFactionFilter, number | 
 export const WAR_MAP_FACTION_LABELS: Record<WarMapFactionFilter, string> = {
   all: "All",
   us: "US",
-  de: "DE",
+  de: "GE",
   su: "SU",
 };
 
